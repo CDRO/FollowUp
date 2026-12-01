@@ -70,7 +70,7 @@ section('Datenschicht: Board, Spalten, Karten', () => {
   const { db, offen, arbeit, fertig } = sample();
   let board = DB.getBoard(db);
   assert.equal(board.name, 'Muster');
-  assert.equal(board.schema, 1);
+  assert.equal(board.schema, 2);
   assert.match(board.id, /.{8,}/);
   assert.deepEqual(names(db), ['Offen', 'In Arbeit', 'Fertig']);
   assert.deepEqual(DB.counts(db), { columns: 3, cards: 4 });
@@ -153,15 +153,15 @@ section('Datenschicht: Datei schreiben, öffnen, ablehnen', () => {
   throwsCode(() => DB.open(SQL, fremd.export()), 'NOT_FOLLOWUP_FILE');
   db.run('PRAGMA user_version = 99');
   const err = throwsCode(() => DB.open(SQL, DB.exportBytes(db)), 'SCHEMA_TOO_NEW');
-  assert.deepEqual(err.params, { version: 99, unterstuetzt: 1 });
+  assert.deepEqual(err.params, { version: 99, unterstuetzt: 2 });
   db.close();
 });
 
 section('Struktur übernehmen: leeres Board', () => {
   const { db: quelle } = sample('Vorlage');
   const structure = DB.getStructure(quelle);
-  assert.deepEqual(structure, { format: 1, name: 'Vorlage', wipMode: 'warn', columns: [
-    { name: 'Offen', wipLimit: null, isDone: false }, { name: 'In Arbeit', wipLimit: 2, isDone: false }, { name: 'Fertig', wipLimit: null, isDone: true }] });
+  assert.deepEqual(structure, { format: 2, name: 'Vorlage', wipMode: 'warn', columns: [
+    { name: 'Offen', wipLimit: null, isDone: false, subs: [] }, { name: 'In Arbeit', wipLimit: 2, isDone: false, subs: [] }, { name: 'Fertig', wipLimit: null, isDone: true, subs: [] }] });
   assert.ok(!JSON.stringify(structure).includes('"title"'), 'die Struktur trägt keine Karten');
 
   const ziel = DB.create(SQL, { name: 'Neu' });
@@ -206,6 +206,144 @@ section('Struktur übernehmen: bestehende Spalten zuordnen', () => {
   // und die Datei bleibt gültig
   const again = DB.open(SQL, DB.exportBytes(db));
   assert.deepEqual(DB.getBoard(again), board);
+  again.close(); db.close();
+});
+
+section('Regeln: Struktur mit Unterstatus', () => {
+  const s = R.cleanStructure({ name: 'V', columns: [
+    { name: 'Todo' }, { name: 'Doing', wipLimit: 3, subs: [{ name: ' In Progress ', wipLimit: '2' }, { name: 'Ready' }] }, { name: 'Done', isDone: true }] });
+  assert.deepEqual(s.columns[1].subs, [{ name: 'In Progress', wipLimit: 2 }, { name: 'Ready', wipLimit: null }]);
+  assert.deepEqual(s.columns[0].subs, []);
+  for (const subs of [[{ name: 'nur einer' }], [{ name: 'a' }, { name: 'b' }, { name: 'c' }], [{ name: 'a' }, { name: ' ' }]]) {
+    throwsCode(() => R.cleanStructure({ columns: [{ name: 'X', subs }] }), 'STRUCTURE_INVALID');
+  }
+  throwsCode(() => R.cleanStructure({ columns: [{ name: 'X', subs: [{ name: 'a', wipLimit: 0 }, { name: 'b' }] }] }), 'INVALID_WIP');
+  const leaves = R.structureLeaves(s);
+  assert.deepEqual(leaves.map(l => l.label), ['Todo', 'Doing › In Progress', 'Doing › Ready', 'Done']);
+  assert.deepEqual(leaves.map(l => [l.column, l.sub]), [[0, null], [1, 0], [1, 1], [2, null]]);
+  // Vorschlag: ganze Bezeichnung, sonst Name des Unterstatus, sonst die Stelle
+  const existing = [{ id: 1, name: 'Ready', label: 'Arbeit › Ready', cards: 2 }, { id: 2, name: 'In Progress', label: 'Doing › In Progress', cards: 2 }, { id: 3, name: 'Fertig', label: 'Fertig', cards: 1 }];
+  assert.deepEqual(R.suggestMapping(existing, s), { 1: 2, 2: 1, 3: 2 });
+  throwsCode(() => R.checkMapping(existing, s, { 1: 2, 2: 1, 3: 4 }), 'MAPPING_INCOMPLETE');
+  assert.equal(throwsCode(() => R.checkMapping(existing, s, { 1: 2, 3: 0 }), 'MAPPING_INCOMPLETE').params.spalte, 'Doing › In Progress');
+  // Vorschau: die Limite der Spalte zählt über beide Unterstatus
+  const preview = R.previewMapping(existing, s, { 1: 2, 2: 1, 3: 3 });
+  assert.deepEqual(preview.map(p => [p.label, p.cards, p.state, p.parentState]), [
+    ['Todo', 0, 'none', 'none'], ['Doing › In Progress', 2, 'full', 'over'], ['Doing › Ready', 2, 'none', 'over'], ['Done', 1, 'none', 'none']]);
+});
+
+section('Unterteilte Spalte: unterteilen, Karten, Limiten, aufheben', () => {
+  const { db, offen, arbeit, fertig } = sample(); // Offen (a, b), In Arbeit (c) Limite 2, Fertig (d)
+  throwsCode(() => DB.splitColumn(db, arbeit.id, [{ name: 'A' }]), 'NAME_REQUIRED');
+  throwsCode(() => DB.splitColumn(db, arbeit.id, [{ name: 'A' }, { name: '' }]), 'NAME_REQUIRED');
+  throwsCode(() => DB.splitColumn(db, arbeit.id, [{ name: 'A', wipLimit: -1 }, { name: 'B' }]), 'INVALID_WIP');
+  const split = DB.splitColumn(db, arbeit.id, [{ name: 'In Progress', wipLimit: 1 }, { name: 'Ready' }]);
+  assert.deepEqual(split.subs.map(s => [s.name, s.wipLimit, s.position, s.parentId, s.count]), [['In Progress', 1, 0, arbeit.id, 1], ['Ready', null, 1, arbeit.id, 0]]);
+  const [prog, ready] = split.subs;
+  let col = DB.getBoard(db).columns[1];
+  assert.deepEqual([col.cards, col.count, col.wipState, col.subs[0].cards.map(c => c.title), col.subs[0].wipState], [[], 1, 'ok', ['c'], 'full'], 'die Karten kommen in den linken Unterstatus');
+  assert.deepEqual(DB.counts(db), { columns: 3, cards: 4 }, 'Unterstatus zählen nicht als Spalten');
+  throwsCode(() => DB.splitColumn(db, arbeit.id, [{ name: 'A' }, { name: 'B' }]), 'ALREADY_SPLIT');
+  throwsCode(() => DB.splitColumn(db, ready.id, [{ name: 'A' }, { name: 'B' }]), 'SUB_NOT_SPLITTABLE');
+  throwsCode(() => DB.deleteColumn(db, ready.id), 'SUB_NOT_DELETABLE');
+  throwsCode(() => DB.unsplitColumn(db, offen.id), 'NOT_SPLIT');
+  assert.equal(throwsCode(() => DB.createCard(db, arbeit.id, { title: 'x' }), 'COLUMN_IS_SPLIT').params.spalte, 'In Arbeit');
+  const a = DB.getBoard(db).columns[0].cards[0];
+  throwsCode(() => DB.moveCard(db, a.id, arbeit.id), 'COLUMN_IS_SPLIT');
+
+  // hinweisen: nichts hält auf; die Spalte zählt beide Unterstatus gegen ihre Limite 2
+  DB.moveCard(db, a.id, ready.id);
+  DB.createCard(db, ready.id, { title: 'e' });
+  col = DB.getBoard(db).columns[1];
+  assert.deepEqual([col.count, col.wipState, col.subs[1].cards.map(c => c.title)], [3, 'over', ['a', 'e']]);
+
+  // durchsetzen: der volle Unterstatus lehnt ab, die volle Spalte auch – ausser beim Wechsel zwischen ihren Unterstatus
+  DB.setWipMode(db, 'block');
+  const b = DB.getBoard(db).columns[0].cards[0];
+  let err = throwsCode(() => DB.moveCard(db, b.id, prog.id), 'WIP_LIMIT');
+  assert.deepEqual(err.params, { spalte: 'In Arbeit › In Progress', limite: 1 });
+  err = throwsCode(() => DB.moveCard(db, b.id, ready.id), 'WIP_LIMIT');
+  assert.deepEqual(err.params, { spalte: 'In Arbeit', limite: 2 });
+  throwsCode(() => DB.createCard(db, ready.id, { title: 'f' }), 'WIP_LIMIT');
+  const c = DB.getBoard(db).columns[1].subs[0].cards[0];
+  DB.moveCard(db, c.id, ready.id, 0); // In Progress → Ready: die Summe bleibt
+  assert.deepEqual(DB.getBoard(db).columns[1].subs.map(s => s.cards.map(x => x.title)), [[], ['c', 'a', 'e']]);
+  DB.moveCard(db, c.id, prog.id);     // und zurück: In Progress hat Platz
+  DB.setWipMode(db, 'warn');
+
+  // Unterstatus bearbeiten und tauschen
+  assert.equal(DB.updateColumn(db, ready.id, { name: 'Bereit', wipLimit: 5, isDone: true }).isDone, false, '«erledigt» sagt die Spalte');
+  DB.moveColumn(db, ready.id, 0);
+  assert.deepEqual(DB.getBoard(db).columns[1].subs.map(s => [s.name, s.position]), [['Bereit', 0], ['In Progress', 1]]);
+  assert.deepEqual(names(db), ['Offen', 'In Arbeit', 'Fertig'], 'die Spalten bleiben, wo sie sind');
+  DB.moveColumn(db, arbeit.id, 0);
+  assert.deepEqual(names(db), ['In Arbeit', 'Offen', 'Fertig']);
+  assert.deepEqual(DB.getBoard(db).columns[0].subs.map(s => s.name), ['Bereit', 'In Progress']);
+
+  // die Struktur nennt die Unterstatus; die Datei übersteht Schreiben und Öffnen
+  assert.deepEqual(DB.getStructure(db).columns[0], { name: 'In Arbeit', wipLimit: 2, isDone: false, subs: [{ name: 'Bereit', wipLimit: 5 }, { name: 'In Progress', wipLimit: 1 }] });
+  const again = DB.open(SQL, DB.exportBytes(db));
+  assert.deepEqual(DB.getBoard(again), DB.getBoard(db));
+  again.close();
+
+  // löschen: ein Unterstatus der Spalte selbst ist kein Ziel, eine unterteilte Spalte auch nicht
+  throwsCode(() => DB.deleteColumn(db, arbeit.id), 'COLUMN_NOT_EMPTY');
+  throwsCode(() => DB.deleteColumn(db, arbeit.id, ready.id), 'COLUMN_NOT_EMPTY');
+  throwsCode(() => DB.deleteColumn(db, fertig.id, arbeit.id), 'COLUMN_IS_SPLIT');
+  DB.deleteColumn(db, fertig.id, prog.id); // Karten in einen Unterstatus
+  assert.deepEqual(DB.getBoard(db).columns[0].subs[1].cards.map(x => x.title), ['c', 'd']);
+
+  // aufheben: die Karten beider liegen wieder in der Spalte, die des linken zuerst
+  const merged = DB.unsplitColumn(db, arbeit.id);
+  assert.deepEqual([merged.subs, merged.count, merged.wipLimit], [[], 4, 2]);
+  assert.deepEqual(titles(db, 'In Arbeit'), ['a', 'e', 'c', 'd']);
+  assert.deepEqual(DB.getBoard(db).columns[0].cards.map(x => x.position), [0, 1, 2, 3]);
+  DB.splitColumn(db, arbeit.id, [{ name: 'X' }, { name: 'Y' }]);
+  assert.deepEqual(DB.deleteColumn(db, arbeit.id, offen.id), { deleted: arbeit.id, moved: 4 }, 'löscht die Spalte samt Unterstatus');
+  assert.deepEqual(DB.getBoard(db).columns.map(x => [x.name, x.position, x.count]), [['Offen', 0, 5]]);
+  db.close();
+});
+
+section('Struktur übernehmen: mit Unterstatus auf beiden Seiten', () => {
+  const { db, offen, arbeit, fertig } = sample('Ziel');
+  const [prog, ready] = DB.splitColumn(db, arbeit.id, [{ name: 'In Progress' }, { name: 'Ready' }]).subs;
+  DB.createCard(db, ready.id, { title: 'r' });
+  const structure = { name: 'Vorlage', columns: [
+    { name: 'Eingang' }, { name: 'Bau', wipLimit: 3, subs: [{ name: 'Aktiv', wipLimit: 1 }, { name: 'Wartet' }] }, { name: 'Fertig', isDone: true }] };
+  // jede Bahn braucht ein Ziel: die Unterstatus, nicht ihre Spalte
+  const err = throwsCode(() => DB.applyStructure(db, structure, { [offen.id]: 0, [arbeit.id]: 1, [fertig.id]: 3 }), 'MAPPING_INCOMPLETE');
+  assert.equal(err.params.spalte, 'In Arbeit › In Progress');
+  const result = DB.applyStructure(db, structure, { [offen.id]: 1, [prog.id]: 1, [ready.id]: 2, [fertig.id]: 3 });
+  assert.deepEqual(result, { columns: 3, replaced: 3, moved: 5, over: ['Bau', 'Bau › Aktiv'] });
+  const board = DB.getBoard(db);
+  assert.deepEqual(board.columns.map(c => [c.name, c.position, c.count, c.cards.length]), [['Eingang', 0, 0, 0], ['Bau', 1, 4, 0], ['Fertig', 2, 1, 1]]);
+  assert.deepEqual(board.columns[1].subs.map(s => [s.name, s.wipLimit, s.cards.map(c => c.title)]), [['Aktiv', 1, ['a', 'b', 'c']], ['Wartet', null, ['r']]]);
+  assert.equal(DB.counts(db).cards, 5, 'keine Karte geht verloren');
+  assert.equal(DB.counts(db).columns, 3, 'die alten Spalten und Unterstatus sind weg');
+  // und wieder in eine Struktur ohne Unterstatus
+  const flat = DB.applyStructure(db, { columns: [{ name: 'Alles' }] }, Object.fromEntries(R.structureLeaves(DB.getStructure(db)).map((l, i) => [DB.getBoard(db).columns.flatMap(c => (c.subs.length ? c.subs : [c]))[i].id, 0])));
+  assert.deepEqual([flat.columns, flat.moved], [1, 5]);
+  assert.deepEqual(titles(db, 'Alles'), ['a', 'b', 'c', 'r', 'd']);
+  db.close();
+});
+
+section('Schema 1 (v0.1.0) wird beim Öffnen angehoben', () => {
+  const old = new SQL.Database();
+  old.run(`CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT);
+    CREATE TABLE columns (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, position INTEGER NOT NULL, wip_limit INTEGER, is_done INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL);
+    CREATE TABLE cards (id INTEGER PRIMARY KEY AUTOINCREMENT, column_id INTEGER NOT NULL REFERENCES columns(id), position INTEGER NOT NULL, title TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+    INSERT INTO meta VALUES ('app', 'followup'), ('schema', '1'), ('board_id', 'alt-1'), ('board_name', 'Altes Board'), ('wip_mode', 'block');
+    INSERT INTO columns (name, position, wip_limit, is_done, created_at) VALUES ('Offen', 0, NULL, 0, 'x'), ('Doing', 1, 2, 0, 'x');
+    INSERT INTO cards (column_id, position, title, created_at, updated_at) VALUES (1, 0, 'a', 'x', 'x'), (2, 0, 'b', 'x', 'x');
+    PRAGMA user_version = 1;`);
+  const db = DB.open(SQL, old.export());
+  old.close();
+  const board = DB.getBoard(db);
+  assert.deepEqual([board.id, board.name, board.schema, board.wipMode], ['alt-1', 'Altes Board', 2, 'block']);
+  assert.deepEqual(board.columns.map(c => [c.name, c.wipLimit, c.parentId, c.subs.length, c.cards.map(x => x.title)]), [['Offen', null, null, 0, ['a']], ['Doing', 2, null, 0, ['b']]]);
+  DB.splitColumn(db, 2, [{ name: 'In Progress' }, { name: 'Ready' }]);
+  const again = DB.open(SQL, DB.exportBytes(db)); // die geschriebene Datei trägt Schema 2
+  assert.deepEqual(DB.getBoard(again).columns[1].subs.map(s => s.cards.map(x => x.title)), [['b'], []]);
   again.close(); db.close();
 });
 

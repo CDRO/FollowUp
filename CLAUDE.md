@@ -21,6 +21,8 @@ product as built; `docs/plan/README.md` says where it stands, what comes next an
    backend method or error code needs its line in `docs/BACKEND.md` (the contract test checks it).
 8. Do not invent scope. If the plan is silent, choose the smallest sensible option and log it in `docs/plan/README.md`
    (section «Decisions»). No model or tool names in commits.
+9. A change to the tables raises `SCHEMA` in `packages/data/db.js` with a step in `upgrade()` and a test that opens a file of the
+   older schema. Cards live only in lanes (plain columns and sub-statuses); a split column holds none itself.
 
 ## Commands
 
@@ -28,6 +30,7 @@ product as built; `docs/plan/README.md` says where it stands, what comes next an
 git submodule update --init
 npm run build                                  # dist/FollowUp
 npm test                                       # build + test/core.cjs + test/app.cjs
+npm run package                                # dist/FollowUp-v<version>.zip, what the release workflow builds (no tests there)
 FOLLOWUP_TEST_ONLY=Struktur node test/app.cjs  # one section while developing (after a build)
 FOLLOWUP_CHROMIUM=/path/to/chrome npm test     # use a preinstalled Chromium
 ```

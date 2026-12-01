@@ -14,7 +14,7 @@
     // Board
     'getBoard', 'setBoardName', 'setWipMode', 'counts',
     // Spalten
-    'createColumn', 'updateColumn', 'moveColumn', 'deleteColumn',
+    'createColumn', 'updateColumn', 'moveColumn', 'deleteColumn', 'splitColumn', 'unsplitColumn',
     // Karten
     'createCard', 'updateCard', 'moveCard', 'deleteCard',
     // Struktur (Spalten ohne Karten)
@@ -23,7 +23,7 @@
 
   /** Methoden, die Daten ändern: danach meldet das Backend eine Änderung, damit die Hülle speichert. */
   const MUTATING = new Set([
-    'setBoardName', 'setWipMode', 'createColumn', 'updateColumn', 'moveColumn', 'deleteColumn',
+    'setBoardName', 'setWipMode', 'createColumn', 'updateColumn', 'moveColumn', 'deleteColumn', 'splitColumn', 'unsplitColumn',
     'createCard', 'updateCard', 'moveCard', 'deleteCard', 'applyStructure',
   ]);
 
@@ -38,6 +38,11 @@
     COLUMN_NOT_FOUND: N_('Spalte nicht gefunden.'),
     CARD_NOT_FOUND: N_('Karte nicht gefunden.'),
     COLUMN_NOT_EMPTY: N_('Die Spalte «{spalte}» enthält noch Karten. Bitte wählen, wohin sie kommen.'),
+    COLUMN_IS_SPLIT: N_('Die Spalte «{spalte}» ist unterteilt. Karten liegen in einem ihrer Unterstatus.'),
+    ALREADY_SPLIT: N_('Die Spalte «{spalte}» ist schon unterteilt.'),
+    NOT_SPLIT: N_('Die Spalte «{spalte}» ist nicht unterteilt.'),
+    SUB_NOT_SPLITTABLE: N_('Ein Unterstatus lässt sich nicht weiter unterteilen.'),
+    SUB_NOT_DELETABLE: N_('Ein Unterstatus lässt sich nicht einzeln löschen. Hebe dafür die Unterteilung der Spalte auf.'),
     WIP_LIMIT: N_('Die Spalte «{spalte}» ist voll (WIP-Limite {limite}).'),
     STRUCTURE_INVALID: N_('Diese Struktur lässt sich nicht lesen.'),
     STRUCTURE_EMPTY: N_('Das gewählte Board hat keine Spalten. Es gibt nichts zu übernehmen.'),

@@ -119,7 +119,7 @@ async function addColumn(page, name, wip, done) {
 }
 
 async function columnMenu(page, col, item) {
-  await column(page, col).locator('.column-menu-btn').click();
+  await column(page, col).locator('.column-head .column-menu-btn').click();
   await page.locator('.popup-menu button', { hasText: item }).click();
 }
 
@@ -318,6 +318,151 @@ section('WIP-Limiten: hinweisen und durchsetzen', async () => {
   await d.locator('button[type=submit]').click();
   assert.equal(await d.locator('.form-error').textContent(), 'Die Spalte «In Arbeit» ist voll (WIP-Limite 2).');
   await d.locator('button', { hasText: 'Abbrechen' }).click();
+  await s.close();
+});
+
+section('Unterteilte Spalte: zwei Unterstatus unter einem Kopf', async () => {
+  const vorlage = boardFile('Vorlage-Sub.sqlite', 'Vorlage', [{ name: 'Eingang' }, { name: 'Doing', wipLimit: 4 }, { name: 'Fertig', isDone: true }]);
+  { // die Vorlage bekommt ihre Unterteilung über die Datenschicht
+    const db = DB.open(SQL, new Uint8Array(fs.readFileSync(vorlage)));
+    DB.splitColumn(db, DB.getBoard(db).columns[1].id, [{ name: 'In Progress', wipLimit: 2 }, { name: 'Ready' }]);
+    fs.writeFileSync(vorlage, Buffer.from(DB.exportBytes(db)));
+    db.close();
+  }
+  const s = await open();
+  const { page } = s;
+  const sub = name => page.locator('.subcolumn', { has: page.locator('.sub-name', { hasText: new RegExp(`^${name}$`) }) });
+  const subs = () => page.evaluate(() => [...document.querySelectorAll('.subcolumn')].map(n => ({
+    name: n.querySelector('.sub-name').textContent, wip: n.querySelector('.wip').textContent, state: n.dataset.wipState,
+    cards: [...n.querySelectorAll('.card-title')].map(x => x.textContent) })));
+  await page.click('#emptySimpleBtn');
+  for (const t of ['a', 'b']) await addCard(page, 'In Arbeit', t);
+  await addCard(page, 'Zu erledigen', 'x');
+
+  // unterteilen: Namen und Limiten je Unterstatus; die Karten kommen in den linken
+  await columnMenu(page, 'In Arbeit', 'Unterteilen');
+  let d = dialog(page);
+  assert.match(await d.locator('.dialog-lead').textContent(), /Ihre 2 Karten kommen in den linken/);
+  assert.deepEqual([await d.locator('input[name=nameA]').inputValue(), await d.locator('input[name=nameB]').inputValue()], ['In Arbeit', 'Bereit']);
+  await d.locator('input[name=nameA]').fill('In Progress');
+  await d.locator('input[name=nameB]').fill('');
+  await d.locator('button[type=submit]').click();
+  assert.equal(await d.locator('.form-error').textContent(), 'Bitte einen Namen eingeben.');
+  await d.locator('input[name=nameB]').fill('Ready');
+  await d.locator('input[name=wipA]').fill('2');
+  await d.locator('button[type=submit]').click();
+  await sub('Ready').waitFor();
+  assert.deepEqual(await subs(), [{ name: 'In Progress', wip: '2 / 2', state: 'full', cards: ['a', 'b'] }, { name: 'Ready', wip: '0', state: 'none', cards: [] }]);
+  assert.deepEqual((await seen(page)).map(c => `${c.name} ${c.wip}`), ['Zu erledigen 1', 'In Arbeit 2 / 3', 'Erledigt 0'], 'der Kopf zählt beide Unterstatus');
+  assert.equal(await page.locator('#counts').textContent(), '3 Spalten · 3 Karten');
+
+  // optisch: beide unter einem Kopf, nebeneinander, getrennt durch eine gestrichelte senkrechte Linie
+  const look = await page.evaluate(() => {
+    const col = document.querySelector('.column-split');
+    const [l, r] = [...col.querySelectorAll('.subcolumn')].map(n => n.getBoundingClientRect());
+    const head = col.querySelector('.column-head').getBoundingClientRect();
+    const plain = document.querySelector('.column:not(.column-split)').getBoundingClientRect();
+    const cs = getComputedStyle(col.querySelectorAll('.subcolumn')[1]);
+    return { below: l.top >= head.bottom - 1 && r.top >= head.bottom - 1, side: Math.abs(l.top - r.top) < 1 && r.left >= l.right - 1,
+      inside: l.left >= head.left - 1 && r.right <= head.right + 1, double: Math.round(col.getBoundingClientRect().width / plain.width),
+      line: [cs.borderLeftStyle, parseFloat(cs.borderLeftWidth) > 0] };
+  });
+  assert.deepEqual(look, { below: true, side: true, inside: true, double: 2, line: ['dashed', true] });
+
+  // Karten: anlegen im Unterstatus, ziehen zwischen den Unterstatus und von aussen, Tastatur über alle Bahnen
+  const input = sub('Ready').locator('.add-card input');
+  await input.fill('r');
+  await input.press('Enter');
+  await sub('Ready').locator('.card', { hasText: 'r' }).waitFor();
+  await card(page, 'a').dragTo(sub('Ready').locator('.cards'));
+  await page.waitForFunction(() => document.querySelectorAll('.subcolumn:nth-child(2) .card').length === 2);
+  await card(page, 'x').dragTo(sub('In Progress').locator('.cards'));
+  await page.waitForFunction(() => document.querySelectorAll('.subcolumn:nth-child(1) .card').length === 2);
+  assert.deepEqual((await subs()).map(x => [x.name, x.wip, x.state, x.cards]), [['In Progress', '2 / 2', 'full', ['b', 'x']], ['Ready', '2', 'none', ['r', 'a']]]);
+  assert.deepEqual((await seen(page))[1], { name: 'In Arbeit', wip: '4 / 3', state: 'over', cards: ['b', 'x', 'r', 'a'] });
+  await card(page, 'x').focus();
+  await page.keyboard.press('Alt+ArrowLeft');  // In Progress → Zu erledigen
+  await page.waitForFunction(() => document.querySelectorAll('.column:first-child .card').length === 1);
+  await page.keyboard.press('Alt+ArrowRight'); // zurück in den linken Unterstatus
+  await page.keyboard.press('Alt+ArrowRight'); // weiter in den rechten
+  await page.waitForFunction(() => document.querySelectorAll('.subcolumn:nth-child(2) .card').length === 3);
+  await page.keyboard.press('Alt+ArrowRight'); // und in die nächste Spalte
+  await page.waitForFunction(() => document.querySelectorAll('.column:last-child .card').length === 1);
+  assert.equal(await page.evaluate(() => document.activeElement.querySelector('.card-title').textContent), 'x');
+
+  // der Kartendialog nennt die Unterstatus mit ihrer Spalte
+  await card(page, 'x').click();
+  d = dialog(page);
+  assert.deepEqual(await d.locator('select[name=column] option').allTextContents(), ['Zu erledigen', 'In Arbeit › In Progress', 'In Arbeit › Ready', 'Erledigt']);
+  await d.locator('select[name=column]').selectOption({ label: 'In Arbeit › In Progress' });
+  await d.locator('button[type=submit]').click();
+  await sub('In Progress').locator('.card', { hasText: 'x' }).waitFor();
+
+  // Unterstatus bearbeiten (ohne «Erledigt-Spalte») und tauschen
+  await sub('Ready').locator('.column-menu-btn').click();
+  await page.locator('.popup-menu button', { hasText: 'Bearbeiten' }).click();
+  d = dialog(page);
+  assert.equal(await d.locator('h2').textContent(), 'Unterstatus bearbeiten');
+  assert.equal(await d.locator('input[name=done]').count(), 0);
+  await d.locator('input[name=wip]').fill('1');
+  await d.locator('button[type=submit]').click();
+  await page.waitForFunction(() => document.querySelector('.subcolumn:nth-child(2) .wip').textContent === '2 / 1');
+  assert.equal((await subs())[1].state, 'over');
+  await sub('Ready').locator('.column-menu-btn').click();
+  await page.locator('.popup-menu button', { hasText: 'Nach links' }).click();
+  await page.waitForFunction(() => document.querySelector('.subcolumn:nth-child(1) .sub-name').textContent === 'Ready');
+  assert.deepEqual((await seen(page)).map(c => c.name), ['Zu erledigen', 'In Arbeit', 'Erledigt']);
+
+  // durchsetzen: der volle Unterstatus lehnt ab
+  await menu(page, 'settingsBtn');
+  await dialog(page).locator('input[value=block]').check();
+  await dialog(page).locator('button[type=submit]').click();
+  await addCard(page, 'Zu erledigen', 'y');
+  await card(page, 'y').dragTo(sub('Ready').locator('.cards'));
+  await page.waitForFunction(() => document.getElementById('status').dataset.state === 'error');
+  assert.equal(await status(page), 'Die Spalte «In Arbeit › Ready» ist voll (WIP-Limite 1).');
+
+  await saved(page);
+  await page.reload();
+  await ready(page);
+  assert.deepEqual((await subs()).map(x => [x.name, x.cards]), [['Ready', ['r', 'a']], ['In Progress', ['b', 'x']]]);
+
+  // Struktur übernehmen: jede Bahn wird zugeordnet, Ziele sind die Unterstatus der Vorlage
+  await choose(page, vorlage, () => menu(page, 'structureBtn'));
+  d = dialog(page);
+  await d.locator('.map-table').waitFor();
+  const rows = d.locator('.map-table tbody tr');
+  assert.deepEqual(await rows.locator('th .map-name').allTextContents(), ['Zu erledigen', 'In Arbeit › Ready', 'In Arbeit › In Progress', 'Erledigt']);
+  assert.deepEqual(await rows.nth(0).locator('option').allTextContents(), ['Bitte wählen…', 'Eingang', 'Doing › In Progress', 'Doing › Ready', 'Fertig']);
+  // Vorschlag: gleicher Name des Unterstatus
+  assert.deepEqual(await rows.locator('select').evaluateAll(list => list.map(x => x.selectedOptions[0].textContent)), ['Eingang', 'Doing › Ready', 'Doing › In Progress', 'Fertig']);
+  assert.deepEqual(await d.locator('.structure-chips .chip').allTextContents(),
+    ['Eingang · 1 Karte', 'Doing › In Progress · 2 Karten (höchstens 2)', 'Doing › Ready · 2 Karten', 'Fertig · 0 Karten']);
+  await d.locator('button[type=submit]').click();
+  await page.waitForFunction(() => document.querySelector('.column-split .column-name').textContent === 'Doing');
+  assert.deepEqual((await subs()).map(x => [x.name, x.wip, x.cards]), [['In Progress', '2 / 2', ['b', 'x']], ['Ready', '2', ['r', 'a']]]);
+  assert.deepEqual((await seen(page)).map(c => `${c.name} ${c.wip}`), ['Eingang 1', 'Doing 4 / 4', 'Fertig 0']);
+
+  // aufheben: die Karten beider liegen wieder in der Spalte; löschen nimmt eine unterteilte Spalte samt Unterstatus
+  await columnMenu(page, 'Doing', 'Unterteilung aufheben');
+  await dialog(page).locator('button[type=submit]').click();
+  await page.locator('.column-split').waitFor({ state: 'detached' });
+  assert.deepEqual(await short(page), { 'Eingang': ['y'], 'Doing': ['b', 'x', 'r', 'a'], 'Fertig': [] });
+  await columnMenu(page, 'Doing', 'Unterteilen');
+  await dialog(page).locator('button[type=submit]').click();
+  await page.locator('.column-split').waitFor();
+  await columnMenu(page, 'Eingang', 'Löschen');
+  d = dialog(page);
+  assert.deepEqual(await d.locator('select[name=target] option').allTextContents(), ['Doing › In Arbeit', 'Doing › Bereit', 'Fertig']);
+  await d.locator('select[name=target]').selectOption({ label: 'Doing › Bereit' });
+  await d.locator('button[type=submit]').click();
+  await column(page, 'Eingang').waitFor({ state: 'detached' });
+  await columnMenu(page, 'Doing', 'Löschen');
+  d = dialog(page);
+  assert.deepEqual(await d.locator('select[name=target] option').allTextContents(), ['Fertig']);
+  await d.locator('button[type=submit]').click();
+  await page.locator('.column-split').waitFor({ state: 'detached' });
+  assert.deepEqual(await short(page), { 'Fertig': ['b', 'x', 'r', 'a', 'y'] });
   await s.close();
 });
 
@@ -548,7 +693,7 @@ section('Sprachen: Englisch vollständig, Wechsel bleibt', async () => {
   assert.deepEqual(untranslated, []);
 
   await page.click('#menuBtn');
-  await page.selectOption('#langSelect', 'en');
+  await Promise.all([page.waitForEvent('load'), page.selectOption('#langSelect', 'en')]); // die Seite lädt in der neuen Sprache neu
   await ready(page);
   await page.waitForFunction(() => document.documentElement.lang === 'en');
   assert.equal(await page.locator('#addColumnBtn').textContent(), '+ Column');

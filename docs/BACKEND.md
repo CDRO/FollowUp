@@ -12,55 +12,74 @@ Sprache der Oberfläche.
 
 ## Daten
 
-Eine Datei ist genau ein Board. Schema 1 (`PRAGMA user_version = 1`):
+Eine Datei ist genau ein Board. Schema 2 (`PRAGMA user_version = 2`; Schema 1 von v0.1.0 wird beim Öffnen angehoben):
 
 | Tabelle | Spalten |
 | --- | --- |
 | `meta` | `key`, `value` – `app` (`followup`), `schema`, `board_id`, `board_name`, `wip_mode` (`warn` \| `block`), `created_at`, `structure_from`, `structure_at` |
-| `columns` | `id`, `name`, `position` (0 = links), `wip_limit` (leer = keine), `is_done`, `created_at` |
+| `columns` | `id`, `parent_id` (leer = Spalte; sonst Unterstatus dieser Spalte, seit Schema 2), `name`, `position` (0 = links), `wip_limit` (leer = keine), `is_done`, `created_at` |
 | `cards` | `id`, `column_id`, `position` (0 = oben), `title`, `description`, `created_at`, `updated_at` |
 
-Stellen (`position`) sind lückenlos ab 0 und werden nach jeder Änderung neu gezählt.
+Stellen (`position`) sind lückenlos ab 0 und werden nach jeder Änderung neu gezählt; Spalten zählen unter sich, die
+Unterstatus einer Spalte ebenso (0 = links, 1 = rechts).
+
+**Unterteilte Spalte:** eine Spalte hat keinen oder genau zwei Unterstatus. Ein Unterstatus ist eine Zeile in `columns` mit
+`parent_id`; er hat Name und Limite wie eine Spalte. Karten liegen nur in **Bahnen**: gewöhnlichen Spalten und Unterstatus. Eine
+unterteilte Spalte trägt selbst keine Karten; ihre Limite gilt für beide Unterstatus zusammen.
 
 ## Methoden
 
 ### Board
 
-- `getBoard()` → `{ id, name, schema, wipMode, structureFrom, structureAt, columns: [{ id, name, position, wipLimit, isDone, wipState, cards: [{ id, columnId, position, title, description, createdAt, updatedAt }] }] }`.
-  `wipState`: `none` (keine Limite), `ok`, `full` (genau erreicht), `over`.
+- `getBoard()` → `{ id, name, schema, wipMode, structureFrom, structureAt, columns: [{ id, parentId, name, position, wipLimit, isDone, count, wipState, cards: [{ id, columnId, position, title, description, createdAt, updatedAt }], subs: [] }] }`.
+  `subs` ist leer oder nennt die zwei Unterstatus in derselben Form (mit `parentId`, eigenen `cards`, `isDone` der Spalte); eine
+  unterteilte Spalte hat `cards: []`, ihr `count` ist die Summe. `wipState` gegen `count`: `none` (keine Limite), `ok`, `full`
+  (genau erreicht), `over`.
 - `setBoardName(name)` → der bereinigte Name (leer ist erlaubt: «Unbenanntes Board»).
 - `setWipMode(mode)` – `warn` (hinweisen: eine überfüllte Spalte wird rot) oder `block` (durchsetzen: in eine volle Spalte kommt
   keine Karte). Sonst `INVALID_WIP_MODE`.
-- `counts()` → `{ columns, cards }`.
+- `counts()` → `{ columns, cards }` (`columns` ohne Unterstatus).
 
 ### Spalten
 
-- `createColumn({ name, wipLimit, isDone })` → die Spalte, ganz rechts. `NAME_REQUIRED`, `INVALID_WIP`.
-- `updateColumn(id, { name, wipLimit, isDone })` – nur die genannten Felder. Eine Limite unter dem Stand ist erlaubt (die Spalte
+- `createColumn({ name, wipLimit, isDone })` → die Spalte (wie in `getBoard`, ohne `cards`), ganz rechts. `NAME_REQUIRED`, `INVALID_WIP`.
+- `updateColumn(id, { name, wipLimit, isDone })` – nur die genannten Felder; `id` ist eine Spalte oder ein Unterstatus (dort
+  bleibt `isDone` ohne Wirkung). Eine Limite unter dem Stand ist erlaubt (die Spalte
   ist dann `over`). `COLUMN_NOT_FOUND`, `NAME_REQUIRED`, `INVALID_WIP`.
-- `moveColumn(id, index)` – an die Stelle `index` (0 = ganz links, zu gross = ganz rechts).
-- `deleteColumn(id, moveCardsTo)` → `{ deleted, moved }`. Hat die Spalte Karten, braucht es `moveCardsTo`: die Karten kommen ans
-  Ende jener Spalte. Sonst `COLUMN_NOT_EMPTY`.
+- `moveColumn(id, index)` – an die Stelle `index` (0 = ganz links, zu gross = ganz rechts) unter ihresgleichen: ein Unterstatus
+  tauscht so den Platz mit dem anderen.
+- `deleteColumn(id, moveCardsTo)` → `{ deleted, moved }`. Löscht die Spalte samt Unterstatus. Hat sie Karten, braucht es
+  `moveCardsTo` (eine Bahn ausserhalb der Spalte): die Karten kommen ans Ende. Sonst `COLUMN_NOT_EMPTY`; eine unterteilte Spalte
+  als Ziel gibt `COLUMN_IS_SPLIT`; ein Unterstatus als `id` gibt `SUB_NOT_DELETABLE`.
+- `splitColumn(id, [{ name, wipLimit }, { name, wipLimit }])` → die Spalte mit ihren zwei Unterstatus. Die Karten der Spalte
+  kommen in den linken. `ALREADY_SPLIT`, `SUB_NOT_SPLITTABLE`, `NAME_REQUIRED`, `INVALID_WIP`.
+- `unsplitColumn(id)` → die Spalte ohne Unterstatus. Die Karten beider liegen wieder in der Spalte, die des linken zuerst.
+  `NOT_SPLIT`.
 
 ### Karten
 
-- `createCard(columnId, { title, description })` → die Karte, zuunterst. `TITLE_REQUIRED`, `COLUMN_NOT_FOUND`; im Modus `block`
-  `WIP_LIMIT`, wenn die Spalte voll ist.
+- `createCard(columnId, { title, description })` → die Karte, zuunterst; `columnId` ist eine Bahn (sonst `COLUMN_IS_SPLIT`).
+  `TITLE_REQUIRED`, `COLUMN_NOT_FOUND`; im Modus `block` `WIP_LIMIT`, wenn die Bahn voll ist oder, bei einem Unterstatus, seine
+  Spalte über beide zusammen.
 - `updateCard(id, { title, description })` – nur die genannten Felder. `CARD_NOT_FOUND`, `TITLE_REQUIRED`.
 - `moveCard(id, columnId, index)` – in die Spalte an die Stelle `index` (ohne Angabe: ans Ende; gezählt ohne die Karte selbst).
-  Im Modus `block` lehnt eine volle andere Spalte ab (`WIP_LIMIT`); innerhalb derselben Spalte gilt die Limite nicht.
+  Im Modus `block` lehnt eine volle andere Bahn ab (`WIP_LIMIT`), ebenso die volle Spalte eines Unterstatus – ausser die Karte
+  kommt aus deren anderem Unterstatus. Innerhalb derselben Bahn gilt die Limite nicht.
 - `deleteCard(id)` → `{ deleted }`.
 
 ### Struktur
 
-Die **Struktur** eines Boards sind seine Spalten ohne Karten: `{ format: 1, name, wipMode, columns: [{ name, wipLimit, isDone }] }`.
+Die **Struktur** eines Boards sind seine Spalten ohne Karten:
+`{ format: 2, name, wipMode, columns: [{ name, wipLimit, isDone, subs: [{ name, wipLimit }, { name, wipLimit }] }] }` (`subs` leer
+oder zwei). Ihre Bahnen in der Reihenfolge von links nach rechts gibt `FollowUpRules.structureLeaves(structure)`
+(`[{ label, name, wipLimit, column, sub }]`, `label` eines Unterstatus: «Spalte › Unterstatus»).
 
 - `getStructure()` → die Struktur dieses Boards.
 - `applyStructure(structure, mapping)` → `{ columns, replaced, moved, over }`. Ersetzt die Spalten dieses Boards durch die der
   Struktur (aus einem anderen Board) und übernimmt `wipMode`. Die eigenen Karten bleiben: `mapping` nennt für **jede** bestehende
-  Spalte die Stelle der neuen Spalte, in die ihre Karten kommen (`{ <id der bestehenden Spalte>: <Stelle in structure.columns> }`).
+  Bahn die Stelle der neuen Bahn, in die ihre Karten kommen (`{ <id der bestehenden Bahn>: <Stelle in structureLeaves> }`).
   Fehlt eine Zuordnung, geschieht nichts (`MAPPING_INCOMPLETE`). Kommen mehrere bestehende Spalten in dieselbe neue, stehen die
-  Karten der linken zuerst. Limiten halten die Übernahme nicht auf; `over` nennt die Spalten, die danach überfüllt sind. Ein Board
+  Karten der linken zuerst. Limiten halten die Übernahme nicht auf; `over` nennt die Spalten und Unterstatus, die danach überfüllt sind. Ein Board
   ohne Spalten braucht keine Zuordnung (`{}`). `STRUCTURE_INVALID`, `STRUCTURE_EMPTY`, `INVALID_WIP`.
 
 Die Struktur eines anderen Boards liest die Hülle aus dessen Datei (`shell.readStructureFile()`): die Datei wird nur gelesen, ihre
@@ -81,6 +100,11 @@ Karten kommen nicht mit. Vorschlag, Prüfung und Vorschau der Zuordnung sind rei
 | `COLUMN_NOT_FOUND` | Die Spalte gibt es nicht (mehr). |
 | `CARD_NOT_FOUND` | Die Karte gibt es nicht (mehr). |
 | `COLUMN_NOT_EMPTY` | Die Spalte hat Karten, und es ist nicht gesagt, wohin sie kommen (`params.spalte`). |
+| `COLUMN_IS_SPLIT` | Die Spalte ist unterteilt; Karten liegen in ihren Unterstatus (`params.spalte`). |
+| `ALREADY_SPLIT` | Die Spalte ist schon unterteilt (`params.spalte`). |
+| `NOT_SPLIT` | Die Spalte ist nicht unterteilt (`params.spalte`). |
+| `SUB_NOT_SPLITTABLE` | Ein Unterstatus lässt sich nicht weiter unterteilen. |
+| `SUB_NOT_DELETABLE` | Ein Unterstatus lässt sich nicht einzeln löschen. |
 | `WIP_LIMIT` | Die Spalte ist voll, die Limite wird durchgesetzt (`params.spalte`, `params.limite`). |
 | `STRUCTURE_INVALID` | Die Struktur lässt sich nicht lesen. |
 | `STRUCTURE_EMPTY` | Die Struktur hat keine Spalten. |

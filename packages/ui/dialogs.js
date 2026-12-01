@@ -11,9 +11,9 @@
   /** Die Struktur «Einfaches Kanban»: der schnellste Start von der Todo-Liste zum Board. */
   function simpleStructure() {
     return { name: t('Einfaches Kanban'), wipMode: 'warn', columns: [
-      { name: t('Zu erledigen'), wipLimit: null, isDone: false },
-      { name: t('In Arbeit'), wipLimit: 3, isDone: false },
-      { name: t('Erledigt'), wipLimit: null, isDone: true },
+      { name: t('Zu erledigen'), wipLimit: null, isDone: false, subs: [] },
+      { name: t('In Arbeit'), wipLimit: 3, isDone: false, subs: [] },
+      { name: t('Erledigt'), wipLimit: null, isDone: true, subs: [] },
     ] };
   }
 
@@ -21,37 +21,90 @@
     return c.wipLimit == null ? c.name : t('{name} (höchstens {n})', { name: c.name, n: c.wipLimit });
   }
 
-  /** Die Spalten einer Struktur als Reihe von Marken. */
+  /** Die Spalten einer Struktur als Reihe von Marken; eine unterteilte Spalte nennt ihre Unterstatus. */
   function structureChips(structure) {
     return el('ol', { class: 'structure-chips', 'aria-label': t('Spalten der Struktur') },
-      structure.columns.map(c => el('li', { class: c.isDone ? 'chip chip-done' : 'chip', text: columnLabel(c) })));
+      structure.columns.map(c => el('li', { class: c.isDone ? 'chip chip-done' : 'chip' },
+        columnLabel(c), c.subs && c.subs.length ? el('span', { class: 'chip-subs', text: c.subs.map(columnLabel).join(' ┊ ') }) : null)));
+  }
+
+  /** Die Bahnen eines Boards mit ihrer Bezeichnung: gewöhnliche Spalten und Unterstatus («Doing › Ready»). */
+  function laneList(board) {
+    return board.columns.flatMap(c => (c.subs.length
+      ? c.subs.map(sub => ({ id: sub.id, name: sub.name, label: R.leafLabel(c.name, sub.name), cards: sub.count, top: c.id }))
+      : [{ id: c.id, name: c.name, label: c.name, cards: c.count, top: c.id }]));
+  }
+
+  function wipInput(name, value) {
+    return el('input', { type: 'number', name, min: 1, max: 999, step: 1, inputmode: 'numeric', value: value != null ? String(value) : '' });
+  }
+
+  function wipValue(input) {
+    if (input.value === '' && input.validity && input.validity.badInput) throw R.fail('INVALID_WIP');
+    return input.value.trim();
   }
 
   // ---------- Spalte ----------
 
+  /** Spalte anlegen oder bearbeiten; auch für einen Unterstatus (dann ohne «Erledigt-Spalte»: das sagt seine Spalte). */
   async function column(ctx, col) {
+    const sub = !!(col && col.parentId != null);
+    const split = !!(col && col.subs && col.subs.length);
     const name = el('input', { type: 'text', name: 'name', maxlength: R.NAME_MAX, value: col ? col.name : '', autocomplete: 'off' });
-    const wip = el('input', { type: 'number', name: 'wip', min: 1, max: 999, step: 1, inputmode: 'numeric', value: col && col.wipLimit != null ? String(col.wipLimit) : '' });
+    const wip = wipInput('wip', col ? col.wipLimit : null);
     const done = el('input', { type: 'checkbox', name: 'done', checked: !!(col && col.isDone) });
     return UI.dialog({
-      title: col ? t('Spalte bearbeiten') : t('Neue Spalte'),
+      title: sub ? t('Unterstatus bearbeiten') : col ? t('Spalte bearbeiten') : t('Neue Spalte'),
       submitLabel: col ? t('Speichern') : t('Anlegen'),
       body: [
         UI.field(t('Name'), name),
-        UI.field(t('WIP-Limite'), wip, t('Höchstens so viele Karten gleichzeitig in dieser Spalte. Leer: keine Limite.')),
-        UI.option(done, t('Erledigt-Spalte'), t('Karten in dieser Spalte gelten als erledigt.')),
+        UI.field(t('WIP-Limite'), wip, split
+          ? t('Höchstens so viele Karten gleichzeitig in beiden Unterstatus zusammen. Leer: keine Limite.')
+          : t('Höchstens so viele Karten gleichzeitig in dieser Spalte. Leer: keine Limite.')),
+        sub ? null : UI.option(done, t('Erledigt-Spalte'), t('Karten in dieser Spalte gelten als erledigt.')),
       ],
       onSubmit: async () => {
-        const data = { name: name.value, wipLimit: wip.value.trim(), isDone: done.checked };
-        if (wip.value === '' && wip.validity && wip.validity.badInput) throw R.fail('INVALID_WIP');
+        const data = { name: name.value, wipLimit: wipValue(wip) };
+        if (!sub) data.isDone = done.checked;
         return col ? ctx.backend.updateColumn(col.id, data) : ctx.backend.createColumn(data);
       },
     });
   }
 
+  /** Unterteilt eine Spalte in zwei Unterstatus, jeder mit eigenem Namen und eigener Limite (oder keiner). */
+  async function split(ctx, col) {
+    const nameA = el('input', { type: 'text', name: 'nameA', maxlength: R.NAME_MAX, value: t('In Arbeit'), autocomplete: 'off' });
+    const nameB = el('input', { type: 'text', name: 'nameB', maxlength: R.NAME_MAX, value: t('Bereit'), autocomplete: 'off' });
+    const wipA = wipInput('wipA', null);
+    const wipB = wipInput('wipB', null);
+    const side = (legend, name, wip) => el('fieldset', { class: 'dialog-fieldset split-side' },
+      el('legend', { text: legend }), UI.field(t('Name'), name), UI.field(t('WIP-Limite'), wip));
+    return UI.dialog({
+      title: t('Spalte «{spalte}» unterteilen', { spalte: col.name }),
+      lead: col.count
+        ? tn('Die Spalte bekommt zwei Unterstatus nebeneinander. Ihre {n} Karte kommt in den linken.', 'Die Spalte bekommt zwei Unterstatus nebeneinander. Ihre {n} Karten kommen in den linken.', col.count)
+        : t('Die Spalte bekommt zwei Unterstatus nebeneinander.'),
+      submitLabel: t('Unterteilen'),
+      body: [
+        el('div', { class: 'split-sides' }, side(t('Linker Unterstatus'), nameA, wipA), side(t('Rechter Unterstatus'), nameB, wipB)),
+        el('p', { class: 'hint', text: col.wipLimit == null
+          ? t('Jeder Unterstatus kann eine eigene WIP-Limite haben oder keine.')
+          : t('Jeder Unterstatus kann eine eigene WIP-Limite haben oder keine. Die Limite der Spalte ({n}) gilt weiter für beide zusammen.', { n: col.wipLimit }) }),
+      ],
+      onSubmit: () => ctx.backend.splitColumn(col.id, [{ name: nameA.value, wipLimit: wipValue(wipA) }, { name: nameB.value, wipLimit: wipValue(wipB) }]),
+    });
+  }
+
+  async function unsplit(ctx, col) {
+    const ok = await UI.confirm(
+      t('Die Unterteilung von «{spalte}» aufheben? Die Karten beider Unterstatus bleiben in der Spalte; die Namen und Limiten der Unterstatus entfallen.', { spalte: col.name }),
+      t('Unterteilung aufheben'), { title: t('Unterteilung aufheben') });
+    return ok ? ctx.backend.unsplitColumn(col.id) : null;
+  }
+
   async function deleteColumn(ctx, col, board) {
-    const others = board.columns.filter(c => c.id !== col.id);
-    const count = col.cards.length;
+    const others = laneList(board).filter(l => l.top !== col.id);
+    const count = col.count;
     if (!count) {
       const ok = await UI.confirm(t('Die leere Spalte «{spalte}» löschen?', { spalte: col.name }), t('Löschen'), { danger: true, title: t('Spalte löschen') });
       return ok ? ctx.backend.deleteColumn(col.id) : null;
@@ -60,7 +113,7 @@
       await UI.dialog({ title: t('Spalte löschen'), lead: t('Die Spalte «{spalte}» enthält Karten und ist die einzige Spalte. Lege zuerst eine andere Spalte an oder lösche die Karten.', { spalte: col.name }), cancelLabel: t('Schliessen'), onSubmit: null });
       return null;
     }
-    const target = el('select', { name: 'target' }, others.map(c => el('option', { value: c.id, text: c.name })));
+    const target = el('select', { name: 'target' }, others.map(l => el('option', { value: l.id, text: l.label })));
     return UI.dialog({
       title: t('Spalte löschen'),
       lead: tn('Die Spalte «{spalte}» enthält {n} Karte. Wohin soll sie?', 'Die Spalte «{spalte}» enthält {n} Karten. Wohin sollen sie?', count, { spalte: col.name }),
@@ -77,7 +130,7 @@
     const title = el('input', { type: 'text', name: 'title', maxlength: R.TITLE_MAX, value: c.title, autocomplete: 'off' });
     const description = el('textarea', { name: 'description', rows: 8 });
     description.value = c.description;
-    const columnSelect = el('select', { name: 'column' }, board.columns.map(col => el('option', { value: col.id, text: col.name, selected: col.id === c.columnId })));
+    const columnSelect = el('select', { name: 'column' }, laneList(board).map(l => el('option', { value: l.id, text: l.label, selected: l.id === c.columnId })));
     return UI.dialog({
       title: t('Karte'),
       body: [UI.field(t('Titel'), title), UI.field(t('Beschreibung'), description), UI.field(t('Spalte'), columnSelect)],
@@ -169,7 +222,8 @@
    *  zugeordnet: dorthin kommen ihre Karten. picked: { fileName, structure, sameBoard } aus shell.readStructureFile(). */
   async function applyStructure(ctx, board, picked) {
     const structure = R.cleanStructure(picked.structure);
-    const existing = board.columns.map(c => ({ id: c.id, name: c.name, cards: c.cards.length }));
+    const existing = laneList(board);
+    const leaves = R.structureLeaves(structure);
     const suggestion = R.suggestMapping(existing, structure);
     const preview = el('ol', { class: 'structure-chips', 'aria-label': t('Spalten nach der Übernahme') });
     const selects = new Map();
@@ -177,17 +231,18 @@
     const drawPreview = () => {
       preview.replaceChildren(...R.previewMapping(existing, structure, mapping()).map(p => {
         const count = tn('{n} Karte', '{n} Karten', p.cards);
-        const text = p.wipLimit == null ? `${p.name} · ${count}` : t('{name} · {karten} (höchstens {n})', { name: p.name, karten: count, n: p.wipLimit });
-        return el('li', { class: 'chip' + (p.state === 'over' ? ' chip-over' : ''), 'data-state': p.state, text });
+        const text = p.wipLimit == null ? `${p.label} · ${count}` : t('{name} · {karten} (höchstens {n})', { name: p.label, karten: count, n: p.wipLimit });
+        const over = p.state === 'over' || p.parentState === 'over';
+        return el('li', { class: 'chip' + (over ? ' chip-over' : ''), 'data-state': over ? 'over' : p.state, text });
       }));
     };
     const rows = existing.map(col => {
-      const sel = el('select', { 'data-existing': col.id, 'aria-label': t('Neue Spalte für «{spalte}»', { spalte: col.name }), on: { change: drawPreview } },
+      const sel = el('select', { 'data-existing': col.id, 'aria-label': t('Neue Spalte für «{spalte}»', { spalte: col.label }), on: { change: drawPreview } },
         el('option', { value: '', text: t('Bitte wählen…') }),
-        structure.columns.map((c, i) => el('option', { value: i, text: c.name, selected: suggestion[col.id] === i })));
+        leaves.map((l, i) => el('option', { value: i, text: l.label, selected: suggestion[col.id] === i })));
       selects.set(col.id, sel);
       return el('tr', null,
-        el('th', { scope: 'row' }, el('span', { class: 'map-name', text: col.name }), el('small', { text: tn('{n} Karte', '{n} Karten', col.cards) })),
+        el('th', { scope: 'row' }, el('span', { class: 'map-name', text: col.label }), el('small', { text: tn('{n} Karte', '{n} Karten', col.cards) })),
         el('td', { class: 'map-arrow', 'aria-hidden': 'true', text: '→' }),
         el('td', null, sel));
     });
@@ -204,7 +259,7 @@
     } else {
       body.push(el('p', { class: 'dialog-lead', text: t('Das Board hat noch keine Spalten. Es bekommt diese:') }));
     }
-    body.push(preview, el('p', { class: 'hint', text: t('Übernommen werden Spalten, Limiten und der Umgang mit Limiten. Die Karten des anderen Boards kommen nicht mit.') }));
+    body.push(preview, el('p', { class: 'hint', text: t('Übernommen werden Spalten, Unterstatus, Limiten und der Umgang mit Limiten. Die Karten des anderen Boards kommen nicht mit.') }));
     return UI.dialog({
       title: t('Struktur von «{board}» übernehmen', { board: structure.name || picked.fileName }),
       wide: true,
@@ -238,5 +293,5 @@
     });
   }
 
-  global.FollowUpDialogs = { simpleStructure, structureChips, column, deleteColumn, card, settings, newBoard, applyStructure, backups };
+  global.FollowUpDialogs = { simpleStructure, structureChips, laneList, column, split, unsplit, deleteColumn, card, settings, newBoard, applyStructure, backups };
 })(window);

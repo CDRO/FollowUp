@@ -17,7 +17,8 @@ packages/
 editions/
   local/        edition.json (Skripte, Hilfeabschnitt), edition.js, version.js, help-storage.html
 lang/           en.js: ergänzt das englische Paket des Kerns; Deutsch (Schweiz) ist die Ausgangssprache
-tools/          build.cjs (Bau), SYNC.md (Kopien des Kerns)
+tools/          build.cjs (Bau), package.cjs (ZIP), SYNC.md (Kopien des Kerns)
+.github/        workflows/package.yml: ZIP und Release (ohne Tests)
 test/           core.cjs (ohne Browser), app.cjs (Abläufe im Browser gegen dist/), lib.cjs
 vendor/nonotes/ der Kern (Submodul, nur lesen); daraus auch sql.js
 ```
@@ -38,9 +39,22 @@ Der Test «Schichten» in `test/core.cjs` prüft diese Regeln im Quelltext:
 
 ## Eine Datei, ein Board
 
-Eine SQLite-Datei enthält genau ein Board (Tabellen `meta`, `columns`, `cards`; Schema in `PRAGMA user_version`). Die Seite hat
+Eine SQLite-Datei enthält genau ein Board (Tabellen `meta`, `columns`, `cards`; Schema in `PRAGMA user_version`, heute 2; eine
+Datei mit älterem Schema hebt `FollowUpDB.open` an, eine mit neuerem lehnt es ab). Die Seite hat
 immer genau ein Board offen. Ein weiteres Board ist eine weitere Datei: «Neues Board…» oder «Board-Datei öffnen…» ersetzt das
 offene in der Seite (seine Datei bleibt; lag es nur im Browser, wird gefragt und eine Sicherung behalten).
+
+## Unterteilte Spalten
+
+Eine Spalte hat keinen oder genau zwei **Unterstatus** (etwa «Doing» mit «In Progress» und «Ready»). In der Datei sind das zwei
+Zeilen in `columns` mit `parent_id` = ihre Spalte; sie haben Name und WIP-Limite wie eine Spalte. Karten liegen nur in **Bahnen**:
+gewöhnlichen Spalten und Unterstatus. Eine unterteilte Spalte trägt selbst keine Karten, ihre Limite gilt für beide Unterstatus
+zusammen (beim Wechsel zwischen ihren Unterstatus ändert sich die Summe nicht, darum hält sie ihn nie auf).
+
+Die Ansicht (`board-view.js`) zeichnet eine unterteilte Spalte doppelt so breit: ein Kopf, darunter die zwei Unterstatus
+nebeneinander, getrennt durch eine gestrichelte senkrechte Linie. Ziehen, Tastatur (`Alt` + Pfeile gehen von Bahn zu Bahn) und
+«Karte hinzufügen» arbeiten auf Bahnen (`[data-lane]`). Überall, wo eine Bahn gewählt wird (Karte verschieben, Karten einer
+gelöschten Spalte, Zuordnung bei der Struktur), heisst ein Unterstatus «Spalte › Unterstatus» (`FollowUpRules.leafLabel`).
 
 ## Hülle: Speichern und Datensicherheit
 
@@ -63,7 +77,8 @@ Browser ohne File System Access API (Firefox, Safari) arbeiten mit der Browser-K
 
 ## Struktur übernehmen
 
-Die Struktur eines Boards sind seine Spalten ohne Karten (Name, Limite, Erledigt-Spalte) und der Umgang mit Limiten.
+Die Struktur eines Boards sind seine Spalten ohne Karten (Name, Limite, Erledigt-Spalte, Unterstatus mit Name und Limite) und
+der Umgang mit Limiten. Zugeordnet werden Bahnen: jede bestehende Bahn bekommt eine Bahn der neuen Struktur.
 
 1. Die Hülle liest die andere Board-Datei über ein Dateifeld (`readStructureFile`): nur lesen, in jedem Browser.
 2. Hat das offene Board Spalten, zeigt `dialogs.js` die Zuordnung: je bestehende Spalte eine Auswahl der neuen Spalten,
@@ -77,3 +92,7 @@ Die Struktur eines Boards sind seine Spalten ohne Karten (Name, Limite, Erledigt
 `tools/build.cjs` kopiert die Dateien nach `dist/FollowUp` und schreibt die Verweise der Vorlage auf die flache Struktur um
 (`js/`, `js/nonotes/`, `css/`, `lang/`, `vendor/sql.js/`). Es wird nichts übersetzt oder gebündelt. Die Tests laufen gegen
 dieses Ergebnis über `file://`.
+
+`tools/package.cjs` baut und packt das Ergebnis als Ordner `FollowUp` in `dist/FollowUp-<Version>.zip`; das ZIP schreibt das
+Skript selbst (zlib aus Node), ohne fremdes Programm. Der Workflow «Paketieren» ruft dasselbe Skript bei einem Tag `v*` oder von
+Hand auf und hängt das ZIP an das GitHub-Release (README, Abschnitt «Release»).

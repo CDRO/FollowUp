@@ -6,6 +6,11 @@
 keyboard), WIP limits (warn or enforce), saving to the file with comparison before every write, backups, taking over the
 structure of another board with a mapping of the existing columns; German and English; tests without and with a browser.
 
+**v0.2.0** (2026-12-01): a column can be split into two sub-statuses («Doing» into «In Progress» and «Ready»), drawn under one
+head with a dashed vertical line between them, each with its own WIP limit or none (schema 2, files of schema 1 are upgraded on
+opening); the release process: `tools/package.cjs` and the workflow «Paketieren» build `FollowUp-<version>.zip` and the GitHub
+release on a tag `v*` or by hand, without tests.
+
 ## Next packages (from the project description, in the proposed order)
 
 | Package | Content |
@@ -14,7 +19,7 @@ structure of another board with a mapping of the existing columns; German and En
 | K2 Transition contracts | Conditions a card must meet to enter a column (e.g. checklist done, description present); part of the structure, taken over with it. |
 | K3 Builder tools | Help for building one's own Kanban: shipped structures/templates, a guided start. |
 | K4 Project management | Due dates, people, swimlanes, search and filters, journal of changes, printing and export. |
-| OPS | CI workflow that builds the ZIP and runs the tests; the i18n tool of the core (`tools/i18n.cjs`) once there are more languages. |
+| OPS | Tests in CI (the release workflow runs none, by the owner's wish); release notes per version as in SteeringBoard; the i18n tool of the core (`tools/i18n.cjs`) once there are more languages. |
 
 ## Decisions
 
@@ -42,7 +47,27 @@ Chosen where the request was silent (smallest sensible option):
 - **D13** `nonotes-editor` is not a dependency yet; it comes with K1.
 - **D14** The other board's file is read through a plain file input, so taking over a structure works in every browser.
 
+Answers and choices of v0.2.0:
+
+- **D15** (owner) The release process is the one of SteeringBoard without the tests: a ZIP one can unpack.
+- **D16** (owner) A split column is two columns shown under one column, separated by a dashed vertical line; each can have a WIP
+  limit or not.
+- **D17** Exactly two sub-statuses, one level deep. Stored as rows of `columns` with `parent_id`, so everything that works on a
+  column (cards, limits, mapping) works on a sub-status.
+- **D18** The limit of the split column itself stays and counts both sub-statuses together; moving a card between its two
+  sub-statuses is never refused by it.
+- **D19** Splitting puts the column's cards into the left sub-status; removing the split puts the cards of both back into the
+  column (left first). A single sub-status cannot be deleted. «Erledigt-Spalte» is a property of the column, not of a sub-status.
+- **D20** Taking over a structure maps lanes (plain columns and sub-statuses) to lanes; a sub-status is named «Spalte › Unterstatus».
+- **D21** The ZIP contains the folder `FollowUp` (SteeringBoard's ZIP has the files at its root): unpacking never scatters files.
+  The ZIP is written by `tools/package.cjs` itself, so `npm run package` gives the same file on every system without a `zip` program.
+- **D22** The workflow only runs on a tag `v*` or by hand, not on every push; release notes come from the commits.
+
 ## Not verified by tests
+
+The workflow «Paketieren» has not run on GitHub yet (it needs to be on the default branch for a manual start, or a tag); its
+script `tools/package.cjs` is run and the ZIP unpacked and compared locally.
+
 
 Reconnecting a remembered file after a restart (the browser's permission prompt for a real file handle) cannot be automated; the
 tests replace the File System Access API with in-memory files, whose handles the page keeps for the session only.

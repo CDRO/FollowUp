@@ -1,0 +1,103 @@
+name: Paketieren
+
+# Muster: .github/workflows/package.yml von SteeringBoard, ohne Tests: baut das ZIP der lokalen Ausprägung und legt das
+# Release an. Es läuft
+#   - bei einem Tag v* (git tag v0.2.0 && git push origin v0.2.0): Release mit dem ZIP,
+#   - von Hand (Actions › Paketieren › Run workflow) mit einer Version: legt Tag und Release auf dem gewählten Stand an,
+#   - von Hand ohne Version: nur das ZIP als Artefakt des Laufs (dev-<Commit>), kein Release.
+# Das ZIP enthält den Ordner «FollowUp»: entpacken, FollowUp/index.html öffnen. Eine Version «vX.Y.Z-rcN» wird ein Pre-Release.
+# Ein Release, das es schon gibt, bekommt nur ein neues ZIP. Dasselbe ZIP baut lokal: npm run package.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Release-Version, z. B. v0.2.0 oder v0.3.0-rc1. Legt Tag und Release auf dem gewählten Stand an. Leer = nur Artefakt bauen.'
+        required: false
+        default: ''
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  zip:
+    name: ZIP und Release
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Code holen (mit dem Kern als Submodul)
+        uses: actions/checkout@v5
+        with:
+          submodules: recursive
+
+      - name: Node einrichten
+        uses: actions/setup-node@v5
+        with:
+          node-version: 22
+
+      - name: Version bestimmen
+        id: version
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          RELEASE="false"
+          if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
+            VERSION="${GITHUB_REF_NAME}"
+            RELEASE="true"
+          elif [[ -n "${INPUT_VERSION}" ]]; then
+            VERSION="${INPUT_VERSION}"
+            RELEASE="true"
+          else
+            VERSION="dev-$(git rev-parse --short HEAD)"
+          fi
+          if [[ "${RELEASE}" == "true" && ! "${VERSION}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-rc[0-9]+)?$ ]]; then
+            echo "Ungültige Version '${VERSION}', erwartet z. B. v0.2.0 oder v0.3.0-rc1" >&2
+            exit 1
+          fi
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "release=${RELEASE}" >> "$GITHUB_OUTPUT"
+          echo "Version: ${VERSION} (Release: ${RELEASE})"
+
+      - name: ZIP bauen (lokale Ausprägung, mit der Versionsnummer in der App)
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          node tools/package.cjs --version "$VERSION"
+          unzip -l "dist/FollowUp-$VERSION.zip"
+
+      - name: ZIP als Artefakt bereitstellen
+        uses: actions/upload-artifact@v4
+        with:
+          name: FollowUp-${{ steps.version.outputs.version }}
+          path: dist/FollowUp-${{ steps.version.outputs.version }}.zip
+          if-no-files-found: error
+
+      - name: Release anlegen (Tag oder manueller Start mit Version)
+        if: steps.version.outputs.release == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          ZIP="dist/FollowUp-$VERSION.zip"
+          if gh release view "$VERSION" >/dev/null 2>&1; then
+            echo "Release $VERSION existiert bereits, ZIP wird ersetzt."
+            gh release upload "$VERSION" "$ZIP" --clobber
+          else
+            # --target legt den Tag auf diesem Commit an, falls er noch nicht existiert.
+            PRE=()
+            if [[ "$VERSION" =~ -rc[0-9]+$ ]]; then PRE=(--prerelease); fi
+            gh release create "$VERSION" "$ZIP" \
+              --target "$GITHUB_SHA" \
+              --title "FollowUp $VERSION" \
+              ${PRE[@]+"${PRE[@]}"} \
+              --generate-notes
+          fi
+          echo "Release: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/releases/tag/${VERSION}" >> "$GITHUB_STEP_SUMMARY"

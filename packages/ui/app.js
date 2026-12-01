@@ -101,23 +101,19 @@
     const name = board.name || t('Unbenanntes Board');
     $('boardName').textContent = name;
     document.title = `${name} – FollowUp`;
-    const cards = board.columns.reduce((n, c) => n + c.cards.length, 0);
+    const cards = board.columns.reduce((n, c) => n + c.count, 0);
     $('counts').textContent = `${tn('{n} Spalte', '{n} Spalten', board.columns.length)} · ${tn('{n} Karte', '{n} Karten', cards)}`;
     global.FollowUpBoardView.render($('board'), board, viewCtx, focus);
     drawState();
   }
 
-  /** Eine Änderung am Board: ausführen, neu zeichnen, Fokus setzen. keepText: nach einem Fehler bleibt dieser Text im Feld
-   *  «Karte hinzufügen» der Spalte focus.add stehen (die Eingabe geht nicht verloren). */
-  async function act(fn, focus, keepText) {
+  /** Eine Änderung am Board: ausführen, neu zeichnen, Fokus setzen. Nach einem Fehler bleibt die Eingabe im Feld
+   *  «Karte hinzufügen» stehen (focus.keep), damit nichts Getipptes verloren geht. */
+  async function act(fn, focus) {
     let failed = false;
     try { await fn(); }
     catch (e) { failed = true; notify(UI.errorText(e), 'error'); }
-    await refresh(focus);
-    if (failed && keepText && focus && focus.add != null) {
-      const node = document.querySelector(`.column[data-id="${Number(focus.add)}"] .add-card input`);
-      if (node) node.value = keepText;
-    }
+    await refresh(failed && focus ? Object.assign({}, focus, { keep: true }) : focus);
   }
 
   const dialogCtx = { get backend() { return backend; }, get shell() { return shell; } };
@@ -147,6 +143,11 @@
     }),
     editColumn: col => guard(async () => { if (await Dialogs.column(dialogCtx, col)) await refresh({ column: col.id }); }),
     deleteColumn: col => guard(async () => { if (await Dialogs.deleteColumn(dialogCtx, col, board)) await refresh(); else await refresh({ column: col.id }); }),
+    splitColumn: col => guard(async () => {
+      const done = await Dialogs.split(dialogCtx, col);
+      await refresh(done ? { add: done.subs[0].id } : { column: col.id });
+    }),
+    unsplitColumn: col => guard(async () => { await Dialogs.unsplit(dialogCtx, col); await refresh({ column: col.id }); }),
     addColumn: () => guard(async () => {
       const created = await Dialogs.column(dialogCtx, null);
       if (created) await refresh({ add: created.id });
@@ -187,7 +188,7 @@
       const typing = ev.target instanceof HTMLElement && ev.target.closest('input, textarea, select, dialog');
       if (typing || ev.ctrlKey || ev.metaKey || ev.altKey) return;
       if (ev.key === 'n' || ev.key === 'N') {
-        const input = document.querySelector('.column .add-card input');
+        const input = document.querySelector('[data-lane] .add-card input');
         if (input) { ev.preventDefault(); input.focus(); }
       }
     });
