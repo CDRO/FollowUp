@@ -30,8 +30,9 @@ zwischen Spalten, Hilfen zum Bau des eigenen Kanbans.
 
 ## Benutzen
 
-Das ZIP eines Releases herunterladen (GitHub › Releases › `FollowUp-<Version>.zip`), entpacken und `FollowUp/index.html` im
-Browser öffnen (Doppelklick). Der Ordner `FollowUp` ist alles, was es braucht; er lässt sich kopieren und weitergeben.
+Das ZIP eines Releases herunterladen (GitHub › Releases › `FollowUp-<Version>.zip`), in einen Ordner
+entpacken und dort `index.html` im Browser öffnen (Doppelklick). Im ZIP liegen die Dateien direkt, ohne Ordner darum. Der
+entpackte Ordner ist alles, was es braucht; er lässt sich kopieren und weitergeben.
 
 Eine neue Version ersetzt den Ordner; die Boards liegen in ihren eigenen `.sqlite`-Dateien und bleiben, wie sie sind. Eine Datei
 von v0.1.0 wird beim Öffnen auf das neue Schema angehoben; eine ältere App öffnet sie danach nicht mehr.
@@ -41,7 +42,7 @@ von v0.1.0 wird beim Öffnen auf das neue Schema angehoben; eine ältere App öf
 ```bash
 git submodule update --init   # einmal nach dem Klonen (vendor/nonotes)
 npm run build                 # dist/FollowUp
-npm run package               # dist/FollowUp-v<Version>.zip (der Ordner FollowUp, entpackbar)
+npm run package               # dist/FollowUp-v<Version>.zip (der Inhalt von dist/FollowUp, entpackbar)
 npm test                      # Build, dann test/core.cjs (ohne Browser) und test/app.cjs (Playwright, Chromium, file://)
 ```
 

@@ -93,6 +93,6 @@ der Umgang mit Limiten. Zugeordnet werden Bahnen: jede bestehende Bahn bekommt e
 (`js/`, `js/nonotes/`, `css/`, `lang/`, `vendor/sql.js/`). Es wird nichts übersetzt oder gebündelt. Die Tests laufen gegen
 dieses Ergebnis über `file://`.
 
-`tools/package.cjs` baut und packt das Ergebnis als Ordner `FollowUp` in `dist/FollowUp-<Version>.zip`; das ZIP schreibt das
+`tools/package.cjs` baut und packt den Inhalt des Ergebnisses (ohne Ordner darum) in `dist/FollowUp-<Version>.zip`; das ZIP schreibt das
 Skript selbst (zlib aus Node), ohne fremdes Programm. Der Workflow «Paketieren» ruft dasselbe Skript bei einem Tag `v*` oder von
 Hand auf und hängt das ZIP an das GitHub-Release (README, Abschnitt «Release»).

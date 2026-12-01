@@ -1,6 +1,7 @@
 #!/usr/bin/env node
-/* FollowUp – Paket bauen: führt tools/build.cjs aus und packt dist/FollowUp in dist/FollowUp-<Version>.zip. Das ZIP enthält
-   den Ordner «FollowUp» mit der index.html: entpacken, FollowUp/index.html öffnen. Ohne fremde Programme und Pakete (das ZIP
+/* FollowUp – Paket bauen: führt tools/build.cjs aus und packt den Inhalt von dist/FollowUp in dist/FollowUp-<Version>.zip.
+   Die Dateien liegen im ZIP direkt an der Wurzel (index.html, css/, js/ …), ohne Ordner darum: in einen Ordner der eigenen
+   Wahl entpacken, index.html öffnen. Ohne fremde Programme und Pakete (das ZIP
    schreibt dieses Skript selbst, mit zlib aus Node), damit derselbe Befehl lokal und im Release-Workflow dasselbe ergibt.
 
    Aufruf:  node tools/package.cjs [--version v0.2.0]     ohne Angabe: v<Version aus package.json>
@@ -101,7 +102,7 @@ function main() {
   if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(version)) throw new Error(`Ungültige Version: ${version}`);
   execFileSync(process.execPath, [path.join(__dirname, 'build.cjs'), '--version', version], { stdio: 'inherit' });
   const dist = path.join(ROOT, 'dist', FOLDER);
-  const files = walk(dist).map(abs => ({ name: `${FOLDER}/${path.relative(dist, abs).split(path.sep).join('/')}`, data: fs.readFileSync(abs) }));
+  const files = walk(dist).map(abs => ({ name: path.relative(dist, abs).split(path.sep).join('/'), data: fs.readFileSync(abs) }));
   const out = path.join(ROOT, 'dist', `${FOLDER}-${version}.zip`);
   fs.writeFileSync(out, zip(files, new Date(2026, 0, 1, 12, 0, 0)));
   console.log(`Gepackt: ${files.length} Dateien, ${(fs.statSync(out).size / 1024).toFixed(0)} KB`);

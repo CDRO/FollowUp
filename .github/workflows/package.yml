@@ -5,7 +5,7 @@ name: Paketieren
 #   - bei einem Tag v* (git tag v0.2.0 && git push origin v0.2.0): Release mit dem ZIP,
 #   - von Hand (Actions › Paketieren › Run workflow) mit einer Version: legt Tag und Release auf dem gewählten Stand an,
 #   - von Hand ohne Version: nur das ZIP als Artefakt des Laufs (dev-<Commit>), kein Release.
-# Das ZIP enthält den Ordner «FollowUp»: entpacken, FollowUp/index.html öffnen. Eine Version «vX.Y.Z-rcN» wird ein Pre-Release.
+# Im ZIP liegen die Dateien direkt an der Wurzel (wie bei SteeringBoard): in einen Ordner entpacken, index.html öffnen. Eine Version «vX.Y.Z-rcN» wird ein Pre-Release.
 # Ein Release, das es schon gibt, bekommt nur ein neues ZIP. Dasselbe ZIP baut lokal: npm run package.
 on:
   push:

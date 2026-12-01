@@ -59,8 +59,8 @@ Answers and choices of v0.2.0:
 - **D19** Splitting puts the column's cards into the left sub-status; removing the split puts the cards of both back into the
   column (left first). A single sub-status cannot be deleted. «Erledigt-Spalte» is a property of the column, not of a sub-status.
 - **D20** Taking over a structure maps lanes (plain columns and sub-statuses) to lanes; a sub-status is named «Spalte › Unterstatus».
-- **D21** The ZIP contains the folder `FollowUp` (SteeringBoard's ZIP has the files at its root): unpacking never scatters files.
-  The ZIP is written by `tools/package.cjs` itself, so `npm run package` gives the same file on every system without a `zip` program.
+- **D21** (owner, corrected 2026-12-01) The ZIP has the files at its root, without a folder `FollowUp` around them, as
+  SteeringBoard's does. The ZIP is written by `tools/package.cjs` itself, so `npm run package` gives the same file on every system without a `zip` program.
 - **D22** The workflow only runs on a tag `v*` or by hand, not on every push; release notes come from the commits.
 
 ## Not verified by tests
