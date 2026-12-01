@@ -57,6 +57,13 @@
     DB.configure({ author });
 
     const backend = global.FollowUpBackendLocal.create({ getDb: () => db, onChange });
+
+    /** Das Backend für einen Agenten in der Seite (WebMCP): dieselbe Datenbank, dasselbe Sichern, aber als Agent – die
+     *  Datenschicht setzt für ihn Verträge und Regeln des Boards hart durch, und im Verlauf steht «<Dein Name> (Agent)». */
+    function agentBackend() {
+      const actor = { agent: true, get name() { return global.FollowUpAgent.actorName(author()); } };
+      return global.FollowUpBackendLocal.create({ getDb: () => db, onChange, actor });
+    }
     const changed = () => { if (host.onState) host.onState(); };
     const fileBacked = () => !!(handle || pending);
     const syncRecord = mirrorHash => ({ fileHash, mirrorHash, dirty: dirty && fileBacked(), at: new Date().toISOString() });
@@ -477,7 +484,7 @@
     }
 
     return {
-      start, backend, state, flush, reconnect,
+      start, backend, agentBackend, state, flush, reconnect,
       createFile, openFile, newBoard, disconnect, downloadCopy, downloadStructure, downloadText, author, setAuthor,
       readStructureFile, listBackups, downloadBackup,
     };

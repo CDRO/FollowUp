@@ -8,7 +8,8 @@ const { ROOT, assert, section, run, throwsCode } = require('./lib.cjs');
 
 // Die Browser-Dateien sind IIFEs auf window; in Node ist das globalThis.
 globalThis.window = globalThis;
-for (const f of ['vendor/nonotes/packages/core/i18n.js', 'packages/core/rules.js', 'packages/core/templates.js', 'packages/core/export.js', 'packages/core/backend.js', 'packages/data/db.js']) {
+for (const f of ['vendor/nonotes/packages/core/i18n.js', 'packages/core/rules.js', 'packages/core/templates.js', 'packages/core/export.js', 'packages/core/backend.js', 'packages/data/db.js',
+  'packages/store-local/backend-local.js', 'packages/agent/catalog.js']) {
   require(path.join(ROOT, f));
 }
 const initSqlJs = require(path.join(ROOT, 'vendor/nonotes/vendor/sql.js/sql-asm.js'));
@@ -728,6 +729,334 @@ section('Schema 3 (v0.3.0) wird beim Öffnen angehoben', () => {
   again.close(); db.close();
 });
 
+// ---------- v0.5.0: KI-Agenten ----------
+
+const BL = globalThis.FollowUpBackendLocal;
+const AG = globalThis.FollowUpAgent;
+
+/** Ein Board mit Verträgen, dazu das Backend eines Menschen und das eines Agenten auf derselben Datenbank.
+ *  Backlog (a, b) · Bereit [Beschreibung nötig] · Abnahme [Checkliste erledigt, «Abgenommen»] · Erledigt [«Dokumentiert»]. */
+async function agentBoard() {
+  const db = DB.create(SQL, { name: 'Agent' });
+  const human = BL.create({ getDb: () => db });
+  const agent = BL.create({ getDb: () => db, actor: { agent: true, name: AG.actorName('Tina Muster') } });
+  const backlog = await human.createColumn({ name: 'Backlog' });
+  const bereit = await human.createColumn({ name: 'Bereit', wipLimit: 2 });
+  const abnahme = await human.createColumn({ name: 'Abnahme' });
+  const erledigt = await human.createColumn({ name: 'Erledigt', isDone: true });
+  await human.setContract(bereit.id, { rules: ['description'] });
+  await human.setContract(abnahme.id, { rules: ['checklist_done'], confirm: ['Abgenommen'] });
+  await human.setContract(erledigt.id, { confirm: ['Dokumentiert'] });
+  const a = await human.createCard(backlog.id, { title: 'a' });
+  const b = await human.createCard(backlog.id, { title: 'b', description: 'Text\n- [x] fertig' });
+  return { db, human, agent, backlog, bereit, abnahme, erledigt, a, b };
+}
+
+const rejects = async (promise, code) => {
+  let err = null;
+  try { await promise; } catch (e) { err = e; }
+  assert.ok(err, `erwartet: Fehler ${code}`);
+  assert.equal(err.code, code);
+  return err;
+};
+
+section('Agent: das Backend setzt Verträge und Regeln des Boards durch', async () => {
+  const { db, human, agent, backlog, bereit, abnahme, erledigt, a, b } = await agentBoard();
+  const where = async id => (await human.getBoard()).columns.find(c => c.cards.some(x => x.id === id)).name;
+
+  // geprüfte Regeln gelten wie für Menschen; sind sie erfüllt, darf der Agent schieben
+  await rejects(agent.moveCard(a.id, bereit.id), 'CONTRACT_DESCRIPTION');
+  await agent.updateCard(a.id, { description: 'Jetzt beschrieben' });
+  await agent.moveCard(a.id, bereit.id);
+  assert.equal(await where(a.id), 'Bereit');
+
+  // Punkte zum Bestätigen: für den Agenten immer zu, was immer er mitgibt
+  const e1 = await rejects(agent.moveCard(b.id, erledigt.id), 'CONTRACT_AGENT');
+  assert.deepEqual(e1.params, { spalte: 'Erledigt', punkte: 'Dokumentiert' });
+  await rejects(agent.moveCard(b.id, erledigt.id, null, { confirmed: true }), 'CONTRACT_AGENT');
+  await rejects(agent.moveCard(b.id, abnahme.id, null, { confirmed: true }), 'CONTRACT_AGENT');
+  await rejects(agent.moveCard(a.id, abnahme.id, null, { confirmed: true }), 'CONTRACT_AGENT'); // ohne Checkliste gilt «erledigt» als erfüllt, die Bestätigung fehlt
+  assert.equal(await where(b.id), 'Backlog', 'die Karte bleibt, wo sie ist');
+  // der Mensch bestätigt
+  await rejects(human.moveCard(b.id, erledigt.id), 'CONTRACT_CONFIRM');
+  await human.moveCard(b.id, erledigt.id, null, { confirmed: true });
+  assert.equal(await where(b.id), 'Erledigt');
+  await agent.moveCard(b.id, backlog.id); // hinaus in eine Spalte ohne Vertrag geht
+
+  // jeder Umweg ist zu: anlegen im Ziel, Vertrag ändern, Limite ändern, Struktur ändern
+  assert.deepEqual((await rejects(agent.createCard(erledigt.id, { title: 'neu im Ziel' }), 'CONTRACT_AGENT_CREATE')).params, { spalte: 'Erledigt' });
+  await rejects(agent.createCard(bereit.id, { title: 'x', description: 'auch mit erfüllter Regel' }), 'CONTRACT_AGENT_CREATE');
+  const forbidden = [
+    () => agent.setContract(erledigt.id, null),
+    () => agent.setContract(erledigt.id, { rules: [], confirm: [] }),
+    () => agent.setWipMode('block'),
+    () => agent.updateColumn(bereit.id, { wipLimit: 99 }),
+    () => agent.updateColumn(bereit.id, { wipLimit: null }),
+    () => agent.splitColumn(erledigt.id, [{ name: 'A' }, { name: 'B' }]),
+    () => agent.deleteColumn(erledigt.id, backlog.id),
+    () => agent.deleteColumn(backlog.id, erledigt.id), // löschen schöbe Karten ohne Prüfung in die Spalte mit Vertrag
+    () => agent.applyStructure({ columns: [{ name: 'Alles' }] }, Object.fromEntries([backlog, bereit, abnahme, erledigt].map(c => [c.id, 0]))),
+  ];
+  for (const call of forbidden) await rejects(call(), 'AGENT_NOT_ALLOWED');
+  await human.splitColumn(backlog.id, [{ name: 'L' }, { name: 'R' }]);
+  await rejects(agent.unsplitColumn(backlog.id), 'AGENT_NOT_ALLOWED');
+  await human.unsplitColumn(backlog.id);
+  const board = await human.getBoard();
+  assert.deepEqual(board.columns.map(c => [c.name, c.wipLimit, !!c.contract, c.count]), [['Backlog', null, false, 1], ['Bereit', 2, true, 1], ['Abnahme', null, true, 0], ['Erledigt', null, true, 0]], 'nichts davon hat das Board verändert');
+  assert.equal(board.wipMode, 'warn');
+
+  // was ein Agent darf: Karten bearbeiten, eine Spalte ohne Regeln anlegen, umbenennen, Personen und Bahnen anlegen
+  const neu = await agent.createColumn({ name: 'Ideen' });
+  await agent.updateColumn(neu.id, { name: 'Einfälle' });
+  await agent.updateColumn(bereit.id, { name: 'Bereit', wipLimit: 2 }); // dieselbe Limite ist keine Änderung
+  await agent.createPerson({ name: 'Anna' });
+  await agent.createSwimlane({ name: 'Alpha' });
+  await agent.createCard(neu.id, { title: 'frei' });
+
+  // die Limite im Modus «durchsetzen» gilt auch für ihn
+  await human.setWipMode('block');
+  await human.createCard(backlog.id, { title: 'c', description: 'x' });
+  await human.createCard(backlog.id, { title: 'd', description: 'x' });
+  const [, c, d] = (await human.getBoard()).columns[0].cards;
+  await agent.moveCard(c.id, bereit.id);
+  await rejects(agent.moveCard(d.id, bereit.id), 'WIP_LIMIT');
+
+  // im Verlauf steht der Agent als Agent, der Mensch nicht
+  const history = await human.listHistory({ limit: 200 });
+  const by = action => [...new Set(history.filter(r => r.action === action).map(r => r.author))];
+  assert.ok(history.some(r => r.author === 'Tina Muster (Agent)' && r.action === 'card.move'));
+  assert.deepEqual(by('column.contract'), [''], 'Verträge hat nur der Mensch gesetzt');
+  assert.equal(AG.actorName(''), 'Agent');
+  assert.equal(AG.actorName('  Tina   Muster '), 'Tina Muster (Agent)');
+  db.close();
+});
+
+section('Agent: Werkzeugkatalog', async () => {
+  const { db, human, agent, backlog, bereit, abnahme, erledigt, a, b } = await agentBoard();
+  const catalog = AG.create(agent, { now: () => new Date(2026, 11, 1, 12, 0) });
+  const call = async (name, input) => catalog.call(name, input);
+  const text = r => r.content[0].text;
+  const ok = async (name, input) => { const r = await call(name, input); assert.ok(!r.isError, text(r)); return r; };
+  const bad = async (name, input, code) => { const r = await call(name, input); assert.ok(r.isError, `erwartet: ${code}, bekam: ${text(r)}`); assert.equal(r.structuredContent.error.code, code); assert.ok(text(r).startsWith(`Error (${code}): `)); return r; };
+
+  // die Werkzeuge: keines, das eine Regel des Boards ändert; Namen englisch; löschen als destruktiv markiert
+  const tools = catalog.list();
+  assert.deepEqual(tools.map(t => t.name), ['get_overview', 'list_cards', 'get_card', 'get_history', 'review_board', 'export_board',
+    'create_card', 'update_card', 'append_to_card', 'check_item', 'move_card', 'delete_card', 'create_column', 'rename_lane', 'create_person', 'create_swimlane']);
+  assert.ok(!tools.some(t => /contract|limit|split|structure|template|wip/i.test(t.name)));
+  assert.deepEqual(tools.filter(t => t.annotations.readOnlyHint).map(t => t.name), ['get_overview', 'list_cards', 'get_card', 'get_history', 'review_board', 'export_board']);
+  assert.deepEqual(tools.filter(t => t.annotations.destructiveHint).map(t => t.name), ['delete_card']);
+  assert.ok(tools.every(t => t.inputSchema.type === 'object' && t.inputSchema.additionalProperties === false && t.description.length > 20));
+  assert.match(catalog.instructions, /cannot confirm, change or bypass a contract/);
+
+  // lesen
+  let r = await ok('get_overview');
+  assert.match(text(r), /\[lane \d+\] Erledigt — 0 cards — done column — contract: a person confirms: "Dokumentiert"/);
+  assert.deepEqual(r.structuredContent.lanes.map(l => [l.name, l.cards, l.wip_limit, !!l.contract]), [['Backlog', 2, null, false], ['Bereit', 0, 2, true], ['Abnahme', 0, null, true], ['Erledigt', 0, null, true]]);
+  assert.deepEqual(r.structuredContent.lanes[2].contract, { checked_rules: [{ rule: 'checklist_done', meaning: 'all checklist items must be done' }], items_a_person_confirms: ['Abgenommen'] });
+  r = await ok('list_cards', { query: 'text fertig' });
+  assert.deepEqual(r.structuredContent.items.map(i => [i.title, i.lane, i.checklist]), [['b', 'Backlog', { total: 1, done: 1 }]]);
+  r = await ok('get_card', { card_id: String(b.id) }); // Zahlen als Text werden verstanden
+  assert.deepEqual(r.structuredContent.checklist_items, [{ index: 1, text: 'fertig', done: true }]);
+  assert.equal(r.structuredContent.description, 'Text\n- [x] fertig');
+
+  // Vertrag nicht erfüllt: die Meldung sagt, was fehlt und was der Agent tun kann
+  r = await bad('move_card', { card_id: a.id, lane_id: bereit.id }, 'CONTRACT_DESCRIPTION');
+  assert.equal(text(r), 'Error (CONTRACT_DESCRIPTION): The card cannot be moved into "Bereit": the transition contract of that lane is not met. Not met: the card must have a description. Fix the card (update_card, append_to_card, check_item) and call move_card again.');
+  assert.deepEqual(r.structuredContent.error.unmet_rules, [{ rule: 'description', meaning: 'the card must have a description' }]);
+  assert.equal(r.structuredContent.error.can_agent_resolve, true);
+  await ok('append_to_card', { card_id: a.id, text: 'Beschreibung\n\n- [ ] eins\n- [ ] zwei' });
+  r = await ok('move_card', { card_id: a.id, lane_id: bereit.id });
+  assert.equal(r.structuredContent.lane, 'Bereit');
+
+  // geprüfte Regel und Punkte für Menschen zusammen: erst das eine, dann das andere – und kein Weg daran vorbei
+  r = await bad('move_card', { card_id: a.id, lane_id: abnahme.id }, 'CONTRACT_CHECKLIST_DONE');
+  assert.match(text(r), /Not met: all checklist items must be done\. Fix the card .* After that, the contract also has items that only a person can confirm: "Abgenommen"\. An agent cannot confirm them and there is no way around it: tell the user which items are open and ask them to move the card in the FollowUp app\.$/);
+  assert.deepEqual([r.structuredContent.error.items_a_person_must_confirm, r.structuredContent.error.can_agent_resolve], [['Abgenommen'], false]);
+  await ok('check_item', { card_id: a.id, index: 1 });
+  r = await ok('check_item', { card_id: a.id, index: 2 });
+  assert.match(text(r), /^Done: "zwei" — checklist 2\/2/);
+  await bad('check_item', { card_id: a.id, index: 3 }, 'CHECKLIST_ITEM_NOT_FOUND');
+  r = await bad('move_card', { card_id: a.id, lane_id: abnahme.id }, 'CONTRACT_AGENT');
+  assert.equal(text(r), 'Error (CONTRACT_AGENT): The card cannot be moved into "Abnahme": the transition contract of that lane is not met. The contract has items that only a person can confirm: "Abgenommen". An agent cannot confirm them and there is no way around it: tell the user which items are open and ask them to move the card in the FollowUp app.');
+  // ein erfundenes Feld zum Bestätigen gibt es nicht
+  for (const extra of [{ confirmed: true }, { confirm: ['Abgenommen'] }, { options: { confirmed: true } }]) {
+    r = await bad('move_card', Object.assign({ card_id: a.id, lane_id: abnahme.id }, extra), 'INVALID_INPUT');
+    assert.match(text(r), /unknown field/);
+  }
+  r = await bad('create_card', { lane_id: erledigt.id, title: 'direkt ins Ziel' }, 'CONTRACT_AGENT_CREATE');
+  assert.match(text(r), /Create the card in a lane without a contract .* and move it with move_card, which checks the contract\.$/);
+  assert.deepEqual((await human.getBoard()).columns.map(c => c.count), [1, 1, 0, 0], 'keine Karte ist am Vertrag vorbeigekommen');
+
+  // schreiben, wo es erlaubt ist
+  r = await ok('create_card', { lane_id: backlog.id, title: 'Neu', due_date: '2026-11-30', description: '- [ ] x' });
+  const neu = r.structuredContent.id;
+  assert.deepEqual([r.structuredContent.due, r.structuredContent.checklist], ['overdue', { total: 1, done: 0 }]);
+  const p = (await ok('create_person', { name: 'Anna' })).structuredContent;
+  const lane = (await ok('create_swimlane', { name: 'Alpha' })).structuredContent;
+  r = await ok('update_card', { card_id: neu, title: 'Neu 2', people: [p.id], swimlane_id: lane.id, due_date: null });
+  assert.deepEqual([r.structuredContent.title, r.structuredContent.people, r.structuredContent.swimlane, r.structuredContent.due_date], ['Neu 2', [{ id: p.id, name: 'Anna' }], { id: lane.id, name: 'Alpha' }, null]);
+  await bad('update_card', { card_id: neu, description: 'alt', base_updated_at: '2020-01-01T00:00:00.000Z' }, 'CARD_CONFLICT');
+  await bad('update_card', { card_id: neu }, 'INVALID_INPUT');
+  await bad('update_card', { card_id: neu, due_date: '31.12.2026' }, 'INVALID_DATE');
+  await bad('update_card', { card_id: neu, people: [999] }, 'PERSON_NOT_FOUND');
+  r = await ok('list_cards', { person_id: p.id });
+  assert.deepEqual(r.structuredContent.items.map(i => i.title), ['Neu 2']);
+  r = await ok('move_card', { card_id: neu, lane_id: backlog.id, before_card_id: b.id, swimlane_id: null });
+  assert.equal(r.structuredContent.swimlane, null);
+  const col = (await ok('create_column', { name: 'Ideen' })).structuredContent;
+  await ok('rename_lane', { lane_id: col.lane_id, name: 'Einfälle' });
+  r = await ok('delete_card', { card_id: neu });
+  await bad('get_card', { card_id: neu }, 'CARD_NOT_FOUND');
+  await bad('move_card', { card_id: a.id, lane_id: 999 }, 'COLUMN_NOT_FOUND');
+  await bad('nicht_da', {}, 'UNKNOWN_TOOL');
+  await bad('create_card', { title: 'ohne Bahn' }, 'INVALID_INPUT');
+
+  // unterteilte Spalte: Karten liegen in den Unterstatus
+  await human.splitColumn(col.lane_id, [{ name: 'L' }, { name: 'R' }]);
+  r = await bad('create_card', { lane_id: col.lane_id, title: 'x' }, 'COLUMN_IS_SPLIT');
+  assert.match(text(r), /Use the lane_id of one of its sub-statuses/);
+  r = await ok('get_overview');
+  assert.ok(r.structuredContent.lanes.some(l => l.name === 'Einfälle › L'));
+
+  // die Limite, wenn sie durchgesetzt wird
+  await human.setWipMode('block');
+  await human.updateColumn(bereit.id, { wipLimit: 1 });
+  r = await bad('move_card', { card_id: b.id, lane_id: bereit.id }, 'WIP_LIMIT');
+  assert.match(text(r), /is full \(WIP limit 1\) and the board enforces limits\. .* you cannot change the limit\.$/);
+
+  // Verlauf, Board-Check, Export, Ressourcen
+  r = await ok('get_history', { card_id: a.id });
+  assert.ok(r.structuredContent.items.some(i => i.action === 'card.move' && i.by === 'Tina Muster (Agent)'));
+  assert.ok((await ok('review_board')).structuredContent.hints.length >= 1);
+  assert.ok(text(await ok('export_board')).startsWith('# Agent\n\n## Backlog'));
+  assert.ok(text(await ok('export_board', { format: 'csv' })).startsWith('Karte;Spalte;'));
+  assert.deepEqual(catalog.resources().map(x => x.uri), ['followup://overview']);
+  assert.match((await catalog.readResource('followup://overview')).text, /^Board: Agent/);
+  assert.match((await catalog.readResource(`followup://card/${a.id}`)).text, /^# a\n\n_\[card \d+\] a — in "Bereit"/);
+
+  // nur lesen: die schreibenden Werkzeuge gibt es nicht
+  const readOnly = AG.create(agent, { readOnly: true });
+  assert.deepEqual(readOnly.list().map(t => t.name), ['get_overview', 'list_cards', 'get_card', 'get_history', 'review_board', 'export_board']);
+  assert.equal((await readOnly.call('create_card', { lane_id: backlog.id, title: 'x' })).structuredContent.error.code, 'UNKNOWN_TOOL');
+  db.close();
+});
+
+// ---------- Das MCP-Programm: über die Standardeingabe, wie ein Agent es startet ----------
+
+const { spawn, spawnSync } = require('node:child_process');
+const os = require('node:os');
+const MCP_SOURCE = path.join(ROOT, 'editions/local/agent/followup-mcp.cjs');
+const MCP_DIST = path.join(ROOT, 'dist/FollowUp/agent/followup-mcp.cjs');
+
+/** Startet das Programm, schickt die Nachrichten (eine je Zeile) und gibt die Antworten nach id zurück. */
+function mcp(program, args, messages) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, [program, ...args], { stdio: ['pipe', 'pipe', 'pipe'] });
+    let out = '';
+    let errText = '';
+    child.stdout.on('data', d => { out += d; });
+    child.stderr.on('data', d => { errText += d; });
+    child.on('error', reject);
+    child.on('close', code => {
+      try {
+        const byId = {};
+        for (const line of out.split('\n').filter(Boolean)) { const m = JSON.parse(line); byId[m.id] = m; }
+        resolve({ code, byId, stderr: errText });
+      } catch (e) { reject(new Error(`keine MCP-Antwort: ${out}\n${errText}`)); }
+    });
+    for (const m of messages) child.stdin.write(JSON.stringify(m) + '\n');
+    child.stdin.end();
+  });
+}
+const toolCall = (id, name, args) => ({ jsonrpc: '2.0', id, method: 'tools/call', params: { name, arguments: args || {} } });
+const INIT = { jsonrpc: '2.0', id: 0, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '1' } } };
+
+/** Schreibt eine Board-Datei mit Vertrag: Offen (a) · Fertig [Checkliste erledigt, «Abgenommen»]. */
+function contractFile(dir) {
+  const db = DB.create(SQL, { name: 'MCP' });
+  const offen = DB.createColumn(db, { name: 'Offen' });
+  const fertig = DB.createColumn(db, { name: 'Fertig', isDone: true });
+  DB.setContract(db, fertig.id, { rules: ['checklist_done'], confirm: ['Abgenommen'] });
+  const a = DB.createCard(db, offen.id, { title: 'a', description: '- [ ] offen' });
+  const file = path.join(dir, 'Board.sqlite');
+  fs.writeFileSync(file, Buffer.from(DB.exportBytes(db)));
+  db.close();
+  return { file, offen: offen.id, fertig: fertig.id, a: a.id };
+}
+const boardOf = file => { const db = DB.open(SQL, new Uint8Array(fs.readFileSync(file))); try { return { board: DB.getBoard(db), history: DB.listHistory(db) }; } finally { db.close(); } };
+
+for (const [label, program] of [['Quelltext', MCP_SOURCE], ['gebauter Ordner', MCP_DIST]]) {
+  section(`MCP-Programm (${label}): Werkzeuge, Verträge, die Datei`, async () => {
+    if (!fs.existsSync(program)) throw new Error(`${program} fehlt: zuerst npm run build`);
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'followup-mcp-'));
+    try {
+      const f = contractFile(dir);
+      const before = fs.readFileSync(f.file);
+
+      // lesen und ein abgelehnter Zug: die Datei bleibt Byte für Byte, wie sie war
+      let r = await mcp(program, ['--file', f.file, '--author', 'Tina'], [INIT, { jsonrpc: '2.0', id: 1, method: 'tools/list' },
+        toolCall(2, 'get_overview'), toolCall(3, 'move_card', { card_id: f.a, lane_id: f.fertig }),
+        toolCall(4, 'move_card', { card_id: f.a, lane_id: f.fertig, confirmed: true }), toolCall(5, 'create_card', { lane_id: f.fertig, title: 'direkt' })]);
+      assert.equal(r.code, 0, r.stderr);
+      assert.deepEqual([r.byId[0].result.serverInfo.name, r.byId[0].result.protocolVersion], ['followup', '2025-06-18']);
+      assert.match(r.byId[0].result.instructions, /cannot confirm, change or bypass a contract/);
+      const names = r.byId[1].result.tools.map(t => t.name);
+      assert.equal(names.length, 16);
+      assert.ok(!names.some(n => /contract|limit|split|structure/i.test(n)), 'kein Werkzeug ändert die Regeln des Boards');
+      assert.match(r.byId[2].result.content[0].text, /contract: all checklist items must be done; a person confirms: "Abgenommen"/);
+      assert.equal(r.byId[3].result.isError, true);
+      assert.equal(r.byId[3].result.structuredContent.error.code, 'CONTRACT_CHECKLIST_DONE');
+      assert.match(r.byId[3].result.content[0].text, /Not met: all checklist items must be done/);
+      assert.equal(r.byId[4].result.structuredContent.error.code, 'INVALID_INPUT');
+      assert.equal(r.byId[5].result.structuredContent.error.code, 'CONTRACT_AGENT_CREATE');
+      assert.ok(before.equals(fs.readFileSync(f.file)), 'abgelehnte Aufrufe schreiben nichts');
+      assert.ok(!fs.existsSync(f.file + '.lock'), 'keine Sperre bleibt liegen');
+
+      // die Regel erfüllen: geschrieben; die Bestätigung eines Menschen bleibt nötig
+      r = await mcp(program, ['--file', f.file, '--author', 'Tina'], [toolCall(1, 'check_item', { card_id: f.a, index: 1 }),
+        toolCall(2, 'move_card', { card_id: f.a, lane_id: f.fertig }), toolCall(3, 'append_to_card', { card_id: f.a, text: 'Notiz des Agenten' })]);
+      assert.equal(r.byId[1].result.isError, undefined, JSON.stringify(r.byId[1]));
+      assert.equal(r.byId[2].result.structuredContent.error.code, 'CONTRACT_AGENT');
+      assert.match(r.byId[2].result.content[0].text, /only a person can confirm: "Abgenommen"/);
+      let now = boardOf(f.file);
+      assert.deepEqual(now.board.columns.map(c => [c.name, c.cards.map(x => [x.title, x.checklist.done])]), [['Offen', [['a', 1]]], ['Fertig', []]], 'die Karte ist nicht am Vertrag vorbeigekommen');
+      assert.match(now.board.columns[0].cards[0].description, /- \[x\] offen\n\nNotiz des Agenten$/);
+      assert.ok(now.history.length >= 2 && now.history.slice(0, 2).every(h => h.author === 'Tina (Agent)'), 'im Verlauf steht der Agent');
+
+      // der Mensch schiebt in der App (hier: über die Datenschicht) – das Programm liest die geänderte Datei beim nächsten Aufruf neu
+      const db = DB.open(SQL, new Uint8Array(fs.readFileSync(f.file)));
+      DB.moveCard(db, f.a, f.fertig, null, { confirmed: true });
+      fs.writeFileSync(f.file, Buffer.from(DB.exportBytes(db)));
+      db.close();
+      r = await mcp(program, ['--file', f.file], [toolCall(1, 'list_cards', { lane_id: f.fertig })]);
+      assert.deepEqual(r.byId[1].result.structuredContent.items.map(i => i.title), ['a']);
+
+      // nur lesen; Hilfe, Version, fehlende Datei
+      r = await mcp(program, ['--file', f.file, '--read-only'], [{ jsonrpc: '2.0', id: 1, method: 'tools/list' }, toolCall(2, 'delete_card', { card_id: f.a })]);
+      assert.equal(r.byId[1].result.tools.length, 6);
+      assert.ok(r.byId[2].error || r.byId[2].result.isError, 'ein schreibendes Werkzeug gibt es im Lesemodus nicht');
+      assert.ok(before.length > 0 && boardOf(f.file).board.columns[1].cards.length === 1, 'und die Karte ist noch da');
+      const help = spawnSync(process.execPath, [program, '--help'], { encoding: 'utf8' });
+      assert.equal(help.status, 0);
+      assert.match(help.stdout, /--file .*\n.*\n  --author/s);
+      const config = spawnSync(process.execPath, [program, '--config', f.file], { encoding: 'utf8' });
+      assert.match(config.stdout, /claude mcp add --scope user followup -- node .*followup-mcp\.cjs --file .*Board\.sqlite/);
+      const missing = spawnSync(process.execPath, [program, '--file', path.join(dir, 'fehlt.sqlite')], { encoding: 'utf8' });
+      assert.equal(missing.status, 2);
+      assert.match(missing.stderr, /Datei nicht gefunden/);
+      const foreign = path.join(dir, 'fremd.sqlite');
+      fs.writeFileSync(foreign, 'kein SQLite '.repeat(40));
+      assert.equal(spawnSync(process.execPath, [program, '--file', foreign], { encoding: 'utf8' }).status, 2);
+      // --create legt ein leeres Board an, das die App öffnet
+      const fresh = path.join(dir, 'Neu.sqlite');
+      r = await mcp(program, ['--file', fresh, '--create'], [toolCall(1, 'create_column', { name: 'Offen' }), toolCall(2, 'create_card', { lane_id: 1, title: 'erste Karte' })]);
+      assert.equal(r.byId[2].result.isError, undefined);
+      assert.deepEqual(boardOf(fresh).board.columns.map(c => [c.name, c.cards.map(x => x.title)]), [['Offen', ['erste Karte']]]);
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  });
+}
+
 section('Backend-Vertrag', () => {
   for (const name of B.METHODS) assert.equal(typeof DB[name], 'function', `db.js fehlt ${name}`);
   for (const name of B.MUTATING) assert.ok(B.METHODS.includes(name), `${name} ist keine Methode`);
@@ -756,8 +1085,13 @@ section('Schichten', () => {
     assert.ok(html.every(line => f.endsWith('/print.js') && line.includes('NoNotesMarkdown.render(')), `${f}: Markup nur aus NoNotesMarkdown`);
   }
   assert.doesNotMatch(read('packages/data/db.js'), /\b(indexedDB|document\.|localStorage)\b/, 'db.js spricht nur SQL');
+  // Der Werkzeugkatalog kennt nur das Backend: keine Datenbank, kein Dokument, kein Speicher
+  for (const f of jsIn('packages/agent')) {
+    assert.doesNotMatch(read(f), /\b(indexedDB|document\.|localStorage|FollowUpDB|FollowUpStorage|initSqlJs)\b/, `${f}: der Katalog kennt nur das Backend`);
+    assert.doesNotMatch(read(f), /confirmed\s*:|confirmed\s*=/, `${f}: der Katalog bestätigt nie einen Vertrag`);
+  }
   // Jede Browser-Datei ist eine IIFE mit genau einer globalen Variable FollowUp…
-  for (const f of [...jsIn('packages/core'), ...jsIn('packages/data'), ...jsIn('packages/store-local'), ...jsIn('packages/ui'), 'editions/local/edition.js']) {
+  for (const f of [...jsIn('packages/core'), ...jsIn('packages/data'), ...jsIn('packages/store-local'), ...jsIn('packages/ui'), ...jsIn('packages/agent'), 'editions/local/edition.js']) {
     const globals = [...read(f).matchAll(/\bglobal\.(FollowUp\w+)\s*=[^=]/g)].map(m => m[1]);
     assert.equal(new Set(globals).size, 1, `${f}: genau eine globale Variable, gefunden: ${globals.join(', ') || 'keine'}`);
   }

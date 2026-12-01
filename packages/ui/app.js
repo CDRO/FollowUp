@@ -270,6 +270,26 @@
     row.hidden = false;
   }
 
+  // ---------- Agent des Browsers (WebMCP) ----------
+
+  /** Meldet die Werkzeuge der Seite beim Agenten des Browsers an, wo der Browser WebMCP kennt. Der Katalog arbeitet über das
+   *  Backend eines Agenten: Verträge und Regeln des Boards gelten für ihn hart. Nach einer Änderung zeichnet die Seite neu. */
+  async function attachAgent() {
+    const WebMcp = global.NoNotesWebMcp;
+    if (!WebMcp || !WebMcp.available()) return;
+    const catalog = global.FollowUpAgent.create(shell.agentBackend(), {});
+    const attached = await WebMcp.attach({
+      catalog,
+      onChange: async () => { await refresh(); notify(t('Ein Agent hat das Board geändert.')); },
+      log: (...m) => global.console.warn(...m),
+    });
+    if (!attached.attached) return;
+    const info = $('agentInfo');
+    info.textContent = tn('Agent: {n} Werkzeug', 'Agent: {n} Werkzeuge', attached.tools.length);
+    info.title = t('Der Agent dieses Browsers kann das Board lesen und Karten bearbeiten. Verträge, Limiten und die Struktur bleiben bei dir.');
+    info.hidden = false;
+  }
+
   // ---------- Start ----------
 
   function bootError(e) {
@@ -301,6 +321,7 @@
       setupLanguage();
       $('app').hidden = false;
       await refresh();
+      await attachAgent().catch(e => global.console.warn('WebMCP', e));
       document.body.dataset.ready = 'true';
     } catch (e) { bootError(e); }
   }

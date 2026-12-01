@@ -7,7 +7,7 @@ Gerät. Kein Server, keine Installation, nichts verlässt das Gerät.
 Technisch steht FollowUp auf derselben Grundlage wie SteeringBoard und NoNotes: reines HTML, CSS und JavaScript ohne Framework
 und ohne Bündler, SQLite über sql.js, der NoNotes-Kern als Git-Submodul.
 
-## Stand: v0.4.0
+## Stand: v0.5.0
 
 - **Board, Spalten, Karten:** Spalten anlegen, benennen, ordnen (Menü oder ziehen), löschen; Karten im Feld unten in der Spalte
   anlegen (Titel, Enter), öffnen, beschreiben, mit der Maus ziehen oder mit `Alt` + Pfeilen verschieben.
@@ -25,6 +25,10 @@ und ohne Bündler, SQLite über sql.js, der NoNotes-Kern als Git-Submodul.
 - **Verlauf:** was sich auf dem Board und an jeder Karte geändert hat, mit «Dein Name»; er liegt in der Board-Datei.
 - **Drucken und Export:** das Board als Dokument nach Spalten (wahlweise mit Beschreibungen, so wie der Filter es zeigt), als
   Markdown-Datei oder als Tabelle (CSV).
+- **KI-Agenten:** das Board als Werkzeuge für Agenten – für den Agenten des Browsers (WebMCP) direkt in der Seite und für
+  Agenten auf dem eigenen Rechner (Claude Code, VS Code mit Copilot, Claude Desktop) über `agent/followup-mcp.cjs` auf der
+  Board-Datei. Verträge, Limiten und die Struktur gelten für Agenten hart: sie können sie weder bestätigen noch ändern noch
+  umgehen. Beschreibung: [docs/AGENTS.md](docs/AGENTS.md).
 - **Verträge zum Übergang:** je Spalte oder Unterstatus, was eine Karte erfüllen muss, um hineinzukommen. FollowUp prüft
   Beschreibung und Checkliste selbst; weitere Punkte (Definition of Ready, Definition of Done) bestätigt, wer die Karte schiebt.
   Ohne erfüllten Vertrag bleibt die Karte, wo sie ist.
@@ -76,7 +80,7 @@ Die Versionsnummer steht danach in der App (oben neben dem Namen). Vor einem Rel
 
 `FOLLOWUP_TEST_ONLY=Struktur node test/app.cjs` lässt nur passende Abschnitte laufen, `FOLLOWUP_CHROMIUM=/pfad/zu/chrome` nutzt
 ein vorhandenes Chromium. Aufbau: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), Datenmodell und Methoden:
-[docs/BACKEND.md](docs/BACKEND.md).
+[docs/BACKEND.md](docs/BACKEND.md), Werkzeuge für Agenten: [docs/AGENTS.md](docs/AGENTS.md).
 
 ## Lizenz
 

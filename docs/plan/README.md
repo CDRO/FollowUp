@@ -19,6 +19,9 @@ the split column redrawn (straight divider, calmer sub-heads).
 **v0.4.0** (2026-12-01): due dates and people on cards, swimlanes (the board as a grid), search and filters, the history of
 the board and of each card, printing and export as Markdown and CSV (schema 4).
 
+**v0.5.0** (2026-12-01): AI agents – the tool catalog (16 tools), WebMCP in the page for the browser's agent, the local MCP
+program `agent/followup-mcp.cjs` on the board file; contracts, limits and structure are enforced for agents in the data layer.
+
 ## Next packages (from the project description, in the proposed order)
 
 | Package | Content |
@@ -106,7 +109,25 @@ Answers and choices of v0.4.0 (the owner named the eight features, nothing more)
 - **D39** Printing is a document by columns (one line per card, optionally with descriptions), not a picture of the board.
 - **D40** Export formats: Markdown and CSV with semicolons and a UTF-8 mark (opens directly in Excel in Switzerland and Germany).
 
+Answers and choices of v0.5.0:
+
+- **D41** (owner) Contract items a person confirms are blocked for agents by the API, with an error an agent understands.
+- **D42** (owner) An agent's changes are marked in the history («<Dein Name> (Agent)»).
+- **D43** (owner) WebMCP and the local MCP program, both on one catalog; neither can get around a contract.
+- **D44** The enforcement lives in `db.js` (actor of the call), not in the catalog: every way to the data goes through it.
+- **D45** «Not getting around a contract» also means for an agent: no card created in a lane with a contract (delete and recreate
+  would bypass it), no change to contracts, WIP limits or the WIP mode, no split, no removing a split, no deleting a column, no
+  taking over a structure (cards would move unchecked). Rules FollowUp checks itself (description, checklist) an agent may fulfil.
+- **D46** Not offered to agents: files, a new board, backups, printing, deleting people and swimlanes. Deleting a card is offered
+  and marked destructive.
+- **D47** The local program serves one board file per server (one board is one file); several boards are several entries.
+- **D48** A refused tool call writes nothing; the local program rereads the file after a refusal.
+
 ## Not verified by tests
+
+WebMCP is tested against a stand-in for `document.modelContext`, not against a real browser agent; the names of that interface
+are still a draft (the core's `webmcp.js` encapsulates them). The MCP program is tested over stdio with JSON-RPC messages, not
+with a real agent client.
 
 The printed page itself (paper size, page breaks) is not checked, only the print document and that the page shows nothing else in
 print media.

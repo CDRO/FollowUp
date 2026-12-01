@@ -73,6 +73,7 @@ async function open(options) {
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, locale: o.locale || 'de-CH', acceptDownloads: true });
   if (o.files) await context.addInitScript(fileSystemStub);
   else await context.addInitScript(() => { delete window.showSaveFilePicker; delete window.showOpenFilePicker; });
+  if (o.init) await context.addInitScript(o.init);
   const page = await context.newPage();
   const errors = [];
   page.on('pageerror', e => errors.push(String(e.message)));
@@ -1078,6 +1079,106 @@ section('Drucken und Export', async () => {
   assert.equal(rows.length, 4);
   assert.equal(rows[0], 'Karte;Spalte;Unterstatus;Bahn;Termin;Personen;Checkliste erledigt;Checkliste Punkte;Beschreibung;Angelegt;Geändert');
   assert.ok(csv.includes(`Offerte;Zu erledigen;;;${YESTERDAY};Anna Keller;1;2;"## Preise`), csv);
+  await s.close();
+});
+
+// ---------- v0.5.0: WebMCP ----------
+
+/** Ein Nachbau der WebMCP-Schnittstelle des Browsers: die Seite meldet ihre Werkzeuge an, der Test ruft sie wie ein Agent. */
+function webMcpStub() {
+  const tools = [];
+  window.__webmcp = { tools, call: async (name, input) => { const tool = tools.find(t => t.name === name); if (!tool) throw new Error('kein Werkzeug ' + name); return tool.execute(input); } };
+  Object.defineProperty(document, 'modelContext', { configurable: true, value: {
+    registerTool: async def => { tools.push(def); },
+    unregisterTool: async name => { const i = tools.findIndex(t => t.name === name); if (i >= 0) tools.splice(i, 1); },
+  } });
+}
+
+section('WebMCP: der Agent des Browsers arbeitet auf dem Board, Verträge gelten', async () => {
+  // ohne WebMCP im Browser passiert nichts
+  const plain = await open();
+  assert.ok(await plain.page.locator('#agentInfo').isHidden());
+  await plain.close();
+
+  const s = await open({ init: webMcpStub });
+  const { page } = s;
+  const agent = (name, input) => page.evaluate(([n, i]) => window.__webmcp.call(n, i), [name, input || {}]);
+  await page.locator('#agentInfo').waitFor();
+  assert.equal(await page.locator('#agentInfo').textContent(), 'Agent: 16 Werkzeuge');
+  const tools = await page.evaluate(() => window.__webmcp.tools.map(t => ({ name: t.name, readOnly: t.annotations.readOnlyHint, destructive: t.annotations.destructiveHint })));
+  assert.equal(tools.length, 16);
+  assert.ok(!tools.some(t => /contract|limit|split|structure/i.test(t.name)), 'kein Werkzeug ändert die Regeln des Boards');
+  assert.deepEqual(tools.filter(t => t.destructive).map(t => t.name), ['delete_card']);
+
+  // der Mensch richtet das Board ein: Vertrag von «Erledigt» mit Checkliste und einem Punkt zum Bestätigen
+  await page.click('#emptySimpleBtn');
+  await menu(page, 'settingsBtn');
+  await dialog(page).locator('input[name=author]').fill('Tina');
+  await dialog(page).locator('button[type=submit]').click();
+  await page.locator('dialog[open]').waitFor({ state: 'detached' });
+  await columnMenu(page, 'Erledigt', 'Vertrag');
+  let d = dialog(page);
+  await d.locator('input[value=checklist_done]').check();
+  await d.locator('textarea[name=confirm]').fill('Abgenommen');
+  await d.locator('button[type=submit]').click();
+  await column(page, 'Erledigt').locator('.contract-mark').waitFor();
+
+  // der Agent liest und legt eine Karte an: die Seite zeichnet neu und sagt es
+  let r = await agent('get_overview');
+  assert.match(r.content[0].text, /\[lane (\d+)\] Erledigt — 0 cards — done column — contract: all checklist items must be done; a person confirms: "Abgenommen"/);
+  const lanes = Object.fromEntries(r.structuredContent.lanes.map(l => [l.name, l.lane_id]));
+  r = await agent('create_card', { lane_id: lanes['Zu erledigen'], title: 'Vom Agenten', description: 'Auftrag\n\n- [ ] prüfen' });
+  assert.equal(r.isError, undefined, r.content[0].text);
+  const id = r.structuredContent.id;
+  await card(page, 'Vom Agenten').waitFor();
+  assert.equal(await status(page), 'Ein Agent hat das Board geändert.');
+  assert.equal(await card(page, 'Vom Agenten').locator('.card-checklist').textContent(), '☑ 0/1');
+
+  // Vertrag: erst die Checkliste, dann bleibt die Bestätigung eines Menschen – der Agent kommt nicht daran vorbei
+  r = await agent('move_card', { card_id: id, lane_id: lanes['Erledigt'] });
+  assert.equal(r.isError, true);
+  assert.equal(r.structuredContent.error.code, 'CONTRACT_CHECKLIST_DONE');
+  assert.match(r.content[0].text, /Not met: all checklist items must be done/);
+  await agent('check_item', { card_id: id, index: 1 });
+  await page.waitForFunction(() => document.querySelector('.card-checklist').textContent === '☑ 1/1');
+  r = await agent('move_card', { card_id: id, lane_id: lanes['Erledigt'] });
+  assert.equal(r.structuredContent.error.code, 'CONTRACT_AGENT');
+  assert.match(r.content[0].text, /only a person can confirm: "Abgenommen"\. An agent cannot confirm them/);
+  assert.deepEqual(r.structuredContent.error.items_a_person_must_confirm, ['Abgenommen']);
+  r = await agent('move_card', { card_id: id, lane_id: lanes['Erledigt'], confirmed: true });
+  assert.equal(r.structuredContent.error.code, 'INVALID_INPUT');
+  r = await agent('create_card', { lane_id: lanes['Erledigt'], title: 'direkt ins Ziel' });
+  assert.equal(r.structuredContent.error.code, 'CONTRACT_AGENT_CREATE');
+  assert.deepEqual(await short(page), { 'Zu erledigen': ['Vom Agenten'], 'In Arbeit': [], 'Erledigt': [] });
+  // in eine Spalte ohne Vertrag darf er schieben
+  r = await agent('move_card', { card_id: id, lane_id: lanes['In Arbeit'] });
+  assert.equal(r.isError, undefined, r.content[0].text);
+  await column(page, 'In Arbeit').locator('.card', { hasText: 'Vom Agenten' }).waitFor();
+
+  // der Mensch bestätigt in der App und schiebt
+  await card(page, 'Vom Agenten').dragTo(column(page, 'Erledigt').locator('.cards'));
+  d = dialog(page);
+  await d.locator('input[name=confirm]').check();
+  await d.locator('button[type=submit]').click();
+  await column(page, 'Erledigt').locator('.card', { hasText: 'Vom Agenten' }).waitFor();
+
+  // im Verlauf steht, wer was war
+  await menu(page, 'historyBtn');
+  await dialog(page).locator('.history-item').first().waitFor();
+  const rows = await dialog(page).locator('.history-item').evaluateAll(l => l.map(x => [x.querySelector('.history-when').textContent.split(' · ')[1] || '', x.querySelector('.history-what').textContent]));
+  assert.deepEqual(rows.slice(0, 4), [
+    ['Tina', 'Vom Agenten: verschoben von «In Arbeit» nach «Erledigt»'],
+    ['Tina (Agent)', 'Vom Agenten: verschoben von «Zu erledigen» nach «In Arbeit»'],
+    ['Tina (Agent)', 'Vom Agenten: Beschreibung geändert (Checkliste 1 von 1)'],
+    ['Tina (Agent)', 'Vom Agenten: angelegt in «Zu erledigen»'],
+  ]);
+  await dialog(page).locator('button', { hasText: 'Schliessen' }).click();
+
+  // was der Agent geändert hat, ist gespeichert
+  await saved(page);
+  await page.reload();
+  await ready(page);
+  assert.deepEqual(await short(page), { 'Zu erledigen': [], 'In Arbeit': [], 'Erledigt': ['Vom Agenten'] });
   await s.close();
 });
 

@@ -26,6 +26,9 @@ product as built; `docs/plan/README.md` says where it stands, what comes next an
 9. A change to the tables raises `SCHEMA` in `packages/data/db.js` with a step in `upgrade()` and a test that opens a file of the
    older schema. Cards live only in lanes (plain columns and sub-statuses); a split column holds none itself and carries no
    contract.
+10. Agents never get around the rules of the board. What an agent may not do is refused in `packages/data/db.js` (`isAgent`,
+    `humansOnly`), not in the tool catalog; a function that moves cards between lanes or changes contracts, limits or structure
+    needs that check and a test with the agent backend. Tool names, descriptions and error texts for agents are English.
 
 ## Commands
 

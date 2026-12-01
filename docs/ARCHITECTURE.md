@@ -11,6 +11,7 @@ packages/
   core/         reine Logik ohne Datenbank und ohne Oberfläche: Backend-Schnittstelle (backend.js), Regeln (rules.js:
                 WIP-Limiten, Struktur, Zuordnung bestehender Spalten, Checkliste im Text, Verträge, Termine, Suche und Filter),
                 Bau-Hilfen (templates.js: mitgelieferte Strukturen, Board-Check), Export (export.js: Markdown, CSV)
+  agent/        catalog.js: Werkzeugkatalog für KI-Agenten (FollowUpAgent), spricht nur mit dem Backend
   data/         db.js: Schema und alle SQL-Abfragen (SQLite über sql.js); spricht nur SQL
   store-local/  nur für die lokale Ausprägung: Backend über db.js (backend-local.js), Hülle (local-shell.js: Speichern,
                 Datei, Browser-Kopie, Änderungen von aussen, Sicherungen), Persistenz (storage.js: IndexedDB, File System Access)
@@ -18,7 +19,8 @@ packages/
                 Tastatur, Bahnen quer, Filter), dialogs.js (Spalte, Karte mit dem Editor, Vertrag, Personen, Bahnen, Verlauf,
                 Export, Board, Strukturen, Board-Check), print.js (Druckdokument), components.js (Bausteine), board.css
 editions/
-  local/        edition.json (Skripte, Hilfeabschnitt), edition.js, version.js, help-storage.html
+  local/        edition.json (Skripte, Hilfeabschnitt, Dateien), edition.js, version.js, help-storage.html,
+                agent/followup-mcp.cjs (MCP-Programm für Agenten auf dem eigenen Rechner, Kopie des Kerns)
 lang/           en.js: ergänzt das englische Paket des Kerns; Deutsch (Schweiz) ist die Ausgangssprache
 tools/          build.cjs (Bau), package.cjs (ZIP), SYNC.md (Kopien des Kerns)
 .github/        workflows/package.yml: ZIP und Release (ohne Tests)
@@ -33,6 +35,7 @@ Der Test «Schichten» in `test/core.cjs` prüft diese Regeln im Quelltext:
 - `core` kennt weder `data` noch Speicher noch Dokument.
 - `ui` kennt nur das **Backend** (`FollowUpBackend`, [BACKEND.md](BACKEND.md)) und die **Hülle**. Kein SQL, keine IndexedDB,
   keine Dateien, kein `innerHTML`.
+- `agent` (der Werkzeugkatalog) kennt nur das Backend: keine Datenbank, kein Dokument, kein Speicher.
 - `store-local` ist die einzige Stelle, die `data`, `initSqlJs`, IndexedDB und die File System Access API kennt.
 - Jede Datei für den Browser ist eine IIFE mit genau einer globalen Variable `FollowUp…`. Werkzeuge und Tests sind CommonJS
   (`.cjs`). Keine Bibliotheken ausser sql.js, kein Bündler, kein Übersetzer. `index.html` hat keine Skripte und keine Ereignisse
@@ -118,6 +121,21 @@ steht nicht darin.
 Beschreibung, gezeichnet von `NoNotesMarkdown`) und ruft `window.print()`; `@media print` zeigt nur dieses Dokument. `Ctrl+P` geht
 denselben Weg. `packages/core/export.js` macht aus dem Board Markdown und CSV (Strichpunkt, UTF-8 mit Marke, Datum `JJJJ-MM-TT`);
 die Hülle lädt den Text herunter (`downloadText`).
+
+## KI-Agenten
+
+Der Werkzeugkatalog (`packages/agent/catalog.js`, [AGENTS.md](AGENTS.md)) beschreibt das Board als Werkzeuge und führt sie über
+das Backend aus. Zwei Wege benutzen ihn: in der Seite meldet `NoNotesWebMcp` (Kern) ihn beim Agenten des Browsers an
+(`attachAgent` in `app.js`, mit `shell.agentBackend()`); auf dem Rechner spricht `agent/followup-mcp.cjs` mit `NoNotesMcp` (Kern)
+MCP über die Standardeingabe und arbeitet auf der Board-Datei (lesen bei jeder Änderung von aussen, atomar schreiben unter einer
+Sperre).
+
+**Die Regeln des Boards gelten für Agenten hart, und zwar in der Datenschicht.** Das Backend eines Agenten
+(`FollowUpBackendLocal.create({ actor: { agent: true, name } })`) ruft jede Funktion in `FollowUpDB.withActor`; `db.js` lehnt
+für ihn ab, was einen Vertrag bestätigen (`CONTRACT_AGENT`), umgehen (`CONTRACT_AGENT_CREATE`) oder ändern würde, ebenso
+Limiten und Struktur (`humansOnly` → `AGENT_NOT_ALLOWED`). Der Katalog bietet solche Werkzeuge nicht an, kennt kein Feld zum
+Bestätigen und erklärt jede Ablehnung so, dass der Agent weiss, was fehlt. Weil die Prüfung nicht im Katalog steht, kann kein
+Werkzeug sie vergessen und kein Weg sie auslassen.
 
 ## Hülle: Speichern und Datensicherheit
 

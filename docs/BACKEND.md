@@ -164,15 +164,32 @@ Karten kommen nicht mit. Vorschlag, Prüfung und Vorschau der Zuordnung sind rei
 | `INVALID_DATE` | Der Termin ist kein Datum `JJJJ-MM-TT`. |
 | `PERSON_NOT_FOUND` | Die Person gibt es nicht (mehr). |
 | `SWIMLANE_NOT_FOUND` | Die Bahn gibt es nicht (mehr). |
+| `CONTRACT_AGENT` | Vertrag der Zielspalte hat Punkte zum Bestätigen: die bestätigt ein Mensch, kein Agent (`params.spalte`, `params.punkte`). |
+| `CONTRACT_AGENT_CREATE` | Ein Agent legt keine Karte in einer Spalte mit Vertrag an (`params.spalte`). |
+| `AGENT_NOT_ALLOWED` | Das darf nur ein Mensch: Vertrag, Limite, Umgang mit Limiten oder Struktur ändern (`params.aktion`). |
+| `CHECKLIST_ITEM_NOT_FOUND` | Die Checkliste hat keinen Punkt mit dieser Nummer (`FollowUpRules.setChecklistItem`). |
 | `WIP_LIMIT` | Die Spalte ist voll, die Limite wird durchgesetzt (`params.spalte`, `params.limite`). |
 | `STRUCTURE_INVALID` | Die Struktur lässt sich nicht lesen. |
 | `STRUCTURE_EMPTY` | Die Struktur hat keine Spalten. |
 | `MAPPING_INCOMPLETE` | Eine bestehende Spalte hat keine (gültige) neue Spalte (`params.spalte`). |
 
+## Das Backend eines Agenten
+
+`FollowUpBackendLocal.create({ getDb, onChange, actor: { agent: true, name } })` gibt dasselbe Backend für einen Agenten
+(`docs/AGENTS.md`); jede Methode läuft dann in `FollowUpDB.withActor(actor, …)`. Für einen Agenten gilt in der Datenschicht:
+
+- `moveCard` in eine Bahn, deren Vertrag Punkte zum Bestätigen hat, wird immer abgelehnt (`CONTRACT_AGENT`), auch mit
+  `{ confirmed: true }`; die geprüften Regeln gelten wie für Menschen.
+- `createCard` in einer Bahn mit Vertrag wird abgelehnt (`CONTRACT_AGENT_CREATE`).
+- `setContract`, `setWipMode`, `splitColumn`, `unsplitColumn`, `deleteColumn`, `applyStructure` und `updateColumn` mit einer
+  anderen Limite werden abgelehnt (`AGENT_NOT_ALLOWED`).
+- Im Verlauf steht `actor.name` als Autor.
+
 ## Die Hülle
 
 `FollowUpEdition.createShell(host)` gibt die Hülle der Ausprägung. Die Oberfläche ruft: `start()` → Backend, `state()`
 (`fileSupported`, `connected`, `fileName`, `pending`, `store`, `hasStore`, `saving`, `unsaved`, `conflict`, `error`), `flush()`,
+`agentBackend()` (das Backend für den Agenten des Browsers),
 `createFile()`, `openFile()`, `newBoard(name, structure?)`, `disconnect()`, `reconnect()`, `downloadCopy()`,
 `downloadStructure()` (das Board ohne Karten als Datei), `downloadText(fileName, text, type)` (Export), `author()` /
 `setAuthor(name)` («Dein Name» dieses Browsers für den Verlauf),

@@ -80,6 +80,27 @@
     if (typeof o.author === 'function') authorOf = o.author;
   }
 
+  // ---------- Wer ruft: ein Mensch über die Oberfläche oder ein Agent über den Werkzeugkatalog ----------
+  // Für einen Agenten gelten die Regeln des Boards hart: er kann Verträge weder bestätigen noch ändern noch umgehen, und er
+  // ändert keine Limiten und keine Struktur. Das steht hier, in der Datenschicht, damit es für jeden Weg gilt (WebMCP in der
+  // Seite, MCP-Programm auf dem Rechner) und kein Werkzeug es vergessen kann.
+
+  let actor = null; // { agent: true, name } während eines Aufrufs eines Agenten, sonst null
+
+  /** Führt fn als dieser Aufrufer aus (synchron, wie alle Funktionen hier). actor: { agent: true, name: wer im Verlauf steht }. */
+  function withActor(who, fn) {
+    const before = actor;
+    actor = who || null;
+    try { return fn(); } finally { actor = before; }
+  }
+
+  const isAgent = () => !!(actor && actor.agent);
+
+  /** Was nur ein Mensch darf: die Regeln des Boards ändern. action nennt es für die Meldung. */
+  function humansOnly(action) {
+    if (isAgent()) throw fail('AGENT_NOT_ALLOWED', { aktion: action });
+  }
+
   // ---------- kleine Helfer ----------
 
   function selectAll(db, sql, params) {
@@ -204,7 +225,7 @@
    *  für den Text, JSON). Die Oberfläche macht daraus den Satz in ihrer Sprache. */
   function log(db, action, card, data) {
     db.run('INSERT INTO history (at, author, action, card_id, card_title, data) VALUES (?, ?, ?, ?, ?, ?)',
-      [clock(), R.cleanName(authorOf()), action, card ? card.id : null, card ? card.title : null, data ? JSON.stringify(data) : null]);
+      [clock(), R.cleanName(actor && actor.name ? actor.name : authorOf()), action, card ? card.id : null, card ? card.title : null, data ? JSON.stringify(data) : null]);
     db.run('DELETE FROM history WHERE id <= (SELECT MAX(id) FROM history) - ?', [HISTORY_MAX]);
   }
 
@@ -329,6 +350,7 @@
   }
 
   function setWipMode(db, mode) {
+    humansOnly('change how WIP limits are handled');
     if (!R.WIP_MODES.includes(mode)) throw fail('INVALID_WIP_MODE');
     setMeta(db, 'wip_mode', mode);
     return mode;
@@ -410,6 +432,7 @@
       if (!name) throw fail('NAME_REQUIRED');
     }
     const wip = 'wipLimit' in p ? R.cleanWipLimit(p.wipLimit) : row.wip_limit;
+    if (wip !== row.wip_limit) humansOnly('change a WIP limit');
     const done = 'isDone' in p && row.parent_id == null ? (p.isDone ? 1 : 0) : row.is_done;
     db.run('UPDATE columns SET name = ?, wip_limit = ?, is_done = ? WHERE id = ?', [name, wip, done, row.id]);
     if (name !== row.name) log(db, 'column.rename', null, { from: labelOf(db, row), to: name });
@@ -433,6 +456,7 @@
   /** Unterteilt eine Spalte in zwei Unterstatus: subs = [{ name, wipLimit }, { name, wipLimit }]. Die Karten der Spalte kommen
    *  in den ersten. Die Limite der Spalte gilt weiter, für beide zusammen. */
   function splitColumn(db, id, subs) {
+    humansOnly('split a column');
     const row = columnRow(db, id);
     if (row.parent_id != null) throw fail('SUB_NOT_SPLITTABLE');
     if (subRows(db, row.id).length) throw fail('ALREADY_SPLIT', { spalte: row.name });
@@ -456,6 +480,7 @@
 
   /** Hebt die Unterteilung auf: die Karten beider Unterstatus liegen wieder in der Spalte, die des linken zuerst. */
   function unsplitColumn(db, id) {
+    humansOnly('remove the split of a column');
     const row = columnRow(db, id);
     const subs = subRows(db, row.id);
     if (!subs.length) throw fail('NOT_SPLIT', { spalte: row.name });
@@ -472,6 +497,7 @@
    *  Spalte (eine gewöhnliche Spalte oder ein Unterstatus ausserhalb der gelöschten). Ein Unterstatus allein lässt sich nicht
    *  löschen (SUB_NOT_DELETABLE): dafür die Unterteilung aufheben. */
   function deleteColumn(db, id, moveCardsTo) {
+    humansOnly('delete a column');
     const row = columnRow(db, id);
     if (row.parent_id != null) throw fail('SUB_NOT_DELETABLE');
     const subs = subRows(db, row.id);
@@ -495,6 +521,7 @@
   /** Setzt den Vertrag zum Übergang einer Spalte oder eines Unterstatus: { rules: [Regel…], confirm: [Punkt…] }; null oder
    *  leer nimmt ihn weg. Eine unterteilte Spalte trägt keinen (COLUMN_IS_SPLIT): Karten kommen in ihre Unterstatus. */
   function setContract(db, id, contract) {
+    humansOnly('change a transition contract');
     const row = leafRow(db, id);
     const clean = R.cleanContract(contract);
     db.run('UPDATE columns SET contract = ? WHERE id = ?', [clean ? JSON.stringify(clean) : null, row.id]);
@@ -544,6 +571,8 @@
     const result = R.checkContract(contract, card);
     const failed = result.auto.find(a => !a.ok);
     if (failed) throw fail(CONTRACT_ERRORS[failed.rule], { spalte: labelOf(db, target) });
+    // Punkte zum Bestätigen bestätigt ein Mensch: für einen Agenten ist die Spalte zu, was immer er mitgibt
+    if (result.confirm.length && isAgent()) throw fail('CONTRACT_AGENT', { spalte: labelOf(db, target), punkte: result.confirm.join(' · ') });
     if (result.confirm.length && !(options && options.confirmed === true)) throw fail('CONTRACT_CONFIRM', { spalte: labelOf(db, target) });
   }
 
@@ -575,6 +604,8 @@
     if (!title) throw fail('TITLE_REQUIRED');
     const due = R.cleanDate(d.dueDate);
     const lane = d.swimlaneId == null || d.swimlaneId === '' ? null : swimlaneRow(db, d.swimlaneId).id;
+    // ein Mensch legt Karten überall an; ein Agent käme so am Vertrag vorbei (löschen und im Ziel neu anlegen)
+    if (isAgent() && contractOf(column)) throw fail('CONTRACT_AGENT_CREATE', { spalte: labelOf(db, column) });
     checkWip(db, column, null);
     return transaction(db, () => {
       const now = clock();
@@ -778,6 +809,7 @@
    *  (MAPPING_INCOMPLETE). Die Karten behalten ihre Reihenfolge: zuerst die der linken bestehenden Spalte. Limiten halten die
    *  Übernahme nicht auf; überfüllte Spalten nennt das Ergebnis. */
   function applyStructure(db, structure, mapping) {
+    humansOnly('replace the structure of the board');
     const s = R.cleanStructure(structure);
     const leaves = R.structureLeaves(s);
     const oldTop = topRows(db);
@@ -820,7 +852,7 @@
   }
 
   global.FollowUpDB = {
-    SCHEMA, APP, configure, create, open, isSqlite, exportBytes,
+    SCHEMA, APP, configure, withActor, create, open, isSqlite, exportBytes,
     getBoard, setBoardName, setWipMode, counts,
     createColumn, updateColumn, moveColumn, deleteColumn, splitColumn, unsplitColumn, setContract,
     createCard, updateCard, moveCard, deleteCard, checkMove,

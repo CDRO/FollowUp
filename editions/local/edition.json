@@ -10,5 +10,7 @@
     "edition.js"
   ],
   "helpStorage": "help-storage.html",
+  "files": ["agent/followup-mcp.cjs"],
+  "copy": { "js/nonotes/protocol.js": "@nonotes/packages/agent/protocol.js" },
   "include": ["README.md", "NOTICE", "LICENSE", "docs", "vendor/sql.js"]
 }

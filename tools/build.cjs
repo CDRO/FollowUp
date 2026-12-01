@@ -23,11 +23,12 @@
      { "id": "local",
        "scripts": ["@nonotes/vendor/sql.js/sql-asm.js", "@core/packages/data/db.js", "edition.js"],
        "helpStorage": "help-storage.html",
-       "files": [],                                             Dateien des Ordners, die ins Ergebnis kommen
+       "files": ["agent/followup-mcp.cjs"],                     Dateien des Ordners, die ins Ergebnis kommen
+       "copy": { "js/nonotes/protocol.js": "@nonotes/packages/agent/protocol.js" },   weitere Dateien: Ziel → Quelle
        "include": ["README.md", "NOTICE", "LICENSE", "docs", "vendor/sql.js"] }
    @nonotes/ = vendor/nonotes, @core/ = Wurzel dieses Projekts, sonst relativ zum Ordner der Ausprägung.
 
-   Ergebnis, genau das, was im ZIP liegt:  index.html  css/  js/  lang/  vendor/  docs/  README.md  NOTICE  LICENSE */
+   Ergebnis, genau das, was im ZIP liegt:  index.html  css/  js/  lang/  vendor/  agent/  docs/  README.md  NOTICE  LICENSE */
 'use strict';
 
 const fs = require('node:fs');
@@ -155,6 +156,8 @@ function main() {
 
   // Weitere Dateien der Ausprägung und des Projekts
   for (const f of manifest.files || []) place(path.join(editionDir, f), f);
+  // Weitere Dateien, die nicht in der Seite stehen (etwa das MCP-Protokoll des Kerns für agent/followup-mcp.cjs): Ziel → Quelle
+  for (const [destRel, src] of Object.entries(manifest.copy || {})) place(resolveScript(src), destRel);
   const include = new Set(manifest.include || []);
   if (fs.existsSync(path.join(editor.root, 'LICENSE'))) place(path.join(editor.root, 'LICENSE'), 'js/nonotes/nonotes-editor-LICENSE.txt');
   for (const f of ['README.md', 'NOTICE', 'LICENSE']) if (include.has(f) && fs.existsSync(path.join(ROOT, f))) place(path.join(ROOT, f), f);

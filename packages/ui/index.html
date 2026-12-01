@@ -86,6 +86,7 @@
       <span class="sb-sep" aria-hidden="true">·</span>
       <div class="status" id="status" aria-live="polite" data-state="" data-i18n-skip></div>
       <div class="sb-right">
+        <span class="sb-agent" id="agentInfo" hidden data-i18n-skip></span>
         <span class="sb-counts" id="counts" data-i18n-skip></span>
       </div>
     </footer>
@@ -149,6 +150,10 @@
       <p>«Board ▾ › Struktur aus Board-Datei übernehmen…» liest aus einer anderen Board-Datei die Spalten mit ihren Unterstatus, ihre Limiten, ihre Verträge und den Umgang mit Limiten. Die Karten des anderen Boards kommen nicht mit, und die andere Datei bleibt, wie sie ist.</p>
       <p>Hat dein Board schon Spalten, ersetzt die neue Struktur sie. Du wählst für jede bestehende Spalte und jeden Unterstatus, in welche neue Spalte ihre Karten kommen; erst dann wird übernommen. Keine Karte geht verloren.</p>
 
+      <h3>KI-Agenten</h3>
+      <p>Ein Agent kann das Board lesen und Karten bearbeiten: der Agent des Browsers direkt in dieser Seite (WebMCP, wo der Browser es kennt; die Statusleiste zeigt dann «Agent»), ein Agent auf deinem Rechner über das Programm <code>agent/followup-mcp.cjs</code> auf der Board-Datei. Beschreibung: <code>docs/AGENTS.md</code>.</p>
+      <p>Für Agenten gelten die Regeln des Boards hart: Ein Vertrag muss erfüllt sein, Punkte zum Bestätigen bestätigt nur ein Mensch, und Verträge, Limiten und die Struktur kann ein Agent nicht ändern. Im Verlauf stehen seine Änderungen mit «(Agent)».</p>
+
       <!-- EDITION-HELP-STORAGE -->
 
       <div class="row">
@@ -166,6 +171,8 @@
   <script src="../core/export.js"></script>
   <script src="../core/backend.js"></script>
   <!-- EDITION-SCRIPTS -->
+  <script src="../agent/catalog.js"></script>
+  <script src="../../vendor/nonotes/packages/agent/webmcp.js"></script>
   <script src="components.js"></script>
   <script src="dialogs.js"></script>
   <script src="board-view.js"></script>

@@ -293,3 +293,6 @@ button.primary.danger-solid { background: var(--danger); color: var(--accent-con
 /* der Kartendialog passt immer ins Fenster: sein Inhalt rollt, der Editor gibt Höhe ab */
 .dialog.card-dialog form { max-height: calc(100vh - 48px); overflow-y: auto; }
 .card-dialog .card-editor .nn-editor { height: clamp(200px, 36vh, 420px); }
+
+/* Agent des Browsers angemeldet (WebMCP) */
+.sb-agent { color: var(--accent-ink); font-weight: 600; }

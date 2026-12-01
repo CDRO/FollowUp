@@ -67,6 +67,30 @@
     return { total, done };
   }
 
+  /** Die Punkte der Checkliste einer Beschreibung: [{ index (ab 1), text, done, line }]. Wie checklist(), mit dem Text. */
+  function checklistItems(text) {
+    const out = [];
+    let fence = null;
+    String(text == null ? '' : text).split('\n').forEach((line, i) => {
+      const f = FENCE_RE.exec(line);
+      if (f) { fence = fence === null ? f[1] : fence === f[1] ? null : fence; return; }
+      if (fence !== null) return;
+      const m = TASK_RE.exec(line);
+      if (m) out.push({ index: out.length + 1, text: line.replace(/^\s*(?:[-*+]|\d+[.)])\s+\[[ xX]\]\s+/, '').trim(), done: m[1] !== ' ', line: i });
+    });
+    return out;
+  }
+
+  /** Hakt den Punkt index (ab 1) der Checkliste ab oder öffnet ihn wieder; gibt den neuen Text. Gibt es den Punkt nicht:
+   *  CHECKLIST_ITEM_NOT_FOUND. */
+  function setChecklistItem(text, index, done) {
+    const item = checklistItems(text).find(x => x.index === Number(index));
+    if (!item) throw fail('CHECKLIST_ITEM_NOT_FOUND');
+    const lines = String(text).split('\n');
+    lines[item.line] = lines[item.line].replace(/\[[ xX]\]/, done ? '[x]' : '[ ]');
+    return lines.join('\n');
+  }
+
   // ---------- Vertrag zum Übergang: was eine Karte erfüllen muss, um in eine Spalte zu kommen ----------
 
   /** Regeln, die FollowUp selbst prüft, in fester Reihenfolge. */
@@ -280,7 +304,7 @@
     WIP_MODES, NAME_MAX, TITLE_MAX, STRUCTURE_FORMAT, SUB_COUNT,
     CONTRACT_RULES, CONFIRM_MAX, CONFIRM_TEXT_MAX,
     fail, cleanName, cleanTitle, cleanWipLimit, wipState, wipAllows, leafLabel,
-    checklist, cleanContract, checkContract,
+    checklist, checklistItems, setChecklistItem, cleanContract, checkContract,
     cleanStructure, structureLeaves, suggestMapping, checkMapping, previewMapping,
   };
 })(typeof window !== 'undefined' ? window : globalThis);
