@@ -14,6 +14,7 @@
   let backend = null;
   let board = null;
   let noteTimer = null;
+  let filter = { q: '', person: null, due: '' }; // Suche und Filter: gelten für die Ansicht und den Druck, nicht für die Daten
   const banners = new Map();
 
   // ---------- Statusleiste, Leisten ----------
@@ -103,8 +104,38 @@
     document.title = `${name} – FollowUp`;
     const cards = board.columns.reduce((n, c) => n + c.count, 0);
     $('counts').textContent = `${tn('{n} Spalte', '{n} Spalten', board.columns.length)} · ${tn('{n} Karte', '{n} Karten', cards)}`;
-    global.FollowUpBoardView.render($('board'), board, viewCtx, focus);
+    drawFilter();
+    const seen = global.FollowUpBoardView.render($('board'), board, viewCtx, focus, { filter });
+    const active = global.FollowUpRules.filterActive(filter);
+    $('filterCount').textContent = active ? t('{n} von {alle} Karten', { n: seen.shown, alle: seen.total }) : '';
+    $('filterResetBtn').hidden = !active;
+    $('filterbar').classList.toggle('filter-active', active);
     drawState();
+  }
+
+  /** Die Filterleiste nach dem Board: die Liste der Personen, die gewählten Werte. Eine gelöschte Person fällt aus dem Filter. */
+  function drawFilter() {
+    $('filterbar').hidden = !board.columns.length;
+    if (typeof filter.person === 'number' && !board.people.some(p => p.id === filter.person)) filter.person = null;
+    const select = $('filterPerson');
+    select.replaceChildren(
+      el('option', { value: '', text: t('Alle Personen') }),
+      ...board.people.map(p => el('option', { value: p.id, text: p.name })),
+      el('option', { value: 'none', text: t('Ohne Person') }));
+    select.value = filter.person == null ? '' : String(filter.person);
+    $('filterDue').value = filter.due;
+    if ($('searchInput').value !== filter.q && document.activeElement !== $('searchInput')) $('searchInput').value = filter.q;
+  }
+
+  function setupFilter() {
+    const apply = () => guard(() => refresh());
+    $('searchInput').addEventListener('input', () => { filter.q = $('searchInput').value; apply(); });
+    $('searchInput').addEventListener('keydown', ev => {
+      if (ev.key === 'Escape' && $('searchInput').value) { ev.preventDefault(); $('searchInput').value = ''; filter.q = ''; apply(); }
+    });
+    $('filterPerson').addEventListener('change', () => { const v = $('filterPerson').value; filter.person = v === '' ? null : v === 'none' ? 'none' : Number(v); apply(); });
+    $('filterDue').addEventListener('change', () => { filter.due = $('filterDue').value; apply(); });
+    $('filterResetBtn').addEventListener('click', () => { filter = { q: '', person: null, due: '' }; $('searchInput').value = ''; apply(); });
   }
 
   /** Eine Änderung am Board: ausführen, neu zeichnen, Fokus setzen. Nach einem Fehler bleibt die Eingabe im Feld
@@ -144,7 +175,7 @@
     get backend() { return backend; },
     act,
     // verschieben über eine Spaltengrenze: der Vertrag der Zielspalte gilt (Dialogs.moveCard fragt nach, wo etwas zu bestätigen ist)
-    moveCard: (id, laneId, index) => act(() => Dialogs.moveCard(dialogCtx, id, laneId, index), { card: id }),
+    moveCard: (id, laneId, options) => act(() => Dialogs.moveCard(dialogCtx, id, laneId, options), { card: id }),
     editContract: (lane, parent) => guard(async () => {
       await Dialogs.contract(dialogCtx, lane, parent ? global.FollowUpRules.leafLabel(parent.name, lane.name) : lane.name);
       await refresh({ column: lane.id });
@@ -185,6 +216,11 @@
     item('templateBtn', pickTemplate);
     item('reviewBtn', () => Dialogs.review(dialogCtx, board));
     item('downloadStructureBtn', () => shell.downloadStructure());
+    item('peopleBtn', async () => { await Dialogs.people(dialogCtx); await refresh(); });
+    item('swimlanesBtn', async () => { await Dialogs.swimlanes(dialogCtx); await refresh(); });
+    item('historyBtn', () => Dialogs.history(dialogCtx));
+    item('printBtn', () => global.FollowUpPrint.print(board, { filter }));
+    item('exportBtn', () => Dialogs.exportBoard(dialogCtx, board));
     item('settingsBtn', async () => { if (await Dialogs.settings(dialogCtx, board)) await refresh(); });
     item('createFileBtn', async () => { if (await shell.createFile()) notify(t('Das Board liegt jetzt in der Datei «{datei}».', { datei: shell.state().fileName })); });
     item('openFileBtn', async () => { if (await shell.openFile()) notify(t('Board geöffnet.')); });
@@ -205,8 +241,14 @@
   function setupKeys() {
     document.addEventListener('keydown', ev => {
       if (ev.key === 'F1') { ev.preventDefault(); openHelp(); return; }
+      if ((ev.ctrlKey || ev.metaKey) && !ev.altKey && (ev.key === 'p' || ev.key === 'P') && board && !document.querySelector('dialog[open]')) {
+        ev.preventDefault(); // Ctrl+P druckt das Board als Dokument, nicht die Seite, wie sie ist
+        guard(() => global.FollowUpPrint.print(board, { filter }));
+        return;
+      }
       const typing = ev.target instanceof HTMLElement && ev.target.closest('input, textarea, select, dialog');
       if (typing || ev.ctrlKey || ev.metaKey || ev.altKey) return;
+      if (ev.key === '/') { ev.preventDefault(); $('searchInput').focus(); $('searchInput').select(); return; }
       if (ev.key === 'n' || ev.key === 'N') {
         const input = document.querySelector('[data-lane] .add-card input');
         if (input) { ev.preventDefault(); input.focus(); }
@@ -255,6 +297,7 @@
       if (missing.length) throw new Error('Backend ohne: ' + missing.join(', ')); // i18n-ignore
       setupMenu();
       setupKeys();
+      setupFilter();
       setupLanguage();
       $('app').hidden = false;
       await refresh();

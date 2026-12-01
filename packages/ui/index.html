@@ -33,6 +33,9 @@
           <button type="button" id="templateBtn" role="menuitem"><svg class="mi" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 2.5h4.5v4.5h-4.5z M9 2.5h4.5v4.5H9z M2.5 9h4.5v4.5h-4.5z M9 9h4.5v4.5H9z"/></svg>Mitgelieferte Struktur…</button>
           <button type="button" id="reviewBtn" role="menuitem"><svg class="mi" viewBox="0 0 16 16" aria-hidden="true"><path d="M7 12A5 5 0 1 0 7 2a5 5 0 0 0 0 10z M10.6 10.6l3 3 M5 7l1.5 1.5L9.2 5.6"/></svg>Board prüfen…</button>
           <button type="button" id="settingsBtn" role="menuitem"><svg class="mi" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 4.5h11 M2.5 8h11 M2.5 11.5h11 M5.5 3v3 M10.5 6.5v3 M7 10v3"/></svg>Board-Einstellungen…</button>
+          <button type="button" id="peopleBtn" role="menuitem"><svg class="mi" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 7.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z M1.5 13.5c0-2.5 2-4 4.5-4s4.5 1.5 4.5 4 M11 7.2a2.2 2.2 0 1 0-.6-4.3 M12 9.8c1.6.4 2.5 1.7 2.5 3.7"/></svg>Personen…</button>
+          <button type="button" id="swimlanesBtn" role="menuitem"><svg class="mi" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 3.5h11v3.5h-11z M2.5 9h11v3.5h-11z"/></svg>Bahnen…</button>
+          <button type="button" id="historyBtn" role="menuitem"><svg class="mi" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 14.5A6.5 6.5 0 1 0 8 1.5a6.5 6.5 0 0 0 0 13z M8 4.5V8l2.5 1.5"/></svg>Verlauf…</button>
           <div class="sep" role="separator"></div>
           <button type="button" id="createFileBtn" role="menuitem"><svg class="mi" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 1.5h5l3 3v10H4z M9 1.5v3h3 M8 7v4 M6 9h4"/></svg>Board-Datei anlegen…</button>
           <button type="button" id="openFileBtn" role="menuitem"><svg class="mi" viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 4h4l1.5 1.5h7.5v8h-13z"/></svg>Board-Datei öffnen…</button>
@@ -41,6 +44,9 @@
           <button type="button" id="downloadBtn" role="menuitem"><svg class="mi" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v8 M5 7l3 3 3-3 M2.5 12.5v1h11v-1"/></svg>Kopie herunterladen (.sqlite)</button>
           <button type="button" id="downloadStructureBtn" role="menuitem"><svg class="mi" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v6 M5.5 5.5 8 8l2.5-2.5 M2.5 10.5h3v3h-3z M6.5 10.5h3v3h-3z M10.5 10.5h3v3h-3z"/></svg>Struktur ohne Karten herunterladen</button>
           <button type="button" id="backupsBtn" role="menuitem"><svg class="mi" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3a5 5 0 1 1-4.6 3 M3 2.5v3.5h3.5 M8 5.5V8l2 1.5"/></svg>Sicherungen…</button>
+          <div class="sep" role="separator"></div>
+          <button type="button" id="printBtn" role="menuitem"><svg class="mi" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 6V2.5h7V6 M4.5 11.5h-2V6h11v5.5h-2 M4.5 9.5h7v4h-7z"/></svg>Drucken…<span class="key" data-i18n-skip>Ctrl+P</span></button>
+          <button type="button" id="exportBtn" role="menuitem"><svg class="mi" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 1.5h5l3 3v10H4z M9 1.5v3h3 M6 8h4 M6 10.5h4"/></svg>Exportieren…</button>
           <div class="sep" role="separator"></div>
           <button type="button" id="helpBtn" role="menuitem"><svg class="mi" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 14.5A6.5 6.5 0 1 0 8 1.5a6.5 6.5 0 0 0 0 13z M6.2 6.3a1.9 1.9 0 1 1 2.6 1.8c-.6.3-.8.6-.8 1.2 M8 11.4v.1"/></svg>Hilfe<span class="key" data-i18n-skip>F1</span></button>
           <div class="menu-lang" id="langRow" hidden>
@@ -52,6 +58,23 @@
     </header>
 
     <div id="banners"></div>
+
+    <div class="filterbar" id="filterbar" role="search" hidden>
+      <input type="search" id="searchInput" placeholder="Karten suchen…" aria-label="Karten suchen" autocomplete="off">
+      <label class="filter-field"><span>Person</span><select id="filterPerson" data-i18n-skip></select></label>
+      <label class="filter-field"><span>Termin</span>
+        <select id="filterDue">
+          <option value="">Alle Termine</option>
+          <option value="overdue">Überfällig</option>
+          <option value="today">Heute fällig</option>
+          <option value="week">Fällig bis in 7 Tagen</option>
+          <option value="has">Mit Termin</option>
+          <option value="none">Ohne Termin</option>
+        </select>
+      </label>
+      <button type="button" id="filterResetBtn" class="small" hidden>Filter zurücksetzen</button>
+      <span id="filterCount" class="filter-count" aria-live="polite" data-i18n-skip></span>
+    </div>
 
     <main id="board" class="board" aria-label="Board"></main>
 
@@ -67,6 +90,8 @@
       </div>
     </footer>
   </div>
+
+  <div id="printRoot" class="print-root" aria-hidden="true" data-i18n-skip></div>
 
   <div id="bootError" class="boot-error" role="alert" hidden>
     <h1>FollowUp konnte nicht starten</h1>
@@ -86,6 +111,8 @@
       <h3>Tastatur</h3>
       <dl class="keys">
         <dt><kbd>N</kbd></dt><dd>Neue Karte in der ersten Spalte</dd>
+        <dt><kbd>/</kbd></dt><dd>Karten suchen</dd>
+        <dt><kbd>Ctrl</kbd> + <kbd>P</kbd></dt><dd>Board drucken</dd>
         <dt><kbd>Enter</kbd></dt><dd>Die gewählte Karte öffnen</dd>
         <dt><kbd>←</kbd> <kbd>→</kbd> <kbd>↑</kbd> <kbd>↓</kbd></dt><dd>Zur nächsten Karte wechseln</dd>
         <dt><kbd>Alt</kbd> + <kbd>←</kbd> <kbd>→</kbd></dt><dd>Die Karte in die Spalte daneben verschieben</dd>
@@ -100,6 +127,16 @@
       <h3>Eine Spalte unterteilen</h3>
       <p>Eine Spalte lässt sich in zwei Unterstatus teilen, zum Beispiel «Doing» in «In Arbeit» und «Bereit»: Menü <kbd>⋯</kbd> der Spalte, «Unterteilen…». Die beiden stehen nebeneinander unter dem Kopf der Spalte, getrennt durch eine gestrichelte Linie, und verhalten sich wie Spalten: Karten lassen sich hineinziehen, jeder Unterstatus kann eine eigene WIP-Limite haben oder keine. Die Limite der Spalte selbst gilt für beide zusammen.</p>
       <p>«Unterteilung aufheben» legt die Karten beider Unterstatus wieder in die Spalte.</p>
+
+      <h3>Termine, Personen, Bahnen</h3>
+      <p>Eine Karte kann einen Termin haben und einer oder mehreren Personen zugeteilt sein; beides setzt du im Dialog der Karte. Auf dem Board zeigt die Karte den Termin (rot, wenn er überschritten ist, ausser in einer Erledigt-Spalte) und die Kürzel der Personen. «Board ▾ › Personen…» legt die Personen des Boards an.</p>
+      <p>«Board ▾ › Bahnen…» teilt das Board in Zeilen quer über alle Spalten, zum Beispiel je Projekt, Kunde oder Dringlichkeit. Karten ziehst du von Bahn zu Bahn wie von Spalte zu Spalte; Karten ohne Bahn stehen zuunterst. WIP-Limiten zählen je Spalte über alle Bahnen.</p>
+
+      <h3>Suchen und filtern</h3>
+      <p>Die Leiste über dem Board sucht in Titel, Beschreibung und Personen (<kbd>/</kbd> setzt den Cursor hinein) und filtert nach Person und Termin. Der Filter blendet Karten nur aus; Zähler und Limiten rechnen weiter mit allen Karten.</p>
+
+      <h3>Verlauf, Drucken, Export</h3>
+      <p>«Board ▾ › Verlauf…» zeigt, was sich auf dem Board geändert hat; der Verlauf einer einzelnen Karte steht in ihrem Dialog. «Dein Name» in den Board-Einstellungen steht neben deinen Änderungen. «Drucken…» druckt die Karten nach Spalten, wahlweise mit Beschreibungen, so wie der Filter sie zeigt. «Exportieren…» gibt das Board als Markdown-Dokument oder als Tabelle (CSV).</p>
 
       <h3>Verträge zum Übergang</h3>
       <p>Ein Vertrag hält fest, was eine Karte erfüllen muss, um in eine Spalte oder einen Unterstatus zu kommen (Definition of Ready, Definition of Done): Menü <kbd>⋯</kbd>, «Vertrag…». FollowUp prüft selbst, ob die Karte eine Beschreibung hat, eine Checkliste hat und ob alle Punkte der Checkliste erledigt sind. Weitere Punkte schreibst du frei; wer eine Karte in die Spalte schiebt, bestätigt jeden davon.</p>
@@ -126,11 +163,13 @@
   <!-- NONOTES-EDITOR-SCRIPTS -->
   <script src="../core/rules.js"></script>
   <script src="../core/templates.js"></script>
+  <script src="../core/export.js"></script>
   <script src="../core/backend.js"></script>
   <!-- EDITION-SCRIPTS -->
   <script src="components.js"></script>
   <script src="dialogs.js"></script>
   <script src="board-view.js"></script>
+  <script src="print.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

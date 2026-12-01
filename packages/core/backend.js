@@ -17,6 +17,12 @@
     'createColumn', 'updateColumn', 'moveColumn', 'deleteColumn', 'splitColumn', 'unsplitColumn', 'setContract',
     // Karten
     'createCard', 'updateCard', 'moveCard', 'deleteCard', 'checkMove',
+    // Personen
+    'createPerson', 'updatePerson', 'deletePerson',
+    // Bahnen (Swimlanes)
+    'createSwimlane', 'updateSwimlane', 'moveSwimlane', 'deleteSwimlane',
+    // Verlauf
+    'listHistory',
     // Struktur (Spalten ohne Karten)
     'getStructure', 'applyStructure',
   ];
@@ -24,6 +30,7 @@
   /** Methoden, die Daten ändern: danach meldet das Backend eine Änderung, damit die Hülle speichert. */
   const MUTATING = new Set([
     'setBoardName', 'setWipMode', 'createColumn', 'updateColumn', 'moveColumn', 'deleteColumn', 'splitColumn', 'unsplitColumn', 'setContract',
+    'createPerson', 'updatePerson', 'deletePerson', 'createSwimlane', 'updateSwimlane', 'moveSwimlane', 'deleteSwimlane',
     'createCard', 'updateCard', 'moveCard', 'deleteCard', 'applyStructure',
   ]);
 
@@ -47,6 +54,9 @@
     CONTRACT_CHECKLIST: N_('Vertrag von «{spalte}»: Die Karte braucht eine Checkliste.'),
     CONTRACT_CHECKLIST_DONE: N_('Vertrag von «{spalte}»: Alle Punkte der Checkliste müssen erledigt sein.'),
     CONTRACT_CONFIRM: N_('Vertrag von «{spalte}»: Die Punkte des Vertrags müssen bestätigt werden.'),
+    INVALID_DATE: N_('Dieses Datum gibt es nicht. Erwartet wird Jahr-Monat-Tag, zum Beispiel 2026-12-31.'),
+    PERSON_NOT_FOUND: N_('Person nicht gefunden.'),
+    SWIMLANE_NOT_FOUND: N_('Bahn nicht gefunden.'),
     WIP_LIMIT: N_('Die Spalte «{spalte}» ist voll (WIP-Limite {limite}).'),
     STRUCTURE_INVALID: N_('Diese Struktur lässt sich nicht lesen.'),
     STRUCTURE_EMPTY: N_('Das gewählte Board hat keine Spalten. Es gibt nichts zu übernehmen.'),

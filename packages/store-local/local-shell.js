@@ -50,6 +50,12 @@
     let channel = null;
     let input = null;
 
+    const AUTHOR_KEY = 'followup.author';
+    /** «Dein Name» dieses Browsers: steht im Verlauf neben den Änderungen. */
+    function author() { try { return global.localStorage.getItem(AUTHOR_KEY) || ''; } catch (e) { return ''; } }
+    function setAuthor(name) { try { global.localStorage.setItem(AUTHOR_KEY, String(name || '').trim().slice(0, 80)); } catch (e) { /* gilt dann für nichts */ } }
+    DB.configure({ author });
+
     const backend = global.FollowUpBackendLocal.create({ getDb: () => db, onChange });
     const changed = () => { if (host.onState) host.onState(); };
     const fileBacked = () => !!(handle || pending);
@@ -417,6 +423,11 @@
       S.download(DB.exportBytes(db), suggestedName());
     }
 
+    /** Lädt einen Text als Datei herunter (Export als Markdown oder CSV). */
+    function downloadText(fileName, text, type) {
+      S.download(new TextEncoder().encode(text), fileName, type || 'text/plain;charset=utf-8');
+    }
+
     /** Lädt das Board ohne seine Karten herunter: eine Board-Datei nur mit der Struktur, zum Weitergeben als Vorlage. */
     function downloadStructure() {
       const structure = DB.getStructure(db);
@@ -467,7 +478,7 @@
 
     return {
       start, backend, state, flush, reconnect,
-      createFile, openFile, newBoard, disconnect, downloadCopy, downloadStructure,
+      createFile, openFile, newBoard, disconnect, downloadCopy, downloadStructure, downloadText, author, setAuthor,
       readStructureFile, listBackups, downloadBackup,
     };
   }

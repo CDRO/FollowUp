@@ -7,7 +7,7 @@ Gerät. Kein Server, keine Installation, nichts verlässt das Gerät.
 Technisch steht FollowUp auf derselben Grundlage wie SteeringBoard und NoNotes: reines HTML, CSS und JavaScript ohne Framework
 und ohne Bündler, SQLite über sql.js, der NoNotes-Kern als Git-Submodul.
 
-## Stand: v0.3.0
+## Stand: v0.4.0
 
 - **Board, Spalten, Karten:** Spalten anlegen, benennen, ordnen (Menü oder ziehen), löschen; Karten im Feld unten in der Spalte
   anlegen (Titel, Enter), öffnen, beschreiben, mit der Maus ziehen oder mit `Alt` + Pfeilen verschieben.
@@ -17,6 +17,14 @@ und ohne Bündler, SQLite über sql.js, der NoNotes-Kern als Git-Submodul.
 - **Karten mit Markdown und Checkliste:** die Beschreibung schreibt man im Editor von NoNotes (Toolleiste, Vorschau, Tabellen,
   Hervorheben). Eine Checkliste steht direkt im Text (`- [ ] Punkt`), wird in der Vorschau abgehakt, und die Karte zeigt auf dem
   Board den Stand (☑ 2/5).
+- **Termine und Personen:** eine Karte kann einen Termin haben (überfällig wird rot, ausser in einer Erledigt-Spalte) und einer
+  oder mehreren Personen des Boards zugeteilt sein; die Karte zeigt Termin und Kürzel.
+- **Bahnen quer (Swimlanes):** das Board als Raster, je Bahn eine Zeile über alle Spalten (je Projekt, Kunde, Dringlichkeit);
+  Karten zieht man von Bahn zu Bahn wie von Spalte zu Spalte.
+- **Suche und Filter:** die Leiste über dem Board sucht in Titel, Beschreibung und Personen und filtert nach Person und Termin.
+- **Verlauf:** was sich auf dem Board und an jeder Karte geändert hat, mit «Dein Name»; er liegt in der Board-Datei.
+- **Drucken und Export:** das Board als Dokument nach Spalten (wahlweise mit Beschreibungen, so wie der Filter es zeigt), als
+  Markdown-Datei oder als Tabelle (CSV).
 - **Verträge zum Übergang:** je Spalte oder Unterstatus, was eine Karte erfüllen muss, um hineinzukommen. FollowUp prüft
   Beschreibung und Checkliste selbst; weitere Punkte (Definition of Ready, Definition of Done) bestätigt, wer die Karte schiebt.
   Ohne erfüllten Vertrag bleibt die Karte, wo sie ist.
@@ -33,8 +41,7 @@ und ohne Bündler, SQLite über sql.js, der NoNotes-Kern als Git-Submodul.
   beginnen («Board ▾ › Neues Board…»).
 - Deutsch (Schweiz) und Englisch, hell und dunkel, Hilfe mit `F1`.
 
-Noch nicht gebaut (siehe `docs/plan/README.md`): Termine und Personen auf Karten, Bahnen quer (Swimlanes), Suche und Filter,
-Verlauf der Änderungen, Drucken und Export.
+Was als Nächstes kommen kann, steht in `docs/plan/README.md`.
 
 ## Benutzen
 

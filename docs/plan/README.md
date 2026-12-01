@@ -16,6 +16,9 @@ tasks in the text and its progress on the card; transition contracts per lane (r
 enforced on moving (schema 3); builder tools: five shipped structures, the board check, the structure without cards as a file;
 the split column redrawn (straight divider, calmer sub-heads).
 
+**v0.4.0** (2026-12-01): due dates and people on cards, swimlanes (the board as a grid), search and filters, the history of
+the board and of each card, printing and export as Markdown and CSV (schema 4).
+
 ## Next packages (from the project description, in the proposed order)
 
 | Package | Content |
@@ -23,7 +26,8 @@ the split column redrawn (straight divider, calmer sub-heads).
 | ~~K1 Card content~~ | built in v0.3.0 |
 | ~~K2 Transition contracts~~ | built in v0.3.0 |
 | ~~K3 Builder tools~~ | built in v0.3.0 |
-| K4 Project management | Due dates, people, swimlanes, search and filters, journal of changes, printing and export. |
+| ~~K4 Project management~~ | built in v0.4.0 |
+| Ideas, not ordered | Images on cards; `@person` in the text; a calendar file (.ics) of the due dates; undo from the history; swimlanes in the structure; archive for done cards; cycle-time figures from the history; French and Italian. |
 | OPS | Tests in CI (the release workflow runs none, by the owner's wish); release notes per version as in SteeringBoard; the i18n tool of the core (`tools/i18n.cjs`) once there are more languages. |
 
 ## Decisions
@@ -86,7 +90,26 @@ Answers and choices of v0.3.0:
   changes nothing), the structure without cards as a file. No step-by-step wizard.
 - **D31** The release workflow runs `npm ci` because the build copies the editor package; `package-lock.json` is committed.
 
+Answers and choices of v0.4.0 (the owner named the eight features, nothing more):
+
+- **D32** A due date is a date without a time, one per card. «Overdue» is red except in a done column; «soon» means within seven days.
+- **D33** People are a list of names per board (no accounts, no handles); a card can have several. Deleting a person keeps the cards.
+- **D34** Swimlanes are rows across all columns; a card is in one swimlane or in none («Ohne Bahn», always the last row). WIP limits
+  count per column across all swimlanes. Swimlanes are not part of the structure and are not taken over with it.
+- **D35** With swimlanes the board is a CSS grid with `subgrid` (Chrome 117, Firefox 71, Safari 16 and newer); without swimlanes the
+  layout is unchanged.
+- **D36** Search and filter live in the page only (not in the file, not in the address). They hide cards; counters and limits keep
+  counting all cards. Printing follows the filter, export does not.
+- **D37** The history records what changed, not the old texts: a changed description is one line with the checklist's state. No undo.
+  Reordering inside a column is not recorded. The last 5000 lines are kept.
+- **D38** «Dein Name» is stored per browser (`localStorage`), as in SteeringBoard, and written into each history line.
+- **D39** Printing is a document by columns (one line per card, optionally with descriptions), not a picture of the board.
+- **D40** Export formats: Markdown and CSV with semicolons and a UTF-8 mark (opens directly in Excel in Switzerland and Germany).
+
 ## Not verified by tests
+
+The printed page itself (paper size, page breaks) is not checked, only the print document and that the page shows nothing else in
+print media.
 
 The workflow «Paketieren» has not run on GitHub yet (it needs to be on the default branch for a manual start, or a tag); its
 script `tools/package.cjs` is run and the ZIP unpacked and compared locally.

@@ -190,7 +190,93 @@
     });
   }
 
+  // ---------- Termine ----------
+
+  const DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+  /** Termin einer Karte: 'JJJJ-MM-TT' oder null (kein Termin). Anderes meldet INVALID_DATE. */
+  function cleanDate(value) {
+    if (value == null || value === '') return null;
+    const m = DATE_RE.exec(String(value).trim());
+    if (!m) throw fail('INVALID_DATE');
+    const d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
+    if (d.getUTCFullYear() !== Number(m[1]) || d.getUTCMonth() !== Number(m[2]) - 1 || d.getUTCDate() !== Number(m[3])) throw fail('INVALID_DATE');
+    return m[0];
+  }
+
+  /** Das Datum eines Zeitpunkts in der Zeit des Geräts, als 'JJJJ-MM-TT'. */
+  function isoDate(date) {
+    const d = date || new Date();
+    const two = n => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
+  }
+
+  function addDays(iso, days) {
+    const m = DATE_RE.exec(iso);
+    const d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]) + days));
+    return d.toISOString().slice(0, 10);
+  }
+
+  const SOON_DAYS = 7;
+
+  /** Wie dringend ein Termin ist: 'none' (kein Termin), 'done' (die Karte liegt in einer Erledigt-Spalte), 'overdue', 'today',
+   *  'soon' (in den nächsten sieben Tagen), 'later'. */
+  function dueState(due, today, isDone) {
+    if (!due) return 'none';
+    if (isDone) return 'done';
+    if (due < today) return 'overdue';
+    if (due === today) return 'today';
+    return due <= addDays(today, SOON_DAYS) ? 'soon' : 'later';
+  }
+
+  // ---------- Personen ----------
+
+  /** Kürzel einer Person für die Karte: die Anfangsbuchstaben der ersten zwei Wörter, bei einem Wort dessen erste zwei Zeichen. */
+  function initials(name) {
+    const words = cleanName(name).split(' ').filter(Boolean);
+    if (!words.length) return '?';
+    const text = words.length === 1 ? [...words[0]].slice(0, 2).join('') : [...words[0]][0] + [...words[1]][0];
+    return text.toUpperCase();
+  }
+
+  // ---------- Suche und Filter ----------
+
+  const DUE_FILTERS = ['overdue', 'today', 'week', 'has', 'none'];
+
+  /** Bereinigt einen Filter: { q: Suchtext, person: null | 'none' | <id>, due: '' | 'overdue' | 'today' | 'week' | 'has' | 'none' }. */
+  function cleanFilter(filter) {
+    const f = filter && typeof filter === 'object' ? filter : {};
+    const person = f.person === 'none' ? 'none' : f.person == null || f.person === '' || !Number.isInteger(Number(f.person)) ? null : Number(f.person);
+    return { q: cleanLine(f.q, 200), person, due: DUE_FILTERS.includes(f.due) ? f.due : '' };
+  }
+
+  function filterActive(filter) {
+    const f = cleanFilter(filter);
+    return !!(f.q || f.person != null || f.due);
+  }
+
+  /** Passt die Karte zum Filter? card: { title, description, dueDate, people: [id…] }; ctx: { today, isDone, names: { <id>: Name } }.
+   *  Der Suchtext gilt Wort für Wort (alle müssen vorkommen) in Titel, Beschreibung und den Namen der Personen. */
+  function matchCard(card, filter, ctx) {
+    const f = cleanFilter(filter);
+    const c = ctx || {};
+    const people = card.people || [];
+    if (f.person === 'none' ? people.length > 0 : f.person != null && !people.includes(f.person)) return false;
+    if (f.due) {
+      const state = dueState(card.dueDate, c.today || isoDate(), !!c.isDone);
+      if (f.due === 'has' ? !card.dueDate : f.due === 'none' ? !!card.dueDate
+        : f.due === 'week' ? !['overdue', 'today', 'soon'].includes(state) : state !== f.due) return false;
+    }
+    if (f.q) {
+      const names = people.map(id => (c.names && c.names[id]) || '').join(' ');
+      const text = `${card.title}\n${card.description || ''}\n${names}`.toLowerCase();
+      if (!f.q.toLowerCase().split(' ').every(word => text.includes(word))) return false;
+    }
+    return true;
+  }
+
   global.FollowUpRules = {
+    SOON_DAYS, DUE_FILTERS, cleanDate, isoDate, addDays, dueState, initials, cleanFilter, filterActive, matchCard,
     WIP_MODES, NAME_MAX, TITLE_MAX, STRUCTURE_FORMAT, SUB_COUNT,
     CONTRACT_RULES, CONFIRM_MAX, CONFIRM_TEXT_MAX,
     fail, cleanName, cleanTitle, cleanWipLimit, wipState, wipAllows, leafLabel,

@@ -1,22 +1,28 @@
 /* FollowUp – die Board-Ansicht: Spalten nebeneinander, Karten darin, Ziehen mit der Maus, Bewegen mit der Tastatur.
-   render(container, board, ctx, focus) zeichnet das ganze Board neu; ctx: { backend, act(fn, focus), moveCard(id, laneId, index), openCard,
-   deleteCard, editColumn, editContract, deleteColumn, splitColumn, unsplitColumn, addColumn, simpleStart, pickTemplate, pickStructure }. Jede Änderung läuft über ctx.act
-   (Fehler in die Statusleiste, neu zeichnen).
+   render(container, board, ctx, focus, view) zeichnet das ganze Board neu und gibt { shown, total } zurück (Karten nach dem Filter).
+   ctx: { backend, act(fn, focus), moveCard(id, laneId, options), openCard, deleteCard, editColumn, editContract, deleteColumn,
+   splitColumn, unsplitColumn, addColumn, simpleStart, pickTemplate, pickStructure }; view: { filter, today }.
 
    Eine unterteilte Spalte zeigt ihre zwei Unterstatus nebeneinander unter einem Kopf, getrennt durch eine gestrichelte Linie.
-   Karten liegen in «Bahnen» ([data-lane]): gewöhnlichen Spalten und Unterstatus.
+   Karten liegen in «Bahnen» der Spalten: gewöhnlichen Spalten und Unterstatus.
+
+   Hat das Board Bahnen quer (Swimlanes), wird es ein Raster: oben die Köpfe der Spalten, darunter je Bahn eine Zeile mit einem
+   Feld je Spalte, zuletzt «Ohne Bahn». Ein Feld, in das Karten kommen, trägt data-lane (Spalte oder Unterstatus) und im Raster
+   data-swimlane (leer: ohne Bahn).
 
    Tastatur auf einer Karte: Enter öffnet, Pfeile wechseln die Karte, Alt+Pfeile verschieben sie, Entf löscht (mit Frage). */
 (function (global) {
   'use strict';
 
-  const { t, tn } = global.NoNotesI18n;
+  const I18n = global.NoNotesI18n;
+  const { t, tn } = I18n;
   const UI = global.FollowUpUI;
+  const R = global.FollowUpRules;
   const el = UI.el;
 
   let drag = null; // { type: 'card' | 'column', id }
 
-  /** Die Bahnen eines Boards von links nach rechts: gewöhnliche Spalten und die Unterstatus der unterteilten. */
+  /** Die Bahnen der Spalten von links nach rechts: gewöhnliche Spalten und die Unterstatus der unterteilten. */
   function lanes(board) {
     return board.columns.flatMap(c => (c.subs.length ? c.subs : [c]));
   }
@@ -26,15 +32,10 @@
     for (const n of container.querySelectorAll('.drop-before, .drop-after, .drop-target')) n.classList.remove('drop-before', 'drop-after', 'drop-target');
   }
 
-  /** Stelle in der Liste, an die eine gezogene Karte käme: gezählt ohne die gezogene Karte selbst. */
-  function cardIndexAt(list, y, draggedId) {
+  /** Die Karte, vor die eine gezogene Karte käme (null: ans Ende), nach der Höhe des Zeigers. */
+  function cardBefore(list, y, draggedId) {
     const cards = [...list.querySelectorAll('.card')].filter(c => Number(c.dataset.id) !== draggedId);
-    let index = 0;
-    for (const c of cards) {
-      const r = c.getBoundingClientRect();
-      if (y > r.top + r.height / 2) index++;
-    }
-    return { index, before: cards[index] || null };
+    return cards.find(c => { const r = c.getBoundingClientRect(); return y <= r.top + r.height / 2; }) || null;
   }
 
   function wipText(col) {
@@ -61,6 +62,22 @@
     return plain.length > 140 ? plain.slice(0, 139) + '…' : plain;
   }
 
+  /** Ein Datum 'JJJJ-MM-TT' in der Schreibweise der Sprache; kurz: ohne Jahr, wenn es das laufende ist. */
+  function formatDate(iso, short, today) {
+    const [y, m, d] = iso.split('-').map(Number);
+    const date = new Date(Date.UTC(y, m - 1, d));
+    const sameYear = short && today && today.slice(0, 4) === iso.slice(0, 4);
+    const options = sameYear ? { day: '2-digit', month: '2-digit', timeZone: 'UTC' } : { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'UTC' };
+    return new Intl.DateTimeFormat(I18n.locale(), options).format(date);
+  }
+
+  function dueTitle(state, iso) {
+    const date = formatDate(iso);
+    if (state === 'overdue') return t('Termin {datum}: überfällig', { datum: date });
+    if (state === 'today') return t('Termin {datum}: heute', { datum: date });
+    return t('Termin {datum}', { datum: date });
+  }
+
   /** Marke «Vertrag» im Kopf einer Bahn: zeigt, dass der Eintritt geregelt ist; der Titel nennt die Punkte. */
   function contractMark(lane, ctx) {
     if (!lane.contract) return null;
@@ -69,18 +86,35 @@
       'aria-label': t('Vertrag von «{spalte}» bearbeiten', { spalte: lane.name }), text: '§', on: { click: () => ctx.editContract(lane) } });
   }
 
-  const laneSelector = id => `[data-lane="${Number(id)}"]`;
+  const hostSelector = (laneId, swimlaneId, grid) => `[data-lane="${Number(laneId)}"]` + (grid ? `[data-swimlane="${swimlaneId == null ? '' : Number(swimlaneId)}"]` : '');
+  const hostKey = node => `${node.dataset.lane}|${node.dataset.swimlane || ''}`;
 
-  function render(container, board, ctx, focus) {
-    const scroll = { left: container.scrollLeft, tops: new Map([...container.querySelectorAll('[data-lane]')].map(c => [c.dataset.lane, c.querySelector('.cards').scrollTop])) };
+  function render(container, board, ctx, focus, view) {
+    const v = view || {};
+    const today = v.today || R.isoDate();
+    const grid = board.swimlanes.length > 0;
+    const state = {
+      container, board, ctx, grid, today, shown: 0, total: 0,
+      names: Object.fromEntries(board.people.map(p => [p.id, p.name])),
+      people: new Map(board.people.map(p => [p.id, p])),
+      filter: R.cleanFilter(v.filter),
+      all: lanes(board),
+      rows: grid ? board.swimlanes.concat([{ id: null, name: t('Ohne Bahn') }]) : [{ id: null, name: '' }],
+    };
+    const scroll = { left: container.scrollLeft, top: container.scrollTop,
+      tops: new Map([...container.querySelectorAll('[data-lane]')].map(c => [hostKey(c), c.querySelector('.cards').scrollTop])) };
     // Angefangene Eingaben in «Karte hinzufügen» überstehen das Neuzeichnen (auch wenn es von aussen kommt); nur das Feld, aus
     // dem eben eine Karte entstand (focus.add ohne keep), wird leer.
-    const drafts = new Map([...container.querySelectorAll('[data-lane]')].map(c => [c.dataset.lane, c.querySelector('.add-card input').value]));
-    if (focus && focus.add != null && !focus.keep) drafts.delete(String(Number(focus.add)));
+    const drafts = new Map([...container.querySelectorAll('[data-lane]')].map(c => [hostKey(c), c.querySelector('.add-card input').value]));
+    if (focus && focus.add != null && !focus.keep) drafts.delete(`${Number(focus.add)}|${focus.swimlane == null ? '' : Number(focus.swimlane)}`);
     const active = document.activeElement && document.activeElement.closest ? document.activeElement.closest('.add-card') : null;
-    const typing = active && container.contains(active) ? { lane: active.closest('[data-lane]').dataset.lane, at: document.activeElement.selectionStart } : null;
+    const typing = active && container.contains(active) ? { key: hostKey(active.closest('[data-lane]')), at: document.activeElement.selectionStart } : null;
+
     container.replaceChildren();
     container.classList.toggle('board-empty', !board.columns.length);
+    container.classList.toggle('board-lanes', grid && board.columns.length > 0);
+    container.style.gridTemplateColumns = '';
+    container.style.gridTemplateRows = '';
     if (!board.columns.length) {
       container.append(el('div', { class: 'empty-state' },
         el('h2', { text: t('Dieses Board hat noch keine Spalten.') }),
@@ -90,28 +124,51 @@
           el('button', { type: 'button', id: 'emptyTemplateBtn', text: t('Struktur wählen…'), on: { click: ctx.pickTemplate } }),
           el('button', { type: 'button', id: 'emptyColumnBtn', text: t('Eigene Spalte anlegen…'), on: { click: ctx.addColumn } }),
           el('button', { type: 'button', id: 'emptyStructureBtn', text: t('Struktur übernehmen…'), on: { click: ctx.pickStructure } }))));
-      return;
+      return { shown: 0, total: 0 };
     }
-    const all = lanes(board);
-    board.columns.forEach((col, colIndex) => container.append(columnNode(container, board, all, col, colIndex, ctx)));
+    if (grid) {
+      container.style.gridTemplateColumns = `repeat(${state.all.length}, var(--col-w))`;
+      container.style.gridTemplateRows = `auto auto repeat(${state.rows.length}, auto auto)`;
+    }
+    let leaf = 0;
+    board.columns.forEach((col, colIndex) => {
+      const node = columnNode(state, col, colIndex);
+      const width = col.subs.length || 1;
+      if (grid) { node.style.gridColumn = `${leaf + 1} / span ${width}`; node.style.gridRow = '1 / -1'; }
+      leaf += width;
+      container.append(node);
+    });
+    if (grid) {
+      state.rows.forEach((row, k) => {
+        const count = state.all.reduce((n, lane) => n + lane.cards.filter(c => c.swimlaneId === row.id).length, 0);
+        const title = el('div', { class: 'swimlane-title' + (row.id == null ? ' swimlane-none' : ''), 'data-swimlane': row.id == null ? '' : row.id },
+          el('h2', { class: 'swimlane-name', text: row.name }), el('span', { class: 'swimlane-count', text: tn('{n} Karte', '{n} Karten', count) }));
+        title.style.gridRow = String(3 + 2 * k);
+        container.append(title);
+      });
+    }
 
     container.scrollLeft = scroll.left;
+    container.scrollTop = scroll.top;
     for (const c of container.querySelectorAll('[data-lane]')) {
-      const top = scroll.tops.get(c.dataset.lane);
+      const top = scroll.tops.get(hostKey(c));
       if (top) c.querySelector('.cards').scrollTop = top;
-      const draft = drafts.get(c.dataset.lane);
+      const draft = drafts.get(hostKey(c));
       if (draft) c.querySelector('.add-card input').value = draft;
     }
+    const result = { shown: state.shown, total: state.total };
     let node = null;
     if (focus && focus.card != null) node = container.querySelector(`.card[data-id="${Number(focus.card)}"]`);
-    else if (focus && focus.add != null) node = container.querySelector(`${laneSelector(focus.add)} .add-card input`);
+    else if (focus && focus.add != null) node = container.querySelector(`${hostSelector(focus.add, focus.swimlane, grid)} .add-card input`);
     else if (focus && focus.column != null) node = container.querySelector(`[data-menu-of="${Number(focus.column)}"]`);
     else if (!focus && typing) { // wer gerade tippt, tippt weiter
-      node = container.querySelector(`${laneSelector(typing.lane)} .add-card input`);
+      node = [...container.querySelectorAll('[data-lane]')].find(c => hostKey(c) === typing.key);
+      node = node ? node.querySelector('.add-card input') : null;
       if (node) { node.focus(); try { node.setSelectionRange(typing.at, typing.at); } catch (e) { /* ohne Auswahl */ } }
-      return;
+      return result;
     }
     if (node) node.focus();
+    return result;
   }
 
   /** Der Knopf ⋯ einer Spalte oder eines Unterstatus mit seinem Menü. */
@@ -123,26 +180,34 @@
     return el('div', { class: 'menu column-menu' }, button);
   }
 
-  /** Liste der Karten und das Feld «Karte hinzufügen» einer Bahn; host nimmt gezogene Karten an. */
-  function laneBody(container, board, all, lane, host, ctx) {
-    const laneIndex = all.indexOf(lane);
-    const list = el('ol', { class: 'cards', role: 'list', 'aria-label': t('Karten in «{spalte}»', { spalte: lane.name }) },
-      lane.cards.map((card, cardIndex) => cardNode(container, all, lane, laneIndex, card, cardIndex, ctx)));
+  /** Füllt ein Feld (host) mit der Liste der Karten einer Bahn der Spalte – im Raster nur die der Bahn quer (row) – und dem Feld
+   *  «Karte hinzufügen»; host nimmt gezogene Karten an. */
+  function fillHost(state, lane, row, host) {
+    const { container, ctx, grid } = state;
+    const mine = grid ? lane.cards.filter(c => c.swimlaneId === row.id) : lane.cards;
+    const cards = mine.filter(c => R.matchCard(c, state.filter, { today: state.today, isDone: lane.isDone, names: state.names }));
+    state.total += mine.length;
+    state.shown += cards.length;
+    const where = grid && row.id != null ? t('Karten in «{spalte}», Bahn «{bahn}»', { spalte: lane.name, bahn: row.name }) : t('Karten in «{spalte}»', { spalte: lane.name });
+    const list = el('ol', { class: 'cards', role: 'list', 'aria-label': where },
+      cards.map((card, cardIndex) => cardNode(state, lane, row, cards, card, cardIndex)));
     const input = el('input', { type: 'text', maxlength: 300, autocomplete: 'off', placeholder: t('Karte hinzufügen…'), 'aria-label': t('Neue Karte in «{spalte}»', { spalte: lane.name }) });
     const form = el('form', { class: 'add-card', on: { submit: ev => {
       ev.preventDefault();
       const title = input.value.trim();
       if (!title) return;
-      ctx.act(() => ctx.backend.createCard(lane.id, { title }), { add: lane.id });
+      ctx.act(() => ctx.backend.createCard(lane.id, { title, swimlaneId: grid ? row.id : null }), { add: lane.id, swimlane: row.id });
     } } }, input);
 
     host.dataset.lane = lane.id;
+    if (grid) host.dataset.swimlane = row.id == null ? '' : row.id;
+    const target = ev => { const before = cardBefore(list, ev.clientY, drag.id); return before; };
     host.addEventListener('dragover', ev => {
       if (!drag || drag.type !== 'card') return;
       ev.preventDefault();
       ev.dataTransfer.dropEffect = 'move';
       clearMarks(container);
-      const { before } = cardIndexAt(list, ev.clientY, drag.id);
+      const before = target(ev);
       const marker = el('li', { class: 'drop-marker', 'aria-hidden': 'true' });
       if (before) list.insertBefore(marker, before); else list.append(marker);
       host.classList.add('drop-target');
@@ -151,18 +216,32 @@
       if (!drag || drag.type !== 'card') return;
       ev.preventDefault();
       const d = drag;
+      const before = target(ev);
       drag = null;
       clearMarks(container);
-      const { index } = cardIndexAt(list, ev.clientY, d.id);
-      ctx.moveCard(d.id, lane.id, index);
+      const options = { beforeId: before ? Number(before.dataset.id) : null };
+      if (grid) options.swimlaneId = row.id;
+      ctx.moveCard(d.id, lane.id, options);
     });
-    return [list, form];
+    host.append(list, form);
   }
 
-  function columnNode(container, board, all, col, colIndex, ctx) {
+  /** Die Felder einer Bahn der Spalte: ohne Bahnen quer ist die Bahn selbst das Feld, im Raster je Bahn quer eines. */
+  function laneFields(state, lane, node, firstRow) {
+    if (!state.grid) { fillHost(state, lane, state.rows[0], node); return; }
+    state.rows.forEach((row, k) => {
+      const cell = el('div', { class: 'lane-cell' });
+      cell.style.gridRow = String(firstRow + 2 * k);
+      fillHost(state, lane, row, cell);
+      node.append(cell);
+    });
+  }
+
+  function columnNode(state, col, colIndex) {
+    const { container, board, ctx, grid } = state;
     const columns = board.columns;
     const split = col.subs.length > 0;
-    const move = (delta) => ctx.act(() => ctx.backend.moveColumn(col.id, colIndex + delta), { column: col.id });
+    const move = delta => ctx.act(() => ctx.backend.moveColumn(col.id, colIndex + delta), { column: col.id });
     const menu = menuButton(col, t('Menü der Spalte «{spalte}»', { spalte: col.name }), () => [
       { label: t('Bearbeiten…'), run: () => ctx.editColumn(col) },
       split ? { label: t('Unterteilung aufheben'), run: () => ctx.unsplitColumn(col) } : { label: t('Unterteilen…'), run: () => ctx.splitColumn(col) },
@@ -190,11 +269,12 @@
         ]);
         const node = el('div', { class: 'subcolumn', 'data-id': sub.id, 'data-wip-state': sub.wipState, role: 'group', 'aria-label': t('{spalte}, Unterstatus {status}', { spalte: col.name, status: sub.name }) },
           el('div', { class: 'sub-head' }, el('h3', { class: 'sub-name', text: sub.name }), contractMark(sub, { editContract: lane => ctx.editContract(lane, col) }), wipBadge(sub), subMenu));
-        node.append(...laneBody(container, board, all, sub, node, ctx));
+        if (grid) node.style.gridColumn = String(subIndex + 1);
+        laneFields(state, sub, node, 3); // im Unterstatus beginnt das Raster bei seinem Kopf (Zeile 2 des Boards)
         return node;
       })));
     } else {
-      section.append(...laneBody(container, board, all, col, section, ctx));
+      laneFields(state, col, section, 4);
     }
 
     header.addEventListener('dragstart', ev => {
@@ -227,14 +307,24 @@
     return section;
   }
 
-  function cardNode(container, all, lane, laneIndex, card, cardIndex, ctx) {
+  function cardNode(state, lane, row, cards, card, cardIndex) {
+    const { container, ctx, grid, all } = state;
+    const laneIndex = all.indexOf(lane);
     const text = excerpt(card.description);
+    const due = R.dueState(card.dueDate, state.today, lane.isDone);
+    const people = card.people.map(id => state.people.get(id)).filter(Boolean);
+    const meta = [
+      card.checklist.total ? el('span', { class: 'card-checklist', 'data-done': String(card.checklist.done === card.checklist.total),
+        title: t('Checkliste: {erledigt} von {alle} erledigt', { erledigt: card.checklist.done, alle: card.checklist.total }),
+        text: `☑ ${card.checklist.done}/${card.checklist.total}` }) : null,
+      card.dueDate ? el('span', { class: 'card-due', 'data-state': due, title: dueTitle(due, card.dueDate), text: formatDate(card.dueDate, true, state.today) }) : null,
+      people.length ? el('span', { class: 'card-people', 'aria-label': t('Personen: {namen}', { namen: people.map(p => p.name).join(', ') }) },
+        people.map(p => el('span', { class: 'person-badge', title: p.name, 'data-person': p.id, text: p.initials }))) : null,
+    ].filter(Boolean);
     const node = el('li', { class: 'card', tabindex: '0', draggable: 'true', 'data-id': card.id, 'aria-keyshortcuts': 'Enter Alt+ArrowLeft Alt+ArrowRight Alt+ArrowUp Alt+ArrowDown Delete' },
       el('span', { class: 'card-title', text: card.title }),
       text ? el('span', { class: 'card-text', text }) : null,
-      card.checklist.total ? el('span', { class: 'card-checklist', 'data-done': String(card.checklist.done === card.checklist.total),
-        title: t('Checkliste: {erledigt} von {alle} erledigt', { erledigt: card.checklist.done, alle: card.checklist.total }),
-        text: `☑ ${card.checklist.done}/${card.checklist.total}` }) : null);
+      meta.length ? el('span', { class: 'card-meta' }, meta) : null);
 
     node.addEventListener('click', () => ctx.openCard(card));
     node.addEventListener('dragstart', ev => {
@@ -246,12 +336,12 @@
     });
     node.addEventListener('dragend', () => { drag = null; node.classList.remove('dragging'); clearMarks(container); });
 
-    const addInput = id => container.querySelector(`${laneSelector(id)} .add-card input`);
+    const host = li => (all[li] ? container.querySelector(hostSelector(all[li].id, row.id, grid)) : null);
     const focusCard = (li, index) => {
-      const target = all[li];
+      const target = host(li);
       if (!target) return;
-      const c = target.cards[Math.max(0, Math.min(target.cards.length - 1, index))];
-      const next = c ? container.querySelector(`.card[data-id="${c.id}"]`) : addInput(target.id);
+      const list = target.querySelectorAll('.card');
+      const next = list.length ? list[Math.max(0, Math.min(list.length - 1, index))] : target.querySelector('.add-card input');
       if (next) next.focus();
     };
     node.addEventListener('keydown', ev => {
@@ -262,20 +352,20 @@
       if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(key)) return;
       ev.preventDefault();
       if (ev.altKey) {
-        const keep = { card: card.id };
-        if (key === 'ArrowUp' && cardIndex > 0) ctx.act(() => ctx.backend.moveCard(card.id, lane.id, cardIndex - 1), keep);
-        else if (key === 'ArrowDown' && cardIndex < lane.cards.length - 1) ctx.act(() => ctx.backend.moveCard(card.id, lane.id, cardIndex + 1), keep);
-        else if (key === 'ArrowLeft' && laneIndex > 0) ctx.moveCard(card.id, all[laneIndex - 1].id);
-        else if (key === 'ArrowRight' && laneIndex < all.length - 1) ctx.moveCard(card.id, all[laneIndex + 1].id);
+        // innerhalb des Felds: vor die sichtbare Karte darüber, oder hinter die darunter (vor die übernächste)
+        if (key === 'ArrowUp' && cardIndex > 0) ctx.moveCard(card.id, lane.id, { beforeId: cards[cardIndex - 1].id });
+        else if (key === 'ArrowDown' && cardIndex < cards.length - 1) ctx.moveCard(card.id, lane.id, { beforeId: cards[cardIndex + 2] ? cards[cardIndex + 2].id : null });
+        else if (key === 'ArrowLeft' && laneIndex > 0) ctx.moveCard(card.id, all[laneIndex - 1].id, {});
+        else if (key === 'ArrowRight' && laneIndex < all.length - 1) ctx.moveCard(card.id, all[laneIndex + 1].id, {});
         return;
       }
       if (key === 'ArrowUp') focusCard(laneIndex, cardIndex - 1);
-      else if (key === 'ArrowDown') { if (cardIndex < lane.cards.length - 1) focusCard(laneIndex, cardIndex + 1); else addInput(lane.id).focus(); }
+      else if (key === 'ArrowDown') { if (cardIndex < cards.length - 1) focusCard(laneIndex, cardIndex + 1); else host(laneIndex).querySelector('.add-card input').focus(); }
       else if (key === 'ArrowLeft') focusCard(laneIndex - 1, cardIndex);
       else focusCard(laneIndex + 1, cardIndex);
     });
     return node;
   }
 
-  global.FollowUpBoardView = { render, lanes };
+  global.FollowUpBoardView = { render, lanes, formatDate };
 })(window);

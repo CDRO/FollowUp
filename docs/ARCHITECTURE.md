@@ -9,14 +9,14 @@ Wo der Kern Namen oder Schlüssel fest vorgibt, liegt eine angepasste Kopie in d
 ```
 packages/
   core/         reine Logik ohne Datenbank und ohne Oberfläche: Backend-Schnittstelle (backend.js), Regeln (rules.js:
-                WIP-Limiten, Struktur, Zuordnung bestehender Spalten, Checkliste im Text, Verträge), Bau-Hilfen (templates.js:
-                mitgelieferte Strukturen, Board-Check)
+                WIP-Limiten, Struktur, Zuordnung bestehender Spalten, Checkliste im Text, Verträge, Termine, Suche und Filter),
+                Bau-Hilfen (templates.js: mitgelieferte Strukturen, Board-Check), Export (export.js: Markdown, CSV)
   data/         db.js: Schema und alle SQL-Abfragen (SQLite über sql.js); spricht nur SQL
   store-local/  nur für die lokale Ausprägung: Backend über db.js (backend-local.js), Hülle (local-shell.js: Speichern,
                 Datei, Browser-Kopie, Änderungen von aussen, Sicherungen), Persistenz (storage.js: IndexedDB, File System Access)
   ui/           index.html (Vorlage), app.js (Start, Menü, Statusleiste, Leisten), board-view.js (Spalten, Karten, Ziehen,
-                Tastatur), dialogs.js (Spalte, Karte mit dem Editor, Vertrag, Board, Strukturen, Board-Check), components.js
-                (Bausteine), board.css
+                Tastatur, Bahnen quer, Filter), dialogs.js (Spalte, Karte mit dem Editor, Vertrag, Personen, Bahnen, Verlauf,
+                Export, Board, Strukturen, Board-Check), print.js (Druckdokument), components.js (Bausteine), board.css
 editions/
   local/        edition.json (Skripte, Hilfeabschnitt), edition.js, version.js, help-storage.html
 lang/           en.js: ergänzt das englische Paket des Kerns; Deutsch (Schweiz) ist die Ausgangssprache
@@ -83,6 +83,41 @@ Vertrag gilt für das Hineinschieben, nicht für das Anlegen, und gehört zur St
 → Hinweise mit Kennung: `OVER`, `NO_DONE`, `NO_WIP`, `SPLIT`, `NO_CONTRACT` …; reine Funktion). Eine mitgelieferte Struktur geht
 denselben Weg wie die eines anderen Boards (Zuordnung, `applyStructure`). `shell.downloadStructure()` schreibt das offene Board
 ohne Karten in eine Datei, die sich als Vorlage weitergeben lässt.
+
+## Termine, Personen, Bahnen quer
+
+Eine Karte hat wahlweise einen Termin (`cards.due_date`) und ist Personen zugeteilt (`people`, `card_people`).
+`FollowUpRules.dueState(termin, heute, erledigt)` sagt, wie dringend er ist (`overdue`, `today`, `soon`, `later`; in einer
+Erledigt-Spalte `done`); «heute» ist das Datum des Geräts.
+
+**Bahnen** (`swimlanes`, `cards.swimlane_id`) sind Zeilen quer über alle Spalten. Hat das Board welche, zeichnet `board-view.js` ein
+Raster statt nebeneinander stehender Spalten: das Board ist ein CSS-Grid mit einer Rasterspalte je Bahn der Spalten und je Bahn quer
+zwei Zeilen (Titel, Felder); jede Spalte ist ein Element über alle Zeilen mit `subgrid`, so bleiben Kopf, Rahmen und Ziehen der
+Spalte wie ohne Bahnen, und die Felder einer Bahn stehen in allen Spalten auf einer Höhe. Karten ohne Bahn stehen in der letzten
+Zeile «Ohne Bahn». Ein Feld trägt `data-lane` (Spalte oder Unterstatus) und `data-swimlane`. Limiten zählen je Spalte über alle
+Bahnen; die Stelle einer Karte zählt unter den Karten ihrer Spalte in derselben Bahn (`moveCard` mit `swimlaneId`, `beforeId`).
+Bahnen gehören nicht zur Struktur.
+
+## Suche und Filter
+
+Die Leiste über dem Board hält den Filter `{ q, person, due }` in `app.js` (nur in der Seite, nicht in der Datei).
+`FollowUpRules.matchCard` entscheidet je Karte; die Ansicht zeichnet nur passende Karten, Zähler und Limiten rechnen mit allen. Weil
+ausgeblendete Karten fehlen, nennt die Ansicht beim Verschieben die Karte, vor die es geht (`beforeId`), keine Stelle. Der Druck
+nimmt denselben Filter, der Export nicht.
+
+## Verlauf
+
+Jede ändernde Funktion in `db.js` schreibt in derselben Transaktion eine Zeile nach `history` (`log`: Kennung wie `card.move`,
+Karte mit Titel, Angaben als JSON, Zeitpunkt, «Dein Name» aus `shell.author()`). Die Tabelle hält die letzten 5000 Zeilen. Den Satz
+bildet die Oberfläche (`HISTORY_TEXT` in `dialogs.js`), so liest sich ein Verlauf in jeder Sprache. Umordnen innerhalb einer Spalte
+steht nicht darin.
+
+## Drucken und Export
+
+`print.js` baut aus dem Board ein Dokument in `#printRoot` (Spalten als Abschnitte, je Karte Titel und Angaben, wahlweise die
+Beschreibung, gezeichnet von `NoNotesMarkdown`) und ruft `window.print()`; `@media print` zeigt nur dieses Dokument. `Ctrl+P` geht
+denselben Weg. `packages/core/export.js` macht aus dem Board Markdown und CSV (Strichpunkt, UTF-8 mit Marke, Datum `JJJJ-MM-TT`);
+die Hülle lädt den Text herunter (`downloadText`).
 
 ## Hülle: Speichern und Datensicherheit
 

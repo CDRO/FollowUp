@@ -12,14 +12,18 @@ Sprache der Oberfläche.
 
 ## Daten
 
-Eine Datei ist genau ein Board. Schema 3 (`PRAGMA user_version = 3`; ältere Schemas werden beim Öffnen angehoben: 1 von v0.1.0,
-2 von v0.2.0):
+Eine Datei ist genau ein Board. Schema 4 (`PRAGMA user_version = 4`; ältere Schemas werden beim Öffnen angehoben: 1 von v0.1.0,
+2 von v0.2.0, 3 von v0.3.0):
 
 | Tabelle | Spalten |
 | --- | --- |
 | `meta` | `key`, `value` – `app` (`followup`), `schema`, `board_id`, `board_name`, `wip_mode` (`warn` \| `block`), `created_at`, `structure_from`, `structure_at` |
 | `columns` | `id`, `parent_id` (leer = Spalte; sonst Unterstatus dieser Spalte, seit Schema 2), `name`, `position` (0 = links), `wip_limit` (leer = keine), `is_done`, `contract` (JSON `{ rules, confirm }` oder leer, seit Schema 3), `created_at` |
-| `cards` | `id`, `column_id`, `position` (0 = oben), `title`, `description` (Markdown; Checkliste als Zeilen `- [ ] Punkt`), `created_at`, `updated_at` |
+| `cards` | `id`, `column_id`, `position` (0 = oben), `title`, `description` (Markdown; Checkliste als Zeilen `- [ ] Punkt`), `due_date` (`JJJJ-MM-TT` oder leer), `swimlane_id` (leer = ohne Bahn), `created_at`, `updated_at` |
+| `people` | `id`, `name`, `position` – die Personen des Boards (seit Schema 4) |
+| `card_people` | `card_id`, `person_id` – wem eine Karte zugeteilt ist |
+| `swimlanes` | `id`, `name`, `position` (0 = zuoberst) – Bahnen quer über alle Spalten |
+| `history` | `id`, `at`, `author`, `action`, `card_id`, `card_title`, `data` (JSON) – der Verlauf, höchstens die letzten 5000 Zeilen |
 
 Stellen (`position`) sind lückenlos ab 0 und werden nach jeder Änderung neu gezählt; Spalten zählen unter sich, die
 Unterstatus einer Spalte ebenso (0 = links, 1 = rechts).
@@ -32,7 +36,7 @@ unterteilte Spalte trägt selbst keine Karten; ihre Limite gilt für beide Unter
 
 ### Board
 
-- `getBoard()` → `{ id, name, schema, wipMode, structureFrom, structureAt, columns: [{ id, parentId, name, position, wipLimit, isDone, count, wipState, contract, cards: [{ id, columnId, position, title, description, checklist: { total, done }, createdAt, updatedAt }], subs: [] }] }`.
+- `getBoard()` → `{ id, name, schema, wipMode, structureFrom, structureAt, people: [{ id, name, position, initials }], swimlanes: [{ id, name, position }], columns: [{ id, parentId, name, position, wipLimit, isDone, count, wipState, contract, cards: [{ id, columnId, position, title, description, checklist: { total, done }, dueDate, swimlaneId, people: [id…], createdAt, updatedAt }], subs: [] }] }`.
   `contract` ist `{ rules, confirm }` oder `null`; `checklist` zählt die Punkte `- [ ] …` der Beschreibung (`FollowUpRules.checklist`).
   `subs` ist leer oder nennt die zwei Unterstatus in derselben Form (mit `parentId`, eigenen `cards`, `isDone` der Spalte); eine
   unterteilte Spalte hat `cards: []`, ihr `count` ist die Summe. `wipState` gegen `count`: `none` (keine Limite), `ok`, `full`
@@ -65,17 +69,50 @@ unterteilte Spalte trägt selbst keine Karten; ihre Limite gilt für beide Unter
 
 ### Karten
 
-- `createCard(columnId, { title, description })` → die Karte, zuunterst; `columnId` ist eine Bahn (sonst `COLUMN_IS_SPLIT`).
+- `createCard(columnId, { title, description, dueDate, swimlaneId, people })` → die Karte, zuunterst; `columnId` ist eine Bahn (sonst `COLUMN_IS_SPLIT`).
   `TITLE_REQUIRED`, `COLUMN_NOT_FOUND`; im Modus `block` `WIP_LIMIT`, wenn die Bahn voll ist oder, bei einem Unterstatus, seine
   Spalte über beide zusammen.
-- `updateCard(id, { title, description })` – nur die genannten Felder. `CARD_NOT_FOUND`, `TITLE_REQUIRED`.
-- `moveCard(id, columnId, index)` – in die Spalte an die Stelle `index` (ohne Angabe: ans Ende; gezählt ohne die Karte selbst).
+- `updateCard(id, { title, description, dueDate, swimlaneId, people })` – nur die genannten Felder: `dueDate` ist `JJJJ-MM-TT`
+  oder `null` (`INVALID_DATE`), `swimlaneId` eine Bahn oder `null` (`SWIMLANE_NOT_FOUND`), `people` ersetzt die Zuteilung
+  (`PERSON_NOT_FOUND`). `CARD_NOT_FOUND`, `TITLE_REQUIRED`.
+- `moveCard(id, columnId, index, options)` – in die Spalte. `options.swimlaneId` nennt die Bahn quer, in die sie kommt (`null`:
+  ohne Bahn; fehlt die Angabe, bleibt sie in ihrer). Die Stelle: `options.beforeId` (vor diese Karte der Zielspalte), sonst
+  `index` unter den Karten der Zielspalte in derselben Bahn (gezählt ohne die Karte selbst), ohne beides ans Ende ihrer Bahn.
   Im Modus `block` lehnt eine volle andere Bahn ab (`WIP_LIMIT`), ebenso die volle Spalte eines Unterstatus – ausser die Karte
   kommt aus deren anderem Unterstatus. Innerhalb derselben Bahn gilt die Limite nicht.
 - `deleteCard(id)` → `{ deleted }`.
 - `checkMove(id, columnId)` → `{ needed, column, auto: [{ rule, ok }], confirm: [Text…], ok }`. Was der Vertrag der Bahn
   `columnId` von dieser Karte verlangt, ohne etwas zu ändern. `needed` ist `false`, wenn die Bahn keinen Vertrag hat oder die
   Karte schon dort liegt; `ok`, wenn alle geprüften Regeln erfüllt sind.
+
+### Personen
+
+- `createPerson({ name })` → `{ id, name, position, initials }`. `NAME_REQUIRED`.
+- `updatePerson(id, { name })` → die Person. `PERSON_NOT_FOUND`, `NAME_REQUIRED`.
+- `deletePerson(id)` → `{ deleted, cards }`. Ihre Karten bleiben, ohne sie.
+
+### Bahnen (Swimlanes)
+
+Bahnen sind Zeilen quer über alle Spalten; jede Karte liegt in einer Bahn oder in keiner. Limiten zählen je Spalte über alle Bahnen.
+Bahnen gehören nicht zur Struktur (`getStructure` nennt sie nicht).
+
+- `createSwimlane({ name })` → `{ id, name, position }`, zuunterst. `NAME_REQUIRED`.
+- `updateSwimlane(id, { name })` → die Bahn. `SWIMLANE_NOT_FOUND`, `NAME_REQUIRED`.
+- `moveSwimlane(id, index)` – an die Stelle `index` (0 = zuoberst).
+- `deleteSwimlane(id)` → `{ deleted, cards }`. Ihre Karten bleiben in ihren Spalten, ohne Bahn.
+
+### Verlauf
+
+- `listHistory({ cardId, limit, before })` → `[{ id, at, author, action, cardId, cardTitle, data }]`, das Neueste zuerst. `cardId`
+  nur diese Karte; `limit` Vorgabe 200, höchstens 1000; `before` nur Zeilen mit kleinerer `id` (weiterblättern).
+
+Jede ändernde Methode schreibt, was sie geändert hat. `action` und `data`: `card.create` `{ column }`, `card.move` `{ from, to }`,
+`card.swimlane` `{ from, to }`, `card.title` `{ from, to }`, `card.description` `{ checklist }`, `card.due` `{ from, to }`,
+`card.people` `{ added, removed }`, `card.delete` `{ column }`, `column.create` `{ name }`, `column.rename` `{ from, to }`,
+`column.wip` `{ name, from, to }`, `column.split` `{ name, subs }`, `column.unsplit` `{ name }`, `column.delete` `{ name, moved, to }`,
+`column.contract` / `column.contract.remove` `{ name }`, `structure.apply` `{ from, columns, moved }`, `swimlane.create` /
+`swimlane.delete` `{ name }`. Umordnen innerhalb einer Spalte steht nicht im Verlauf. `author` ist «Dein Name» des Browsers
+(`shell.setAuthor`); den Satz dazu bildet die Oberfläche in ihrer Sprache.
 
 **Verträge beim Verschieben:** `moveCard(id, columnId, index, { confirmed: true })` – kommt die Karte aus einer anderen Bahn und
 hat das Ziel einen Vertrag, müssen die geprüften Regeln erfüllt sein (`CONTRACT_DESCRIPTION`, `CONTRACT_CHECKLIST`,
@@ -124,6 +161,9 @@ Karten kommen nicht mit. Vorschlag, Prüfung und Vorschau der Zuordnung sind rei
 | `CONTRACT_CHECKLIST` | Vertrag der Zielspalte: die Karte braucht eine Checkliste (`params.spalte`). |
 | `CONTRACT_CHECKLIST_DONE` | Vertrag der Zielspalte: nicht alle Punkte der Checkliste sind erledigt (`params.spalte`). |
 | `CONTRACT_CONFIRM` | Vertrag der Zielspalte: seine Punkte sind nicht bestätigt (`params.spalte`). |
+| `INVALID_DATE` | Der Termin ist kein Datum `JJJJ-MM-TT`. |
+| `PERSON_NOT_FOUND` | Die Person gibt es nicht (mehr). |
+| `SWIMLANE_NOT_FOUND` | Die Bahn gibt es nicht (mehr). |
 | `WIP_LIMIT` | Die Spalte ist voll, die Limite wird durchgesetzt (`params.spalte`, `params.limite`). |
 | `STRUCTURE_INVALID` | Die Struktur lässt sich nicht lesen. |
 | `STRUCTURE_EMPTY` | Die Struktur hat keine Spalten. |
@@ -134,7 +174,8 @@ Karten kommen nicht mit. Vorschlag, Prüfung und Vorschau der Zuordnung sind rei
 `FollowUpEdition.createShell(host)` gibt die Hülle der Ausprägung. Die Oberfläche ruft: `start()` → Backend, `state()`
 (`fileSupported`, `connected`, `fileName`, `pending`, `store`, `hasStore`, `saving`, `unsaved`, `conflict`, `error`), `flush()`,
 `createFile()`, `openFile()`, `newBoard(name, structure?)`, `disconnect()`, `reconnect()`, `downloadCopy()`,
-`downloadStructure()` (das Board ohne Karten als Datei),
+`downloadStructure()` (das Board ohne Karten als Datei), `downloadText(fileName, text, type)` (Export), `author()` /
+`setAuthor(name)` («Dein Name» dieses Browsers für den Verlauf),
 `readStructureFile()` → `{ fileName, structure, sameBoard }` oder `null`, `listBackups()`, `downloadBackup(id)`.
 Die Hülle ruft über `host`: `onState()`, `renderAll()`, `showBanner(id, text, actions, kind)`, `hideBanner(id)`,
 `confirm(text, okLabel)`, `notify(text)`.

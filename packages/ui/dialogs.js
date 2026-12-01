@@ -159,9 +159,10 @@
 
   /** Verschiebt eine Karte und hält dabei den Vertrag der Zielspalte ein: nicht erfüllte Regeln melden sich als Fehler, die
    *  übrigen Punkte bestätigt die Person in einem Dialog. Ergibt die Karte oder null (abgebrochen). */
-  async function moveCard(ctx, cardId, columnId, index) {
+  async function moveCard(ctx, cardId, columnId, options) {
+    const o = options || {}; // { beforeId, swimlaneId }: wohin in der Spalte, siehe moveCard im Backend
     const check = await ctx.backend.checkMove(cardId, columnId);
-    if (!check.needed || !check.ok || !check.confirm.length) return ctx.backend.moveCard(cardId, columnId, index); // nicht erfüllt: das Backend nennt die Regel
+    if (!check.needed || !check.ok || !check.confirm.length) return ctx.backend.moveCard(cardId, columnId, null, o); // nicht erfüllt: das Backend nennt die Regel
     const boxes = check.confirm.map(text => [text, el('input', { type: 'checkbox', name: 'confirm' })]);
     return UI.dialog({
       title: t('Vertrag von «{spalte}»', { spalte: check.column }),
@@ -173,7 +174,7 @@
         boxes.map(([text, box]) => el('li', null, el('label', { class: 'option compact' }, box, el('span', { text })))))],
       onSubmit: async () => {
         if (!boxes.every(([, box]) => box.checked)) throw new Error(t('Bitte jeden Punkt bestätigen.'));
-        return ctx.backend.moveCard(cardId, columnId, index, { confirmed: true });
+        return ctx.backend.moveCard(cardId, columnId, null, Object.assign({}, o, { confirmed: true }));
       },
     });
   }
@@ -193,6 +194,24 @@
     setupEditor();
     const title = el('input', { type: 'text', name: 'title', maxlength: R.TITLE_MAX, value: c.title, autocomplete: 'off' });
     const columnSelect = el('select', { name: 'column' }, laneList(board).map(l => el('option', { value: l.id, text: l.label, selected: l.id === c.columnId })));
+    const due = el('input', { type: 'date', name: 'due', value: c.dueDate || '' });
+    const swimlane = board.swimlanes.length ? el('select', { name: 'swimlane' },
+      board.swimlanes.map(x => el('option', { value: x.id, text: x.name, selected: x.id === c.swimlaneId })),
+      el('option', { value: '', text: t('Ohne Bahn'), selected: c.swimlaneId == null })) : null;
+    const people = board.people.map(p => [p, el('input', { type: 'checkbox', name: 'person', value: p.id, checked: c.people.includes(p.id) })]);
+    const chosenPeople = () => people.filter(([, box]) => box.checked).map(([p]) => p.id);
+    const peopleField = el('fieldset', { class: 'dialog-fieldset card-people-field' },
+      el('legend', { text: t('Personen') }),
+      people.length ? el('div', { class: 'person-choices' }, people.map(([p, box]) => el('label', { class: 'person-choice' }, box, el('span', { class: 'person-badge', 'aria-hidden': 'true', text: p.initials }), el('span', { text: p.name }))))
+        : el('p', { class: 'hint', text: t('Noch keine Personen. «Board ▾ › Personen…» legt sie an.') }));
+    const historyBox = el('details', { class: 'card-history' }, el('summary', { text: t('Verlauf dieser Karte') }), el('ul', { class: 'history-list' }));
+    historyBox.addEventListener('toggle', async () => {
+      if (!historyBox.open || historyBox.dataset.loaded) return;
+      historyBox.dataset.loaded = '1';
+      try { historyBox.querySelector('ul').replaceChildren(...historyItems(await ctx.backend.listHistory({ cardId: c.id, limit: 100 }), false)); }
+      catch (e) { historyBox.querySelector('ul').replaceChildren(el('li', { class: 'form-error', text: UI.errorText(e) })); }
+    });
+    const same = (a, b) => a.length === b.length && a.every(x => b.includes(x));
     const host = el('div', { class: 'card-editor' });
     const progress = el('span', { class: 'checklist-progress' });
     const drawProgress = text => {
@@ -206,11 +225,14 @@
       title: t('Karte'),
       wide: true,
       className: 'card-dialog',
-      isDirty: () => !!ed && (ed.get() !== c.description || title.value !== c.title),
+      isDirty: () => !!ed && (ed.get() !== c.description || title.value !== c.title || (due.value || null) !== c.dueDate || !same(chosenPeople(), c.people)
+        || (!!swimlane && (swimlane.value === '' ? null : Number(swimlane.value)) !== c.swimlaneId)),
       onClose: () => { if (ed) ed.destroy(); },
       body: [
         el('div', { class: 'card-fields' }, UI.field(t('Titel'), title), UI.field(t('Spalte'), columnSelect)),
+        el('div', { class: 'card-fields card-fields-more' }, peopleField, el('div', { class: 'card-side' }, UI.field(t('Termin'), due), swimlane ? UI.field(t('Bahn'), swimlane) : null)),
         el('div', { class: 'dialog-field' }, el('span', { text: t('Beschreibung') }), host, progress),
+        historyBox,
       ],
       extra: [{
         label: t('Löschen…'), danger: true,
@@ -222,12 +244,14 @@
       }],
       onSubmit: async () => {
         // erst den Text sichern: der Vertrag der Zielspalte prüft die Karte, wie sie jetzt ist
-        const saved = await ctx.backend.updateCard(c.id, { title: title.value, description: ed.get() });
-        c.title = saved.title;
-        c.description = saved.description;
+        if (due.value === '' && due.validity && due.validity.badInput) throw R.fail('INVALID_DATE');
+        const patch = { title: title.value, description: ed.get(), dueDate: due.value || null, people: chosenPeople() };
+        if (swimlane) patch.swimlaneId = swimlane.value === '' ? null : Number(swimlane.value);
+        const saved = await ctx.backend.updateCard(c.id, patch);
+        Object.assign(c, { title: saved.title, description: saved.description, dueDate: saved.dueDate, people: saved.people, swimlaneId: saved.swimlaneId });
         const target = Number(columnSelect.value);
         if (target !== c.columnId) {
-          const moved = await moveCard(ctx, c.id, target);
+          const moved = await moveCard(ctx, c.id, target, {});
           if (!moved) return undefined; // Vertrag nicht bestätigt: der Dialog bleibt offen
         }
         return saved;
@@ -250,22 +274,180 @@
     return dialogDone;
   }
 
+  // ---------- Verlauf ----------
+
+  const dueText = iso => (iso ? global.FollowUpExport.formatDate(iso) : t('kein Termin'));
+  const laneText = name => name || t('Ohne Bahn');
+
+  /** Der Satz zu einer Zeile des Verlaufs, in der Sprache der Oberfläche. */
+  const HISTORY_TEXT = {
+    'card.create': d => t('angelegt in «{spalte}»', { spalte: d.column }),
+    'card.move': d => t('verschoben von «{von}» nach «{nach}»', { von: d.from, nach: d.to }),
+    'card.swimlane': d => t('Bahn gewechselt von «{von}» nach «{nach}»', { von: laneText(d.from), nach: laneText(d.to) }),
+    'card.title': d => t('umbenannt von «{von}» in «{nach}»', { von: d.from, nach: d.to }),
+    'card.description': d => (d.checklist && d.checklist.total ? t('Beschreibung geändert (Checkliste {erledigt} von {alle})', { erledigt: d.checklist.done, alle: d.checklist.total }) : t('Beschreibung geändert')),
+    'card.due': d => t('Termin geändert von {von} auf {nach}', { von: dueText(d.from), nach: dueText(d.to) }),
+    'card.people': d => [d.added && d.added.length ? t('zugeteilt: {namen}', { namen: d.added.join(', ') }) : '', d.removed && d.removed.length ? t('nicht mehr zugeteilt: {namen}', { namen: d.removed.join(', ') }) : ''].filter(Boolean).join('; '),
+    'card.delete': d => t('gelöscht aus «{spalte}»', { spalte: d.column }),
+    'column.create': d => t('Spalte «{spalte}» angelegt', { spalte: d.name }),
+    'column.rename': d => t('Spalte «{von}» umbenannt in «{nach}»', { von: d.from, nach: d.to }),
+    'column.wip': d => t('WIP-Limite von «{spalte}» geändert von {von} auf {nach}', { spalte: d.name, von: d.from == null ? t('keine') : d.from, nach: d.to == null ? t('keine') : d.to }),
+    'column.split': d => t('Spalte «{spalte}» unterteilt in {namen}', { spalte: d.name, namen: (d.subs || []).join(', ') }),
+    'column.unsplit': d => t('Unterteilung von «{spalte}» aufgehoben', { spalte: d.name }),
+    'column.delete': d => (d.moved ? t('Spalte «{spalte}» gelöscht, {n} Karten nach «{nach}» verschoben', { spalte: d.name, n: d.moved, nach: d.to }) : t('Spalte «{spalte}» gelöscht', { spalte: d.name })),
+    'column.contract': d => t('Vertrag von «{spalte}» geändert', { spalte: d.name }),
+    'column.contract.remove': d => t('Vertrag von «{spalte}» entfernt', { spalte: d.name }),
+    'structure.apply': d => t('Struktur von «{quelle}» übernommen ({n} Spalten)', { quelle: d.from || '?', n: d.columns }),
+    'swimlane.create': d => t('Bahn «{bahn}» angelegt', { bahn: d.name }),
+    'swimlane.delete': d => t('Bahn «{bahn}» gelöscht', { bahn: d.name }),
+  };
+
+  /** Zeilen des Verlaufs als Listenpunkte; withCard: den Titel der Karte nennen (im Verlauf des ganzen Boards). */
+  function historyItems(rows, withCard) {
+    if (!rows.length) return [el('li', { class: 'hint', text: t('Noch nichts im Verlauf.') })];
+    const fmt = new Intl.DateTimeFormat(global.NoNotesI18n.locale(), { dateStyle: 'medium', timeStyle: 'short' });
+    return rows.map(r => {
+      const make = HISTORY_TEXT[r.action];
+      const text = make ? make(r.data || {}) : r.action;
+      return el('li', { class: 'history-item', 'data-action': r.action },
+        el('span', { class: 'history-when', text: fmt.format(new Date(r.at)) + (r.author ? ' · ' + r.author : '') }),
+        el('span', { class: 'history-what' }, withCard && r.cardTitle ? el('strong', { text: r.cardTitle + ': ' }) : null, text));
+    });
+  }
+
+  /** Verlauf des Boards: was sich geändert hat, das Neueste zuerst, mit Suche und «Weitere laden». */
+  async function history(ctx) {
+    const PAGE = 100;
+    let rows = await ctx.backend.listHistory({ limit: PAGE });
+    const list = el('ul', { class: 'history-list' });
+    const search = el('input', { type: 'search', name: 'q', placeholder: t('Im Verlauf suchen…'), 'aria-label': t('Im Verlauf suchen') });
+    const more = el('button', { type: 'button', class: 'small', text: t('Weitere laden') });
+    const draw = () => {
+      const q = search.value.trim().toLowerCase();
+      const items = historyItems(rows, true);
+      list.replaceChildren(...(q ? items.filter(li => li.textContent.toLowerCase().includes(q)) : items));
+    };
+    search.addEventListener('input', draw);
+    more.hidden = rows.length < PAGE;
+    more.addEventListener('click', async () => {
+      const next = await ctx.backend.listHistory({ limit: PAGE, before: rows[rows.length - 1].id });
+      rows = rows.concat(next);
+      more.hidden = next.length < PAGE;
+      draw();
+    });
+    draw();
+    return UI.dialog({
+      title: t('Verlauf'),
+      wide: true,
+      className: 'history-dialog',
+      lead: t('Was sich auf diesem Board geändert hat, das Neueste zuerst. Der Verlauf liegt in der Board-Datei.'),
+      cancelLabel: t('Schliessen'),
+      onSubmit: null,
+      body: [search, list, more],
+    });
+  }
+
+  // ---------- Personen, Bahnen ----------
+
+  /** Eine Liste zum Verwalten (Personen, Bahnen): anlegen, umbenennen, ordnen, löschen. Jede Änderung gilt sofort.
+   *  spec: { title, lead, addLabel, placeholder, list() → [{ id, name }], create(name), rename(id, name), remove(item), move(id, index) }. */
+  async function manageList(spec) {
+    const list = el('ul', { class: 'manage-list' });
+    const error = el('p', { class: 'hint form-error', role: 'alert' });
+    const name = el('input', { type: 'text', name: 'newName', maxlength: R.NAME_MAX, autocomplete: 'off', placeholder: spec.placeholder, 'aria-label': spec.addLabel });
+    const run = async fn => {
+      error.textContent = '';
+      try { await fn(); } catch (e) { error.textContent = UI.errorText(e); }
+      await draw();
+    };
+    const draw = async () => {
+      const items = await spec.list();
+      list.replaceChildren(...(items.length ? items.map((item, i) => {
+        const input = el('input', { type: 'text', maxlength: R.NAME_MAX, value: item.name, 'aria-label': t('Name') });
+        input.addEventListener('change', () => run(() => spec.rename(item.id, input.value)));
+        return el('li', { 'data-id': item.id }, input,
+          spec.move ? el('button', { type: 'button', class: 'small ghost', title: t('Nach oben'), 'aria-label': t('Nach oben'), disabled: i === 0, text: '↑', on: { click: () => run(() => spec.move(item.id, i - 1)) } }) : null,
+          spec.move ? el('button', { type: 'button', class: 'small ghost', title: t('Nach unten'), 'aria-label': t('Nach unten'), disabled: i === items.length - 1, text: '↓', on: { click: () => run(() => spec.move(item.id, i + 1)) } }) : null,
+          el('button', { type: 'button', class: 'small danger', text: t('Löschen'), on: { click: () => run(() => spec.remove(item)) } }));
+      }) : [el('li', { class: 'hint', text: spec.empty })]));
+    };
+    const add = () => run(async () => { await spec.create(name.value); name.value = ''; name.focus(); });
+    name.addEventListener('keydown', ev => { if (ev.key === 'Enter') { ev.preventDefault(); add(); } });
+    await draw();
+    return UI.dialog({
+      title: spec.title, lead: spec.lead, cancelLabel: t('Schliessen'), onSubmit: null,
+      body: [list, el('div', { class: 'manage-add' }, name, el('button', { type: 'button', text: spec.addLabel, on: { click: add } })), error],
+    });
+  }
+
+  /** Personen des Boards: wer Karten zugeteilt bekommen kann. */
+  async function people(ctx) {
+    return manageList({
+      title: t('Personen'),
+      lead: t('Wer auf diesem Board arbeitet. Eine Karte kann einer oder mehreren Personen zugeteilt sein.'),
+      addLabel: t('Person anlegen'), placeholder: t('Name der Person'), empty: t('Noch keine Personen.'),
+      list: async () => (await ctx.backend.getBoard()).people,
+      create: n => ctx.backend.createPerson({ name: n }),
+      rename: (id, n) => ctx.backend.updatePerson(id, { name: n }),
+      remove: async item => { if (await UI.confirm(t('«{name}» löschen? Die Karten bleiben, ohne diese Person.', { name: item.name }), t('Löschen'), { danger: true, title: t('Person löschen') })) await ctx.backend.deletePerson(item.id); },
+    });
+  }
+
+  /** Bahnen des Boards: Zeilen quer über alle Spalten, zum Beispiel je Projekt, Kunde oder Dringlichkeit. */
+  async function swimlanes(ctx) {
+    return manageList({
+      title: t('Bahnen'),
+      lead: t('Bahnen teilen das Board in Zeilen quer über alle Spalten, zum Beispiel je Projekt, Kunde oder Dringlichkeit. Karten ohne Bahn stehen zuunterst.'),
+      addLabel: t('Bahn anlegen'), placeholder: t('Name der Bahn'), empty: t('Noch keine Bahnen: das Board hat eine einzige Zeile.'),
+      list: async () => (await ctx.backend.getBoard()).swimlanes,
+      create: n => ctx.backend.createSwimlane({ name: n }),
+      rename: (id, n) => ctx.backend.updateSwimlane(id, { name: n }),
+      move: (id, index) => ctx.backend.moveSwimlane(id, index),
+      remove: async item => { if (await UI.confirm(t('Die Bahn «{name}» löschen? Ihre Karten bleiben in ihren Spalten, ohne Bahn.', { name: item.name }), t('Löschen'), { danger: true, title: t('Bahn löschen') })) await ctx.backend.deleteSwimlane(item.id); },
+    });
+  }
+
+  // ---------- Export ----------
+
+  /** Board als Datei: Markdown (lesbar, mit Beschreibungen) oder CSV (eine Zeile je Karte). */
+  async function exportBoard(ctx, board) {
+    const X = global.FollowUpExport;
+    const md = el('input', { type: 'radio', name: 'format', value: 'md', checked: true });
+    const csv = el('input', { type: 'radio', name: 'format', value: 'csv' });
+    return UI.dialog({
+      title: t('Board exportieren'),
+      lead: t('Exportiert werden alle Karten des Boards, unabhängig vom Filter. Die Board-Datei selbst gibt «Kopie herunterladen (.sqlite)».'),
+      submitLabel: t('Exportieren'),
+      body: [el('fieldset', { class: 'dialog-fieldset' }, el('legend', { text: t('Format') }),
+        UI.option(md, t('Markdown (.md)'), t('Ein lesbares Dokument: je Spalte ein Abschnitt, je Karte Titel, Angaben und Beschreibung.')),
+        UI.option(csv, t('Tabelle (.csv)'), t('Eine Zeile je Karte mit Spalte, Bahn, Termin, Personen und Checkliste; für Excel und andere Tabellenprogramme.')))],
+      onSubmit: () => {
+        if (csv.checked) ctx.shell.downloadText(X.fileName(board, 'csv'), X.toCsv(board), 'text/csv;charset=utf-8');
+        else ctx.shell.downloadText(X.fileName(board, 'md'), X.toMarkdown(board), 'text/markdown;charset=utf-8');
+        return true;
+      },
+    });
+  }
+
   // ---------- Board ----------
 
   async function settings(ctx, board) {
     const name = el('input', { type: 'text', name: 'name', maxlength: R.NAME_MAX, value: board.name, autocomplete: 'off', placeholder: t('Unbenanntes Board') });
     const warn = el('input', { type: 'radio', name: 'wipMode', value: 'warn', checked: board.wipMode !== 'block' });
     const block = el('input', { type: 'radio', name: 'wipMode', value: 'block', checked: board.wipMode === 'block' });
+    const author = el('input', { type: 'text', name: 'author', maxlength: R.NAME_MAX, value: ctx.shell.author(), autocomplete: 'name' });
     return UI.dialog({
       title: t('Board-Einstellungen'),
       body: [
         UI.field(t('Name des Boards'), name),
+        UI.field(t('Dein Name'), author, t('Steht im Verlauf neben deinen Änderungen. Gilt für diesen Browser, nicht für das Board.')),
         el('fieldset', { class: 'dialog-fieldset' },
           el('legend', { text: t('WIP-Limiten') }),
           UI.option(warn, t('Hinweisen'), t('Eine überfüllte Spalte wird rot. Karten lassen sich trotzdem hineinlegen.')),
           UI.option(block, t('Durchsetzen'), t('In eine volle Spalte kommt keine weitere Karte.'))),
       ],
       onSubmit: async () => {
+        ctx.shell.setAuthor(author.value);
         await ctx.backend.setBoardName(name.value);
         await ctx.backend.setWipMode(block.checked ? 'block' : 'warn');
         return true;
@@ -428,5 +610,5 @@
     });
   }
 
-  global.FollowUpDialogs = { simpleStructure, structureChips, laneList, contractLines, column, split, unsplit, contract, moveCard, deleteColumn, card, settings, newBoard, pickTemplate, review, applyStructure, backups };
+  global.FollowUpDialogs = { simpleStructure, structureChips, laneList, contractLines, column, split, unsplit, contract, moveCard, deleteColumn, card, history, people, swimlanes, exportBoard, settings, newBoard, pickTemplate, review, applyStructure, backups };
 })(window);

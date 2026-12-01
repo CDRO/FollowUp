@@ -7,7 +7,7 @@
   const R = global.FollowUpRules;
   const fail = R.fail;
 
-  const SCHEMA = 3; // 2 (v0.2.0): columns.parent_id – eine Spalte mit zwei Unterstatus; 3 (v0.3.0): columns.contract – Vertrag zum Übergang
+  const SCHEMA = 4; // 4 (v0.4.0): Termin und Bahn je Karte, Personen, Bahnen (Swimlanes), Verlauf; 2 (v0.2.0): columns.parent_id – eine Spalte mit zwei Unterstatus; 3 (v0.3.0): columns.contract – Vertrag zum Übergang
   const APP = 'followup';
 
   const DDL = [
@@ -31,15 +31,54 @@
        position    INTEGER NOT NULL,
        title       TEXT    NOT NULL,
        description TEXT    NOT NULL DEFAULT '',
+       due_date    TEXT,
+       swimlane_id INTEGER REFERENCES swimlanes(id),
        created_at  TEXT    NOT NULL,
        updated_at  TEXT    NOT NULL
      )`,
     'CREATE INDEX cards_column ON cards(column_id, position)',
   ];
 
+  // Schema 4: auch für die Anhebung älterer Dateien (IF NOT EXISTS)
+  const DDL_4 = [
+    `CREATE TABLE IF NOT EXISTS swimlanes (
+       id         INTEGER PRIMARY KEY AUTOINCREMENT,
+       name       TEXT    NOT NULL,
+       position   INTEGER NOT NULL,
+       created_at TEXT    NOT NULL
+     )`,
+    `CREATE TABLE IF NOT EXISTS people (
+       id         INTEGER PRIMARY KEY AUTOINCREMENT,
+       name       TEXT    NOT NULL,
+       position   INTEGER NOT NULL,
+       created_at TEXT    NOT NULL
+     )`,
+    `CREATE TABLE IF NOT EXISTS card_people (
+       card_id   INTEGER NOT NULL REFERENCES cards(id),
+       person_id INTEGER NOT NULL REFERENCES people(id),
+       PRIMARY KEY (card_id, person_id)
+     )`,
+    `CREATE TABLE IF NOT EXISTS history (
+       id         INTEGER PRIMARY KEY AUTOINCREMENT,
+       at         TEXT    NOT NULL,
+       author     TEXT    NOT NULL DEFAULT '',
+       action     TEXT    NOT NULL,
+       card_id    INTEGER,
+       card_title TEXT,
+       data       TEXT
+     )`,
+    'CREATE INDEX IF NOT EXISTS history_card ON history(card_id, id)',
+  ];
+  const HISTORY_MAX = 5000; // ältere Zeilen des Verlaufs fallen weg
+
   let clock = () => new Date().toISOString();
-  /** Für Tests: eine feste Uhr. */
-  function configure(options) { if (options && typeof options.now === 'function') clock = options.now; }
+  let authorOf = () => '';
+  /** now: eine feste Uhr (Tests); author: wer ändert, für den Verlauf (die Hülle nennt «Dein Name» dieses Browsers). */
+  function configure(options) {
+    const o = options || {};
+    if (typeof o.now === 'function') clock = o.now;
+    if (typeof o.author === 'function') authorOf = o.author;
+  }
 
   // ---------- kleine Helfer ----------
 
@@ -91,7 +130,9 @@
     const db = new SQL.Database();
     db.run('PRAGMA foreign_keys = ON');
     transaction(db, () => {
+      for (const sql of DDL_4.slice(0, 1)) db.run(sql); // swimlanes vor cards (Fremdschlüssel)
       for (const sql of DDL) db.run(sql);
+      for (const sql of DDL_4) db.run(sql);
       setMeta(db, 'app', APP);
       setMeta(db, 'schema', SCHEMA);
       setMeta(db, 'board_id', newId());
@@ -145,9 +186,43 @@
       if (from < 3 && !selectAll(db, 'PRAGMA table_info(columns)').some(c => c.name === 'contract')) {
         db.run('ALTER TABLE columns ADD COLUMN contract TEXT');
       }
+      // 3 → 4: Termin und Bahn je Karte, Personen, Bahnen, Verlauf
+      if (from < 4) {
+        for (const sql of DDL_4) db.run(sql);
+        const cols = selectAll(db, 'PRAGMA table_info(cards)').map(c => c.name);
+        if (!cols.includes('due_date')) db.run('ALTER TABLE cards ADD COLUMN due_date TEXT');
+        if (!cols.includes('swimlane_id')) db.run('ALTER TABLE cards ADD COLUMN swimlane_id INTEGER REFERENCES swimlanes(id)');
+      }
       setMeta(db, 'schema', SCHEMA);
     });
     db.run(`PRAGMA user_version = ${SCHEMA}`);
+  }
+
+  // ---------- Verlauf ----------
+
+  /** Schreibt eine Zeile in den Verlauf: action (Kennung wie 'card.move'), die Karte (Zeile aus cards oder null), data (Angaben
+   *  für den Text, JSON). Die Oberfläche macht daraus den Satz in ihrer Sprache. */
+  function log(db, action, card, data) {
+    db.run('INSERT INTO history (at, author, action, card_id, card_title, data) VALUES (?, ?, ?, ?, ?, ?)',
+      [clock(), R.cleanName(authorOf()), action, card ? card.id : null, card ? card.title : null, data ? JSON.stringify(data) : null]);
+    db.run('DELETE FROM history WHERE id <= (SELECT MAX(id) FROM history) - ?', [HISTORY_MAX]);
+  }
+
+  /** Der Verlauf, das Neueste zuerst: [{ id, at, author, action, cardId, cardTitle, data }]. options: cardId (nur diese Karte),
+   *  limit (Vorgabe 200, höchstens 1000), before (nur Zeilen mit kleinerer id: zum Weiterblättern). */
+  function listHistory(db, options) {
+    const o = options || {};
+    const limit = Math.max(1, Math.min(1000, Number.isInteger(Number(o.limit)) && Number(o.limit) > 0 ? Number(o.limit) : 200));
+    const where = [];
+    const params = [];
+    if (o.cardId != null) { where.push('card_id = ?'); params.push(Number(o.cardId)); }
+    if (o.before != null) { where.push('id < ?'); params.push(Number(o.before)); }
+    return selectAll(db, `SELECT * FROM history ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY id DESC LIMIT ?`, params.concat(limit))
+      .map(r => {
+        let data = null;
+        try { data = r.data ? JSON.parse(r.data) : null; } catch (e) { data = null; }
+        return { id: r.id, at: r.at, author: r.author || '', action: r.action, cardId: r.card_id, cardTitle: r.card_title, data };
+      });
   }
 
   /** Die Bytes der Datei. sql.js öffnet die Datenbank dabei neu; die Fremdschlüssel-Prüfung muss danach wieder an. */
@@ -188,9 +263,32 @@
     return out;
   }
 
-  function toCard(row) {
+  function toCard(row, people) {
     return { id: row.id, columnId: row.column_id, position: row.position, title: row.title, description: row.description,
-      checklist: R.checklist(row.description), createdAt: row.created_at, updatedAt: row.updated_at };
+      checklist: R.checklist(row.description), dueDate: row.due_date || null, swimlaneId: row.swimlane_id == null ? null : row.swimlane_id,
+      people: people || [], createdAt: row.created_at, updatedAt: row.updated_at };
+  }
+
+  /** Die Personen jeder Karte: Map Karte → [id…], in der Reihenfolge der Personen des Boards. */
+  function peopleByCard(db, cardId) {
+    const rows = selectAll(db, `SELECT cp.card_id, cp.person_id FROM card_people cp JOIN people p ON p.id = cp.person_id
+      ${cardId == null ? '' : 'WHERE cp.card_id = ?'} ORDER BY p.position, p.id`, cardId == null ? undefined : [cardId]);
+    const map = new Map();
+    for (const r of rows) { if (!map.has(r.card_id)) map.set(r.card_id, []); map.get(r.card_id).push(r.person_id); }
+    return map;
+  }
+
+  function publicCard(db, id) {
+    const row = cardRow(db, id);
+    return toCard(row, peopleByCard(db, row.id).get(row.id) || []);
+  }
+
+  function listPeople(db) {
+    return selectAll(db, 'SELECT id, name, position FROM people ORDER BY position, id').map(r => ({ id: r.id, name: r.name, position: r.position, initials: R.initials(r.name) }));
+  }
+
+  function listSwimlanes(db) {
+    return selectAll(db, 'SELECT id, name, position FROM swimlanes ORDER BY position, id').map(r => ({ id: r.id, name: r.name, position: r.position }));
   }
 
   function toColumn(row, cards, subs, parent) {
@@ -205,7 +303,8 @@
   }
 
   function getBoard(db) {
-    const cards = selectAll(db, 'SELECT * FROM cards ORDER BY column_id, position, id').map(toCard);
+    const assigned = peopleByCard(db);
+    const cards = selectAll(db, 'SELECT * FROM cards ORDER BY column_id, position, id').map(r => toCard(r, assigned.get(r.id) || []));
     const of = id => cards.filter(c => c.columnId === id);
     const columns = topRows(db).map(row => {
       const subs = subRows(db, row.id).map(sub => toColumn(sub, of(sub.id), null, row));
@@ -218,6 +317,8 @@
       wipMode: wipMode(db),
       structureFrom: getMeta(db, 'structure_from') || '',
       structureAt: getMeta(db, 'structure_at') || '',
+      people: listPeople(db),
+      swimlanes: listSwimlanes(db),
       columns,
     };
   }
@@ -294,7 +395,9 @@
     if (!name) throw fail('NAME_REQUIRED');
     const wip = R.cleanWipLimit(d.wipLimit);
     const position = scalar(db, 'SELECT COALESCE(MAX(position), -1) + 1 AS p FROM columns WHERE parent_id IS NULL');
-    return publicColumn(db, insertColumn(db, null, name, position, wip, d.isDone, clock()));
+    const id = insertColumn(db, null, name, position, wip, d.isDone, clock());
+    log(db, 'column.create', null, { name });
+    return publicColumn(db, id);
   }
 
   /** Ändert Name, Limite oder «erledigt». Bei einem Unterstatus gilt «erledigt» der Spalte; isDone wird dort nicht gesetzt. */
@@ -309,6 +412,8 @@
     const wip = 'wipLimit' in p ? R.cleanWipLimit(p.wipLimit) : row.wip_limit;
     const done = 'isDone' in p && row.parent_id == null ? (p.isDone ? 1 : 0) : row.is_done;
     db.run('UPDATE columns SET name = ?, wip_limit = ?, is_done = ? WHERE id = ?', [name, wip, done, row.id]);
+    if (name !== row.name) log(db, 'column.rename', null, { from: labelOf(db, row), to: name });
+    if (wip !== row.wip_limit) log(db, 'column.wip', null, { name: labelOf(db, columnRow(db, row.id)), from: row.wip_limit, to: wip });
     return publicColumn(db, row.id);
   }
 
@@ -344,6 +449,7 @@
       const ids = clean.map((x, i) => insertColumn(db, row.id, x.name, i, x.wipLimit, false, now, i === 0 ? contractOf(row) : null));
       db.run('UPDATE columns SET contract = NULL WHERE id = ?', [row.id]);
       renumberCards(db, ids[0], cardIds(db, row.id));
+      log(db, 'column.split', null, { name: row.name, subs: clean.map(x => x.name) });
     });
     return publicColumn(db, row.id);
   }
@@ -357,6 +463,7 @@
       renumberCards(db, row.id, subs.flatMap(s => cardIds(db, s.id)));
       db.run('UPDATE columns SET contract = ? WHERE id = ?', [subs[0].contract || null, row.id]); // der Vertrag des linken regelt wieder den Eintritt
       for (const s of subs) db.run('DELETE FROM columns WHERE id = ?', [s.id]);
+      log(db, 'column.unsplit', null, { name: row.name });
     });
     return publicColumn(db, row.id);
   }
@@ -380,6 +487,7 @@
       for (const s of subs) db.run('DELETE FROM columns WHERE id = ?', [s.id]);
       db.run('DELETE FROM columns WHERE id = ?', [row.id]);
       renumberColumns(db, topRows(db).map(r => r.id));
+      log(db, 'column.delete', null, { name: row.name, moved: mine.length, to: target ? labelOf(db, target) : '' });
     });
     return { deleted: row.id, moved: mine.length };
   }
@@ -390,6 +498,7 @@
     const row = leafRow(db, id);
     const clean = R.cleanContract(contract);
     db.run('UPDATE columns SET contract = ? WHERE id = ?', [clean ? JSON.stringify(clean) : null, row.id]);
+    log(db, clean ? 'column.contract' : 'column.contract.remove', null, { name: labelOf(db, row) });
     return publicColumn(db, row.id);
   }
 
@@ -438,19 +547,49 @@
     if (result.confirm.length && !(options && options.confirmed === true)) throw fail('CONTRACT_CONFIRM', { spalte: labelOf(db, target) });
   }
 
+  function swimlaneRow(db, id) {
+    const row = selectOne(db, 'SELECT id, name, position FROM swimlanes WHERE id = ?', [Number(id)]);
+    if (!row) throw fail('SWIMLANE_NOT_FOUND');
+    return row;
+  }
+  const swimlaneName = (db, id) => (id == null ? '' : (selectOne(db, 'SELECT name FROM swimlanes WHERE id = ?', [id]) || { name: '' }).name);
+
+  /** Die Personen einer Karte setzen: ids ersetzt die Zuteilung. Ergibt { added, removed } als Namen (für den Verlauf). */
+  function setCardPeople(db, cardId, ids) {
+    const wanted = [...new Set((Array.isArray(ids) ? ids : []).map(Number))];
+    const all = new Map(selectAll(db, 'SELECT id, name FROM people').map(r => [r.id, r.name]));
+    for (const id of wanted) if (!all.has(id)) throw fail('PERSON_NOT_FOUND');
+    const have = selectAll(db, 'SELECT person_id FROM card_people WHERE card_id = ?', [cardId]).map(r => r.person_id);
+    const added = wanted.filter(id => !have.includes(id));
+    const removed = have.filter(id => !wanted.includes(id));
+    for (const id of removed) db.run('DELETE FROM card_people WHERE card_id = ? AND person_id = ?', [cardId, id]);
+    for (const id of added) db.run('INSERT INTO card_people (card_id, person_id) VALUES (?, ?)', [cardId, id]);
+    return { added: added.map(id => all.get(id)), removed: removed.map(id => all.get(id)) };
+  }
+
+  /** Eine neue Karte zuunterst in der Spalte. data: { title, description, dueDate, swimlaneId, people: [id…] }. */
   function createCard(db, columnId, data) {
     const column = leafRow(db, columnId);
     const d = data || {};
     const title = R.cleanTitle(d.title);
     if (!title) throw fail('TITLE_REQUIRED');
+    const due = R.cleanDate(d.dueDate);
+    const lane = d.swimlaneId == null || d.swimlaneId === '' ? null : swimlaneRow(db, d.swimlaneId).id;
     checkWip(db, column, null);
-    const now = clock();
-    const position = cardCount(db, column.id);
-    db.run('INSERT INTO cards (column_id, position, title, description, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
-      [column.id, position, title, String(d.description == null ? '' : d.description), now, now]);
-    return toCard(cardRow(db, lastId(db)));
+    return transaction(db, () => {
+      const now = clock();
+      const position = cardCount(db, column.id);
+      db.run('INSERT INTO cards (column_id, position, title, description, due_date, swimlane_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+        [column.id, position, title, String(d.description == null ? '' : d.description), due, lane, now, now]);
+      const id = lastId(db);
+      if (d.people) setCardPeople(db, id, d.people);
+      log(db, 'card.create', { id, title }, { column: labelOf(db, column) });
+      return publicCard(db, id);
+    });
   }
 
+  /** Ändert die genannten Felder einer Karte: title, description, dueDate ('JJJJ-MM-TT' oder null), swimlaneId (oder null),
+   *  people ([id…], ersetzt die Zuteilung). Jede Änderung steht im Verlauf. */
   function updateCard(db, id, patch) {
     const row = cardRow(db, id);
     const p = patch || {};
@@ -460,44 +599,160 @@
       if (!title) throw fail('TITLE_REQUIRED');
     }
     const description = 'description' in p ? String(p.description == null ? '' : p.description) : row.description;
-    if (title === row.title && description === row.description) return toCard(row);
-    db.run('UPDATE cards SET title = ?, description = ?, updated_at = ? WHERE id = ?', [title, description, clock(), row.id]);
-    return toCard(cardRow(db, row.id));
+    const due = 'dueDate' in p ? R.cleanDate(p.dueDate) : row.due_date || null;
+    const lane = 'swimlaneId' in p ? (p.swimlaneId == null || p.swimlaneId === '' ? null : swimlaneRow(db, p.swimlaneId).id) : (row.swimlane_id == null ? null : row.swimlane_id);
+    return transaction(db, () => {
+      const card = { id: row.id, title };
+      let changed = false;
+      if (title !== row.title) { changed = true; log(db, 'card.title', card, { from: row.title, to: title }); }
+      if (description !== row.description) { changed = true; log(db, 'card.description', card, { checklist: R.checklist(description) }); }
+      if (due !== (row.due_date || null)) { changed = true; log(db, 'card.due', card, { from: row.due_date || null, to: due }); }
+      if (lane !== (row.swimlane_id == null ? null : row.swimlane_id)) { changed = true; log(db, 'card.swimlane', card, { from: swimlaneName(db, row.swimlane_id), to: swimlaneName(db, lane) }); }
+      if ('people' in p) {
+        const delta = setCardPeople(db, row.id, p.people);
+        if (delta.added.length || delta.removed.length) { changed = true; log(db, 'card.people', card, delta); }
+      }
+      if (changed) db.run('UPDATE cards SET title = ?, description = ?, due_date = ?, swimlane_id = ?, updated_at = ? WHERE id = ?', [title, description, due, lane, clock(), row.id]);
+      return publicCard(db, row.id);
+    });
   }
 
-  /** Verschiebt eine Karte in die Spalte columnId (eine gewöhnliche Spalte oder ein Unterstatus) an die Stelle index (ohne
-   *  Angabe: ans Ende). Im Modus «durchsetzen» lehnt eine volle Spalte ab (WIP_LIMIT); innerhalb derselben Spalte gilt die
-   *  Limite nicht. Hat die Zielspalte einen Vertrag, muss die Karte ihn erfüllen (CONTRACT_…); Punkte, die die Person
-   *  bestätigt, gelten mit options = { confirmed: true } als bestätigt (sonst CONTRACT_CONFIRM). */
+  /** Verschiebt eine Karte in die Spalte columnId (eine gewöhnliche Spalte oder ein Unterstatus). options:
+   *  - swimlaneId: die Bahn, in die sie kommt (null: ohne Bahn); fehlt die Angabe, bleibt sie in ihrer Bahn.
+   *  - beforeId: vor diese Karte der Zielspalte; sonst index: die Stelle unter den Karten der Zielspalte in derselben Bahn
+   *    (gezählt ohne die Karte selbst); ohne beides ans Ende ihrer Bahn.
+   *  - confirmed: true bestätigt die Punkte des Vertrags der Zielspalte.
+   *  Im Modus «durchsetzen» lehnt eine volle Spalte ab (WIP_LIMIT); innerhalb derselben Spalte gilt die Limite nicht. Hat die
+   *  Zielspalte einen Vertrag, muss die Karte ihn erfüllen (CONTRACT_…). */
   function moveCard(db, id, columnId, index, options) {
     const row = cardRow(db, id);
     const target = leafRow(db, columnId);
+    const o = options || {};
+    const from = row.swimlane_id == null ? null : row.swimlane_id;
+    const lane = 'swimlaneId' in o ? (o.swimlaneId == null || o.swimlaneId === '' ? null : swimlaneRow(db, o.swimlaneId).id) : from;
     const same = target.id === row.column_id;
     if (!same) {
       checkWip(db, target, row.column_id);
-      enforceContract(db, row, target, options);
+      enforceContract(db, row, target, o);
     }
     transaction(db, () => {
-      const ids = cardIds(db, target.id).filter(x => x !== row.id);
+      const all = selectAll(db, 'SELECT id, swimlane_id FROM cards WHERE column_id = ? ORDER BY position, id', [target.id]).filter(c => c.id !== row.id);
+      const cell = all.filter(c => (c.swimlane_id == null ? null : c.swimlane_id) === lane);
       const n = Number(index);
-      const at = index == null || !Number.isInteger(n) ? ids.length : Math.max(0, Math.min(ids.length, n));
+      let anchor = null; // die Karte, vor die sie kommt
+      if (o.beforeId != null && all.some(c => c.id === Number(o.beforeId))) anchor = Number(o.beforeId);
+      else if (o.beforeId == null && index != null && Number.isInteger(n) && cell[Math.max(0, n)]) anchor = cell[Math.max(0, n)].id;
+      let at = all.length;
+      if (anchor != null) at = all.findIndex(c => c.id === anchor);
+      else if (cell.length) at = all.findIndex(c => c.id === cell[cell.length - 1].id) + 1; // hinter die letzte Karte ihrer Bahn
+      const ids = all.map(c => c.id);
       ids.splice(at, 0, row.id);
       renumberCards(db, target.id, ids);
+      if (lane !== from) {
+        db.run('UPDATE cards SET swimlane_id = ? WHERE id = ?', [lane, row.id]);
+        log(db, 'card.swimlane', row, { from: swimlaneName(db, from), to: swimlaneName(db, lane) });
+      }
       if (!same) {
         renumberCards(db, row.column_id, cardIds(db, row.column_id));
-        db.run('UPDATE cards SET updated_at = ? WHERE id = ?', [clock(), row.id]);
+        log(db, 'card.move', row, { from: labelOf(db, columnRow(db, row.column_id)), to: labelOf(db, target) });
       }
+      if (!same || lane !== from) db.run('UPDATE cards SET updated_at = ? WHERE id = ?', [clock(), row.id]);
     });
-    return toCard(cardRow(db, row.id));
+    return publicCard(db, row.id);
   }
 
   function deleteCard(db, id) {
     const row = cardRow(db, id);
     transaction(db, () => {
+      db.run('DELETE FROM card_people WHERE card_id = ?', [row.id]);
       db.run('DELETE FROM cards WHERE id = ?', [row.id]);
       renumberCards(db, row.column_id, cardIds(db, row.column_id));
+      log(db, 'card.delete', row, { column: labelOf(db, columnRow(db, row.column_id)) });
     });
     return { deleted: row.id };
+  }
+
+  // ---------- Personen ----------
+
+  function personRow(db, id) {
+    const row = selectOne(db, 'SELECT id, name, position FROM people WHERE id = ?', [Number(id)]);
+    if (!row) throw fail('PERSON_NOT_FOUND');
+    return row;
+  }
+  const publicPerson = row => ({ id: row.id, name: row.name, position: row.position, initials: R.initials(row.name) });
+
+  function createPerson(db, data) {
+    const name = R.cleanName(data && data.name);
+    if (!name) throw fail('NAME_REQUIRED');
+    const position = scalar(db, 'SELECT COALESCE(MAX(position), -1) + 1 AS p FROM people');
+    db.run('INSERT INTO people (name, position, created_at) VALUES (?, ?, ?)', [name, position, clock()]);
+    return publicPerson(personRow(db, lastId(db)));
+  }
+
+  function updatePerson(db, id, patch) {
+    const row = personRow(db, id);
+    const name = R.cleanName(patch && patch.name);
+    if (!name) throw fail('NAME_REQUIRED');
+    db.run('UPDATE people SET name = ? WHERE id = ?', [name, row.id]);
+    return publicPerson(personRow(db, row.id));
+  }
+
+  /** Löscht eine Person; ihre Karten bleiben, ohne sie. */
+  function deletePerson(db, id) {
+    const row = personRow(db, id);
+    const cards = scalar(db, 'SELECT COUNT(*) AS n FROM card_people WHERE person_id = ?', [row.id]);
+    transaction(db, () => {
+      db.run('DELETE FROM card_people WHERE person_id = ?', [row.id]);
+      db.run('DELETE FROM people WHERE id = ?', [row.id]);
+      selectAll(db, 'SELECT id FROM people ORDER BY position, id').forEach((r, i) => db.run('UPDATE people SET position = ? WHERE id = ?', [i, r.id]));
+    });
+    return { deleted: row.id, cards };
+  }
+
+  // ---------- Bahnen (Swimlanes): Zeilen quer über alle Spalten ----------
+
+  function renumberSwimlanes(db, ids) { ids.forEach((id, i) => db.run('UPDATE swimlanes SET position = ? WHERE id = ?', [i, id])); }
+
+  function createSwimlane(db, data) {
+    const name = R.cleanName(data && data.name);
+    if (!name) throw fail('NAME_REQUIRED');
+    const position = scalar(db, 'SELECT COALESCE(MAX(position), -1) + 1 AS p FROM swimlanes');
+    db.run('INSERT INTO swimlanes (name, position, created_at) VALUES (?, ?, ?)', [name, position, clock()]);
+    const row = swimlaneRow(db, lastId(db));
+    log(db, 'swimlane.create', null, { name });
+    return { id: row.id, name: row.name, position: row.position };
+  }
+
+  function updateSwimlane(db, id, patch) {
+    const row = swimlaneRow(db, id);
+    const name = R.cleanName(patch && patch.name);
+    if (!name) throw fail('NAME_REQUIRED');
+    db.run('UPDATE swimlanes SET name = ? WHERE id = ?', [name, row.id]);
+    return { id: row.id, name, position: row.position };
+  }
+
+  /** Stellt die Bahn an die Stelle index (0 = zuoberst). */
+  function moveSwimlane(db, id, index) {
+    const row = swimlaneRow(db, id);
+    const ids = listSwimlanes(db).map(r => r.id).filter(x => x !== row.id);
+    const n = Number(index);
+    ids.splice(Math.max(0, Math.min(ids.length, index != null && Number.isInteger(n) ? n : ids.length)), 0, row.id);
+    transaction(db, () => renumberSwimlanes(db, ids));
+    const now = swimlaneRow(db, row.id);
+    return { id: now.id, name: now.name, position: now.position };
+  }
+
+  /** Löscht eine Bahn; ihre Karten bleiben in ihren Spalten, ohne Bahn. */
+  function deleteSwimlane(db, id) {
+    const row = swimlaneRow(db, id);
+    const cards = scalar(db, 'SELECT COUNT(*) AS n FROM cards WHERE swimlane_id = ?', [row.id]);
+    transaction(db, () => {
+      db.run('UPDATE cards SET swimlane_id = NULL WHERE swimlane_id = ?', [row.id]);
+      db.run('DELETE FROM swimlanes WHERE id = ?', [row.id]);
+      renumberSwimlanes(db, listSwimlanes(db).map(r => r.id));
+      log(db, 'swimlane.delete', null, { name: row.name, cards });
+    });
+    return { deleted: row.id, cards };
   }
 
   // ---------- Struktur: die Spalten eines Boards (mit ihren Unterstatus) ohne seine Karten ----------
@@ -559,6 +814,7 @@
         if (c.subs.length && R.wipState(mine.reduce((n, k) => n + lists[k].length, 0), c.wipLimit) === 'over') over.push(c.name);
         for (const k of mine) if (R.wipState(lists[k].length, leaves[k].wipLimit) === 'over') over.push(leaves[k].label);
       });
+      log(db, 'structure.apply', null, { from: s.name, columns: topIds.length, moved });
       return { columns: topIds.length, replaced: oldTop.length, moved, over };
     });
   }
@@ -568,6 +824,7 @@
     getBoard, setBoardName, setWipMode, counts,
     createColumn, updateColumn, moveColumn, deleteColumn, splitColumn, unsplitColumn, setContract,
     createCard, updateCard, moveCard, deleteCard, checkMove,
+    createPerson, updatePerson, deletePerson, createSwimlane, updateSwimlane, moveSwimlane, deleteSwimlane, listHistory,
     getStructure, applyStructure,
   };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -683,6 +683,404 @@ section('Das eigene Kanban bauen: mitgelieferte Strukturen, Board-Check, Struktu
   await s.close();
 });
 
+// ---------- v0.4.0: Termine, Personen, Bahnen, Suche und Filter, Verlauf, Drucken, Export ----------
+
+const R = globalThis.FollowUpRules;
+const TODAY = R.isoDate();
+const YESTERDAY = R.addDays(TODAY, -1);
+const IN_3_DAYS = R.addDays(TODAY, 3);
+const IN_30_DAYS = R.addDays(TODAY, 30);
+
+/** Legt über den Dialog Einträge an (Personen, Bahnen): Menüpunkt, Namen. */
+async function manage(page, menuId, names) {
+  await menu(page, menuId);
+  const d = dialog(page);
+  for (const name of names) {
+    await d.locator('input[name=newName]').fill(name);
+    await d.locator('input[name=newName]').press('Enter');
+    await d.locator('.manage-list input[type=text]').last().waitFor();
+    await page.waitForFunction(n => [...document.querySelectorAll('dialog[open] .manage-list input[type=text]')].some(i => i.value === n), name);
+  }
+  return d;
+}
+const closeDialog = d => d.locator('button', { hasText: 'Schliessen' }).click();
+
+/** Öffnet eine Karte, setzt Felder, speichert. fields: { due, people: [Namen], swimlane, description }. */
+async function editCard(page, title, fields) {
+  await card(page, title).click();
+  const d = dialog(page);
+  await d.locator('.nn-editor').waitFor();
+  if ('due' in fields) await d.locator('input[name=due]').fill(fields.due);
+  for (const name of fields.people || []) await d.locator('.person-choice', { hasText: name }).locator('input').check();
+  if (fields.swimlane) await d.locator('select[name=swimlane]').selectOption({ label: fields.swimlane });
+  if (fields.description) await d.locator('.nn-editor textarea').first().fill(fields.description);
+  await d.locator('button[type=submit]').click();
+  await page.locator('dialog[open].card-dialog').waitFor({ state: 'detached' });
+}
+
+section('Termine und Personen: im Kartendialog setzen, auf der Karte sehen', async () => {
+  const s = await open();
+  const { page } = s;
+  await page.click('#emptySimpleBtn');
+  for (const t of ['Offerte', 'Rechnung']) await addCard(page, 'Zu erledigen', t);
+  await addCard(page, 'Erledigt', 'Alt');
+
+  // ohne Personen: der Kartendialog sagt, wo sie entstehen
+  await card(page, 'Offerte').click();
+  assert.match(await dialog(page).locator('.card-people-field .hint').textContent(), /Noch keine Personen/);
+  await dialog(page).locator('button', { hasText: 'Abbrechen' }).click();
+
+  let d = await manage(page, 'peopleBtn', ['Anna Keller', 'Beat Meier']);
+  await d.locator('input[name=newName]').fill('  ');
+  await d.locator('button', { hasText: 'Person anlegen' }).click();
+  assert.equal(await d.locator('.form-error').first().textContent(), 'Bitte einen Namen eingeben.');
+  await closeDialog(d);
+
+  await editCard(page, 'Offerte', { due: YESTERDAY, people: ['Anna Keller', 'Beat Meier'] });
+  await card(page, 'Offerte').locator('.card-due').waitFor();
+  assert.equal(await card(page, 'Offerte').locator('.card-due').getAttribute('data-state'), 'overdue');
+  assert.match(await card(page, 'Offerte').locator('.card-due').getAttribute('title'), /überfällig$/);
+  assert.deepEqual(await card(page, 'Offerte').locator('.person-badge').allTextContents(), ['AK', 'BM']);
+  assert.equal(await card(page, 'Offerte').locator('.person-badge').first().getAttribute('title'), 'Anna Keller');
+  await editCard(page, 'Rechnung', { due: TODAY, people: ['Beat Meier'] });
+  assert.equal(await card(page, 'Rechnung').locator('.card-due').getAttribute('data-state'), 'today');
+  await editCard(page, 'Alt', { due: YESTERDAY });
+  assert.equal(await card(page, 'Alt').locator('.card-due').getAttribute('data-state'), 'done', 'in einer Erledigt-Spalte ist nichts überfällig');
+
+  // der Dialog zeigt den Stand wieder; ein geänderter Termin allein zählt als Änderung (Esc fragt)
+  await card(page, 'Offerte').click();
+  d = dialog(page);
+  assert.equal(await d.locator('input[name=due]').inputValue(), YESTERDAY);
+  assert.deepEqual(await d.locator('input[name=person]').evaluateAll(l => l.map(x => x.checked)), [true, true]);
+  await d.locator('input[name=due]').fill(IN_30_DAYS);
+  await page.keyboard.press('Escape');
+  assert.equal(await dialog(page).locator('.dialog-lead').textContent(), 'Die Änderungen verwerfen?');
+  await dialog(page).locator('button[type=submit]').click(); // verwerfen
+  await page.locator('dialog[open]').waitFor({ state: 'detached' });
+  assert.equal(await card(page, 'Offerte').locator('.card-due').getAttribute('data-state'), 'overdue');
+
+  // umbenennen und löschen: die Karten folgen
+  await menu(page, 'peopleBtn');
+  d = dialog(page);
+  await d.locator('.manage-list input[type=text]').first().fill('Anna Zeller');
+  await d.locator('.manage-list input[type=text]').first().press('Tab');
+  await d.locator('.manage-list li').nth(1).locator('button', { hasText: 'Löschen' }).click();
+  await dialog(page).locator('button[type=submit]').click();
+  await page.waitForFunction(() => document.querySelectorAll('dialog[open] .manage-list li').length === 1);
+  await closeDialog(d);
+  await page.waitForFunction(() => document.querySelectorAll('.person-badge').length === 1);
+  assert.deepEqual([await page.locator('.person-badge').textContent(), await page.locator('.person-badge').getAttribute('title')], ['AZ', 'Anna Zeller']);
+
+  await saved(page);
+  await page.reload();
+  await ready(page);
+  assert.deepEqual(await page.locator('.card-due').evaluateAll(l => l.map(x => x.dataset.state)), ['overdue', 'today', 'done']);
+  await s.close();
+});
+
+section('Bahnen quer: ein Raster über alle Spalten', async () => {
+  const s = await open();
+  const { page } = s;
+  await page.click('#emptySimpleBtn');
+  for (const t of ['a', 'b']) await addCard(page, 'Zu erledigen', t);
+  assert.equal(await page.locator('.board-lanes').count(), 0);
+  await closeDialog(await manage(page, 'swimlanesBtn', ['Kunde Alpha', 'Intern']));
+  await page.locator('.board-lanes').waitFor();
+  assert.deepEqual(await page.locator('.swimlane-name').allTextContents(), ['Kunde Alpha', 'Intern', 'Ohne Bahn']);
+  assert.deepEqual(await page.locator('.swimlane-count').allTextContents(), ['0 Karten', '0 Karten', '2 Karten'], 'bestehende Karten stehen ohne Bahn zuunterst');
+
+  const cell = (col, lane) => column(page, col).locator(`[data-swimlane="${lane}"]`);
+  const cells = () => page.evaluate(() => Object.fromEntries([...document.querySelectorAll('.lane-cell')].map(c => [
+    c.closest('.column').querySelector('.column-name').textContent + '|' + (document.querySelector(`.swimlane-title[data-swimlane="${c.dataset.swimlane}"] .swimlane-name`).textContent),
+    [...c.querySelectorAll('.card-title')].map(x => x.textContent)]).filter(([, cards]) => cards.length)));
+  const lanes = await page.evaluate(() => [...document.querySelectorAll('.swimlane-title')].map(x => x.dataset.swimlane));
+
+  // Karten in einem Feld anlegen; der Fokus bleibt im Feld
+  const input = cell('Zu erledigen', lanes[0]).locator('.add-card input');
+  await input.fill('x');
+  await input.press('Enter');
+  await cell('Zu erledigen', lanes[0]).locator('.card', { hasText: 'x' }).waitFor();
+  await page.keyboard.type('y');
+  await page.keyboard.press('Enter');
+  await cell('Zu erledigen', lanes[0]).locator('.card', { hasText: 'y' }).waitFor();
+  assert.deepEqual(await cells(), { 'Zu erledigen|Kunde Alpha': ['x', 'y'], 'Zu erledigen|Ohne Bahn': ['a', 'b'] });
+
+  // das Raster: die Felder einer Bahn stehen in allen Spalten auf einer Höhe, der Titel reicht über alle Spalten
+  const look = await page.evaluate(() => {
+    const tops = lane => [...document.querySelectorAll(`.lane-cell[data-swimlane="${lane}"]`)].map(c => Math.round(c.getBoundingClientRect().top));
+    const lanes = [...document.querySelectorAll('.swimlane-title')].map(x => x.dataset.swimlane);
+    const title = document.querySelector('.swimlane-title').getBoundingClientRect();
+    const first = document.querySelector('.column:first-of-type').getBoundingClientRect();
+    const last = [...document.querySelectorAll('.column')].pop().getBoundingClientRect();
+    return { aligned: lanes.every(l => new Set(tops(l)).size === 1), ordered: tops(lanes[0])[0] < tops(lanes[1])[0] && tops(lanes[1])[0] < tops(lanes[2])[0],
+      spans: Math.abs(title.left - first.left) < 2 && Math.abs(title.right - last.right) < 2 };
+  });
+  assert.deepEqual(look, { aligned: true, ordered: true, spans: true });
+
+  // ziehen: in eine andere Bahn derselben Spalte, in eine andere Spalte und Bahn; die Limite zählt je Spalte über alle Bahnen
+  await card(page, 'a').dragTo(cell('Zu erledigen', lanes[1]).locator('.cards'));
+  await cell('Zu erledigen', lanes[1]).locator('.card', { hasText: 'a' }).waitFor();
+  await card(page, 'x').dragTo(cell('In Arbeit', lanes[1]).locator('.cards'));
+  await cell('In Arbeit', lanes[1]).locator('.card', { hasText: 'x' }).waitFor();
+  await card(page, 'b').dragTo(card(page, 'x'), { targetPosition: { x: 30, y: 4 } }); // vor «x»
+  await page.waitForFunction(() => document.querySelectorAll('.column:nth-of-type(2) .card').length === 2);
+  assert.deepEqual(await cells(), { 'Zu erledigen|Kunde Alpha': ['y'], 'Zu erledigen|Intern': ['a'], 'In Arbeit|Intern': ['b', 'x'] });
+  assert.equal((await seen(page))[1].wip, '2 / 3');
+
+  // Tastatur: Alt+Pfeile bleiben in der Bahn
+  await card(page, 'y').focus();
+  await page.keyboard.press('Alt+ArrowRight');
+  await cell('In Arbeit', lanes[0]).locator('.card', { hasText: 'y' }).waitFor();
+  assert.equal(await page.evaluate(() => document.activeElement.querySelector('.card-title').textContent), 'y');
+  // der Kartendialog wechselt die Bahn
+  await editCard(page, 'y', { swimlane: 'Ohne Bahn' });
+  await cell('In Arbeit', '').locator('.card', { hasText: 'y' }).waitFor();
+  assert.deepEqual(await cells(), { 'Zu erledigen|Intern': ['a'], 'In Arbeit|Intern': ['b', 'x'], 'In Arbeit|Ohne Bahn': ['y'] });
+
+  // mit einer unterteilten Spalte: jeder Unterstatus hat sein Feld je Bahn
+  await columnMenu(page, 'In Arbeit', 'Unterteilen');
+  await dialog(page).locator('button[type=submit]').click();
+  await page.locator('.subcolumn').first().waitFor();
+  assert.equal(await page.locator('.subcolumn .lane-cell').count(), 6);
+  assert.deepEqual(await page.locator(`.subcolumn:first-of-type [data-swimlane="${lanes[1]}"] .card-title`).allTextContents(), ['b', 'x']);
+  const split = await page.evaluate(lane => {
+    const [l, r] = [...document.querySelectorAll(`.subcolumn [data-swimlane="${lane}"]`)].map(c => c.getBoundingClientRect());
+    const other = document.querySelector(`.column:first-of-type [data-swimlane="${lane}"]`).getBoundingClientRect();
+    return Math.abs(l.top - r.top) < 1 && Math.abs(l.top - other.top) < 1 && r.left >= l.right - 1;
+  }, lanes[1]);
+  assert.ok(split, 'die Felder der Unterstatus stehen nebeneinander auf der Höhe ihrer Bahn');
+
+  // ordnen und löschen: ohne Bahnen ist das Board wieder eine Zeile, die Karten bleiben
+  await saved(page);
+  await page.reload();
+  await ready(page);
+  await menu(page, 'swimlanesBtn');
+  const d = dialog(page);
+  await d.locator('.manage-list li').nth(1).locator('button', { hasText: '↑' }).click();
+  await page.waitForFunction(() => document.querySelector('dialog[open] .manage-list input').value === 'Intern');
+  for (let i = 0; i < 2; i++) {
+    await d.locator('.manage-list li').first().locator('button', { hasText: 'Löschen' }).click();
+    await dialog(page).locator('button[type=submit]').click();
+    await page.waitForFunction(n => document.querySelectorAll('dialog[open] .manage-list li[data-id]').length === n, 1 - i);
+  }
+  await closeDialog(d);
+  await page.locator('.board-lanes').waitFor({ state: 'detached' });
+  assert.equal(await page.locator('.swimlane-title').count(), 0);
+  assert.deepEqual((await seen(page)).map(c => [c.name, c.cards.slice().sort()]), [['Zu erledigen', ['a']], ['In Arbeit', ['b', 'x', 'y']], ['Erledigt', []]]);
+  await s.close();
+});
+
+section('Suche und Filter', async () => {
+  const s = await open();
+  const { page } = s;
+  assert.ok(await page.locator('#filterbar').isHidden(), 'ohne Spalten keine Filterleiste');
+  await page.click('#emptySimpleBtn');
+  await closeDialog(await manage(page, 'peopleBtn', ['Anna Keller', 'Beat Meier']));
+  for (const t of ['Offerte Alpha', 'Rechnung Beta', 'Website']) await addCard(page, 'Zu erledigen', t);
+  await addCard(page, 'In Arbeit', 'Logo');
+  await editCard(page, 'Offerte Alpha', { due: YESTERDAY, people: ['Anna Keller'], description: 'Preise für **Kunde Müller**' });
+  await editCard(page, 'Rechnung Beta', { due: IN_3_DAYS, people: ['Beat Meier'] });
+  await editCard(page, 'Logo', { due: IN_30_DAYS, people: ['Anna Keller'] });
+  const shown = () => page.locator('.card-title').allTextContents();
+  const count = () => page.locator('#filterCount').textContent();
+  assert.equal(await count(), '');
+  assert.ok(await page.locator('#filterResetBtn').isHidden());
+
+  // suchen: «/» setzt den Cursor ins Feld; Titel, Beschreibung und Personen, jedes Wort muss vorkommen
+  await page.locator('#board').click({ position: { x: 1100, y: 400 } });
+  await page.keyboard.press('/');
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'searchInput');
+  await page.keyboard.type('rech');
+  await page.waitForFunction(() => document.querySelectorAll('.card').length === 1);
+  assert.deepEqual([await shown(), await count()], [['Rechnung Beta'], '1 von 4 Karten']);
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'searchInput', 'beim Tippen bleibt der Cursor im Suchfeld');
+  await page.fill('#searchInput', 'müller preise');
+  await page.waitForFunction(() => document.querySelector('.card-title').textContent === 'Offerte Alpha');
+  await page.fill('#searchInput', 'anna');
+  await page.waitForFunction(() => document.querySelectorAll('.card').length === 2);
+  assert.deepEqual(await shown(), ['Offerte Alpha', 'Logo']);
+  // der Filter blendet nur aus: Zähler und Limiten rechnen mit allen Karten
+  assert.deepEqual((await seen(page)).map(c => c.wip), ['3', '1 / 3', '0']);
+  assert.equal(await page.locator('#counts').textContent(), '3 Spalten · 4 Karten');
+  await page.locator('#searchInput').press('Escape'); // leert die Suche
+  await page.waitForFunction(() => document.querySelectorAll('.card').length === 4);
+
+  // nach Person und Termin; beides zusammen
+  await page.selectOption('#filterPerson', { label: 'Beat Meier' });
+  await page.waitForFunction(() => document.querySelectorAll('.card').length === 1);
+  assert.deepEqual(await shown(), ['Rechnung Beta']);
+  await page.selectOption('#filterPerson', { label: 'Ohne Person' });
+  await page.waitForFunction(() => document.querySelector('.card-title').textContent === 'Website');
+  await page.selectOption('#filterPerson', { label: 'Alle Personen' });
+  const due = async value => { await page.selectOption('#filterDue', value); await page.waitForFunction(v => document.getElementById('filterDue').value === v && document.getElementById('filterbar').classList.contains('filter-active') === (v !== ''), value); return shown(); };
+  assert.deepEqual(await due('overdue'), ['Offerte Alpha']);
+  assert.deepEqual(await due('week'), ['Offerte Alpha', 'Rechnung Beta']);
+  assert.deepEqual(await due('has'), ['Offerte Alpha', 'Rechnung Beta', 'Logo']);
+  assert.deepEqual(await due('none'), ['Website']);
+  await due('has');
+  await page.selectOption('#filterPerson', { label: 'Anna Keller' });
+  await page.waitForFunction(() => document.querySelectorAll('.card').length === 2);
+  assert.deepEqual([await shown(), await count()], [['Offerte Alpha', 'Logo'], '2 von 4 Karten']);
+
+  // mit Filter verschieben: die ausgeblendeten Karten bleiben, wo sie sind
+  await card(page, 'Logo').dragTo(column(page, 'Zu erledigen').locator('.cards'));
+  await page.waitForFunction(() => document.querySelectorAll('.column:first-child .card').length === 2);
+  await page.click('#filterResetBtn');
+  await page.waitForFunction(() => document.querySelectorAll('.card').length === 4);
+  assert.deepEqual([await count(), await page.inputValue('#searchInput'), await page.inputValue('#filterDue')], ['', '', '']);
+  assert.deepEqual((await short(page))['Zu erledigen'].slice().sort(), ['Logo', 'Offerte Alpha', 'Rechnung Beta', 'Website']);
+  // eine gelöschte Person fällt aus dem Filter
+  await page.selectOption('#filterPerson', { label: 'Beat Meier' });
+  await menu(page, 'peopleBtn');
+  await dialog(page).locator('.manage-list li').nth(1).locator('button', { hasText: 'Löschen' }).click();
+  await dialog(page).locator('button[type=submit]').click();
+  await page.waitForFunction(() => document.querySelectorAll('dialog[open] .manage-list li').length === 1);
+  await closeDialog(dialog(page));
+  await page.waitForFunction(() => document.querySelectorAll('.card').length === 4);
+  assert.equal(await page.inputValue('#filterPerson'), '');
+  await s.close();
+});
+
+section('Verlauf: des Boards und der Karte', async () => {
+  const s = await open();
+  const { page } = s;
+  await page.click('#emptySimpleBtn');
+  // «Dein Name» steht neben den Änderungen
+  await menu(page, 'settingsBtn');
+  await dialog(page).locator('input[name=author]').fill('Tina Muster');
+  await dialog(page).locator('button[type=submit]').click();
+  await page.locator('dialog[open]').waitFor({ state: 'detached' });
+  await closeDialog(await manage(page, 'peopleBtn', ['Anna Keller']));
+  await addCard(page, 'Zu erledigen', 'Offerte');
+  await addCard(page, 'Zu erledigen', 'Rechnung');
+  await editCard(page, 'Offerte', { due: '2026-12-24', people: ['Anna Keller'], description: '- [x] eins\n- [ ] zwei' });
+  await card(page, 'Offerte').dragTo(column(page, 'In Arbeit').locator('.cards'));
+  await column(page, 'In Arbeit').locator('.card', { hasText: 'Offerte' }).waitFor();
+  await card(page, 'Rechnung').focus();
+  await page.keyboard.press('Delete');
+  await dialog(page).locator('button[type=submit]').click();
+  await card(page, 'Rechnung').waitFor({ state: 'detached' });
+
+  await menu(page, 'historyBtn');
+  let d = dialog(page);
+  await d.locator('.history-item').first().waitFor();
+  const lines = await d.locator('.history-what').allTextContents();
+  assert.deepEqual(lines, [
+    'Rechnung: gelöscht aus «Zu erledigen»',
+    'Offerte: verschoben von «Zu erledigen» nach «In Arbeit»',
+    'Offerte: zugeteilt: Anna Keller',
+    'Offerte: Termin geändert von kein Termin auf 24.12.2026',
+    'Offerte: Beschreibung geändert (Checkliste 1 von 2)',
+    'Rechnung: angelegt in «Zu erledigen»',
+    'Offerte: angelegt in «Zu erledigen»',
+    'Struktur von «Einfaches Kanban» übernommen (3 Spalten)',
+  ]);
+  const when = await d.locator('.history-when').allTextContents();
+  assert.ok(when.slice(0, 7).every(w => / · Tina Muster$/.test(w)), when.join('|'));
+  assert.ok(!/Tina/.test(when[7]), 'vor «Dein Name» steht niemand');
+  await d.locator('input[type=search]').fill('rechnung');
+  assert.equal(await d.locator('.history-item').count(), 2);
+  await closeDialog(d);
+
+  // der Verlauf einer Karte in ihrem Dialog
+  await card(page, 'Offerte').click();
+  d = dialog(page);
+  await d.locator('.card-history summary').click();
+  await d.locator('.card-history .history-item').first().waitFor();
+  assert.deepEqual(await d.locator('.card-history .history-what').allTextContents(), [
+    'verschoben von «Zu erledigen» nach «In Arbeit»', 'zugeteilt: Anna Keller', 'Termin geändert von kein Termin auf 24.12.2026',
+    'Beschreibung geändert (Checkliste 1 von 2)', 'angelegt in «Zu erledigen»']);
+  await d.locator('button', { hasText: 'Abbrechen' }).click();
+
+  // der Verlauf liegt in der Datei
+  await saved(page);
+  await page.reload();
+  await ready(page);
+  await menu(page, 'historyBtn');
+  await dialog(page).locator('.history-item').first().waitFor();
+  assert.equal(await dialog(page).locator('.history-item').count(), 8);
+  await closeDialog(dialog(page));
+  await s.close();
+});
+
+section('Drucken und Export', async () => {
+  const s = await open();
+  const { page } = s;
+  await page.click('#emptySimpleBtn');
+  await menu(page, 'settingsBtn');
+  await dialog(page).locator('input[name=name]').fill('Projekt Alpha');
+  await dialog(page).locator('button[type=submit]').click();
+  await page.waitForFunction(() => document.getElementById('boardName').textContent === 'Projekt Alpha');
+  await closeDialog(await manage(page, 'peopleBtn', ['Anna Keller']));
+  await addCard(page, 'Zu erledigen', 'Offerte');
+  await addCard(page, 'Zu erledigen', 'Website');
+  await addCard(page, 'In Arbeit', 'Logo');
+  await editCard(page, 'Offerte', { due: YESTERDAY, people: ['Anna Keller'], description: '## Preise\n\n- [x] rechnen\n- [ ] senden\n\n<script>window.__xss = 1</script>' });
+  await page.evaluate(() => { window.__printed = 0; window.print = () => { window.__printed++; }; });
+  assert.ok(await page.locator('#printRoot').isHidden(), 'auf dem Bildschirm ist das Druckdokument verborgen');
+
+  // drucken ohne Beschreibungen: eine Zeile je Karte, nach Spalten
+  await menu(page, 'printBtn');
+  let d = dialog(page);
+  assert.equal(await d.locator('.dialog-lead').textContent(), 'Gedruckt werden alle Karten, nach Spalten geordnet.');
+  await d.locator('button[type=submit]').click();
+  await page.waitForFunction(() => window.__printed === 1);
+  await page.emulateMedia({ media: 'print' });
+  assert.ok(await page.locator('#printRoot').isVisible());
+  assert.ok(await page.locator('#app').isHidden(), 'auf dem Papier steht nur das Dokument');
+  assert.equal(await page.locator('#printRoot h1').textContent(), 'Projekt Alpha');
+  assert.match(await page.locator('#printRoot .print-head p').textContent(), /· 3 Karten$/);
+  assert.deepEqual(await page.locator('#printRoot h2').allTextContents(), ['Zu erledigen', 'In Arbeit (höchstens 3)', 'Erledigt']);
+  assert.deepEqual(await page.locator('#printRoot .print-title').allTextContents(), ['Offerte', 'Website', 'Logo']);
+  assert.match(await page.locator('#printRoot .print-meta').first().textContent(), /^Termin \d\d\.\d\d\.\d{4} · Personen: Anna Keller · Checkliste: 1 von 2 erledigt · überfällig$/);
+  assert.equal(await page.locator('#printRoot .print-empty').textContent(), 'Keine Karten.');
+  assert.equal(await page.locator('#printRoot .print-description').count(), 0);
+  await page.emulateMedia({ media: 'screen' });
+
+  // mit Beschreibungen und Filter (Ctrl+P): gezeichnetes Markdown, nur was der Filter zeigt
+  await page.fill('#searchInput', 'offerte');
+  await page.waitForFunction(() => document.querySelectorAll('.card').length === 1);
+  await page.locator('#board').click({ position: { x: 1100, y: 500 } });
+  await page.keyboard.press('Control+p');
+  d = dialog(page);
+  assert.equal(await d.locator('.dialog-lead').textContent(), 'Gedruckt werden die Karten, die der Filter zeigt, nach Spalten geordnet.');
+  await d.locator('input[name=descriptions]').check();
+  await d.locator('button[type=submit]').click();
+  await page.waitForFunction(() => window.__printed === 2);
+  await page.emulateMedia({ media: 'print' });
+  assert.deepEqual(await page.locator('#printRoot .print-title').allTextContents(), ['Offerte']);
+  assert.match(await page.locator('#printRoot .print-head p').textContent(), /gefiltert: 1 von 3 Karten$/);
+  assert.equal(await page.locator('#printRoot .print-description h2').textContent(), 'Preise');
+  assert.equal(await page.locator('#printRoot .print-description input[type=checkbox]').count(), 2);
+  assert.equal(await page.locator('#printRoot script').count(), 0);
+  assert.equal(await page.evaluate(() => window.__xss), undefined);
+  await page.emulateMedia({ media: 'screen' });
+
+  // Export: alle Karten, unabhängig vom Filter
+  await menu(page, 'exportBtn');
+  let [download] = await Promise.all([page.waitForEvent('download'), dialog(page).locator('button[type=submit]').click()]);
+  assert.equal(download.suggestedFilename(), 'Projekt Alpha.md');
+  const mdFile = path.join(TMP, 'export.md');
+  await download.saveAs(mdFile);
+  const md = fs.readFileSync(mdFile, 'utf8');
+  assert.ok(md.startsWith('# Projekt Alpha\n\n## Zu erledigen\n\n### Offerte\n\n_Termin '), md);
+  assert.ok(md.includes('Personen: Anna Keller · Checkliste: 1 von 2 erledigt_\n\n## Preise\n\n- [x] rechnen\n- [ ] senden'), md);
+  assert.ok(md.includes('### Website\n\n## In Arbeit (höchstens 3)\n\n### Logo\n\n## Erledigt\n\n_Keine Karten._\n'), md);
+  await menu(page, 'exportBtn');
+  await dialog(page).locator('input[value=csv]').check();
+  [download] = await Promise.all([page.waitForEvent('download'), dialog(page).locator('button[type=submit]').click()]);
+  assert.equal(download.suggestedFilename(), 'Projekt Alpha.csv');
+  const csvFile = path.join(TMP, 'export.csv');
+  await download.saveAs(csvFile);
+  const csv = fs.readFileSync(csvFile, 'utf8');
+  assert.equal(csv.charCodeAt(0), 0xFEFF);
+  const rows = csv.slice(1).split('\r\n').filter(Boolean);
+  assert.equal(rows.length, 4);
+  assert.equal(rows[0], 'Karte;Spalte;Unterstatus;Bahn;Termin;Personen;Checkliste erledigt;Checkliste Punkte;Beschreibung;Angelegt;Geändert');
+  assert.ok(csv.includes(`Offerte;Zu erledigen;;;${YESTERDAY};Anna Keller;1;2;"## Preise`), csv);
+  await s.close();
+});
+
 section('Struktur übernehmen: leeres Board bekommt die Spalten, keine Karten', async () => {
   const vorlage = boardFile('Vorlage.sqlite', 'Team-Vorlage', [
     { name: 'Eingang', cards: ['fremd 1', 'fremd 2'] }, { name: 'Umsetzung', wipLimit: 2, cards: ['fremd 3'] }, { name: 'Abnahme', wipLimit: 1 }, { name: 'Fertig', isDone: true }], 'block');
@@ -905,7 +1303,7 @@ section('Sprachen: Englisch vollständig, Wechsel bleibt', async () => {
   await addCard(page, 'Zu erledigen', 'eins');
   // jeder deutsche Text der Seite (auch geöffnete Dialoge und die Hilfe) hat eine englische Fassung
   // jeder feste Text der Seite (Kopf, Menü, Hilfe, Startfehler) hat eine englische Fassung; die Texte aus dem Code prüft test/core.cjs
-  const untranslated = await page.evaluate(() => ['.topbar', '#helpDialog', '#bootError'].flatMap(sel => NoNotesI18n.collect(document.querySelector(sel)))
+  const untranslated = await page.evaluate(() => ['.topbar', '#filterbar', '#helpDialog', '#bootError'].flatMap(sel => NoNotesI18n.collect(document.querySelector(sel)))
     .filter(k => !NoNotesI18n.variants(k).length));
   assert.deepEqual(untranslated, []);
 

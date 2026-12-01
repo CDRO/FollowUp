@@ -8,7 +8,7 @@ const { ROOT, assert, section, run, throwsCode } = require('./lib.cjs');
 
 // Die Browser-Dateien sind IIFEs auf window; in Node ist das globalThis.
 globalThis.window = globalThis;
-for (const f of ['vendor/nonotes/packages/core/i18n.js', 'packages/core/rules.js', 'packages/core/templates.js', 'packages/core/backend.js', 'packages/data/db.js']) {
+for (const f of ['vendor/nonotes/packages/core/i18n.js', 'packages/core/rules.js', 'packages/core/templates.js', 'packages/core/export.js', 'packages/core/backend.js', 'packages/data/db.js']) {
   require(path.join(ROOT, f));
 }
 const initSqlJs = require(path.join(ROOT, 'vendor/nonotes/vendor/sql.js/sql-asm.js'));
@@ -70,7 +70,7 @@ section('Datenschicht: Board, Spalten, Karten', () => {
   const { db, offen, arbeit, fertig } = sample();
   let board = DB.getBoard(db);
   assert.equal(board.name, 'Muster');
-  assert.equal(board.schema, 3);
+  assert.equal(board.schema, DB.SCHEMA);
   assert.match(board.id, /.{8,}/);
   assert.deepEqual(names(db), ['Offen', 'In Arbeit', 'Fertig']);
   assert.deepEqual(DB.counts(db), { columns: 3, cards: 4 });
@@ -153,7 +153,7 @@ section('Datenschicht: Datei schreiben, öffnen, ablehnen', () => {
   throwsCode(() => DB.open(SQL, fremd.export()), 'NOT_FOLLOWUP_FILE');
   db.run('PRAGMA user_version = 99');
   const err = throwsCode(() => DB.open(SQL, DB.exportBytes(db)), 'SCHEMA_TOO_NEW');
-  assert.deepEqual(err.params, { version: 99, unterstuetzt: 3 });
+  assert.deepEqual(err.params, { version: 99, unterstuetzt: DB.SCHEMA });
   db.close();
 });
 
@@ -342,7 +342,7 @@ section('Schema 2 (v0.2.0) wird beim Öffnen angehoben', () => {
   const db = DB.open(SQL, old.export());
   old.close();
   const col = DB.getBoard(db).columns[0];
-  assert.equal(DB.getBoard(db).schema, 3);
+  assert.equal(DB.getBoard(db).schema, DB.SCHEMA);
   assert.deepEqual(col.subs.map(x => [x.name, x.wipLimit, x.contract, x.cards.map(c => [c.title, c.checklist])]), [['In Progress', null, null, []], ['Ready', 2, null, [['a', { total: 2, done: 1 }]]]]);
   db.close();
 });
@@ -359,7 +359,7 @@ section('Schema 1 (v0.1.0) wird beim Öffnen angehoben', () => {
   const db = DB.open(SQL, old.export());
   old.close();
   const board = DB.getBoard(db);
-  assert.deepEqual([board.id, board.name, board.schema, board.wipMode], ['alt-1', 'Altes Board', 3, 'block']);
+  assert.deepEqual([board.id, board.name, board.schema, board.wipMode], ['alt-1', 'Altes Board', DB.SCHEMA, 'block']);
   assert.deepEqual(board.columns.map(c => [c.name, c.wipLimit, c.parentId, c.subs.length, c.cards.map(x => x.title)]), [['Offen', null, null, 0, ['a']], ['Doing', 2, null, 0, ['b']]]);
   DB.splitColumn(db, 2, [{ name: 'In Progress' }, { name: 'Ready' }]);
   DB.setContract(db, 1, { rules: ['description'], confirm: ['Geprüft'] }); // Schema 3: Verträge
@@ -501,6 +501,233 @@ section('Mitgelieferte Strukturen und Board-Check', () => {
   db.close();
 });
 
+section('Regeln: Termine, Kürzel, Suche und Filter', () => {
+  assert.equal(R.cleanDate(''), null);
+  assert.equal(R.cleanDate(null), null);
+  assert.equal(R.cleanDate(' 2026-12-31 '), '2026-12-31');
+  assert.equal(R.cleanDate('2028-02-29'), '2028-02-29');
+  for (const bad of ['31.12.2026', '2026-13-01', '2026-02-30', '2027-02-29', '2026-1-1', 'morgen', 20261231]) throwsCode(() => R.cleanDate(bad), 'INVALID_DATE');
+  assert.equal(R.isoDate(new Date(2026, 11, 1, 23, 59)), '2026-12-01', 'das Datum des Geräts, nicht UTC');
+  assert.equal(R.addDays('2026-12-28', 7), '2027-01-04');
+  const today = '2026-12-01';
+  assert.deepEqual(['', '2026-11-30', '2026-12-01', '2026-12-02', '2026-12-08', '2026-12-09'].map(d => R.dueState(d || null, today, false)), ['none', 'overdue', 'today', 'soon', 'soon', 'later']);
+  assert.equal(R.dueState('2026-11-30', today, true), 'done', 'in einer Erledigt-Spalte ist nichts überfällig');
+  assert.deepEqual(['Anna Keller', 'beat', 'Zoë  de la Cruz', 'X', ''].map(R.initials), ['AK', 'BE', 'ZD', 'X', '?']);
+
+  assert.deepEqual(R.cleanFilter(null), { q: '', person: null, due: '' });
+  assert.deepEqual(R.cleanFilter({ q: '  zwei   Wörter ', person: '3', due: 'week' }), { q: 'zwei Wörter', person: 3, due: 'week' });
+  assert.deepEqual(R.cleanFilter({ person: 'none', due: 'egal' }), { q: '', person: 'none', due: '' });
+  assert.equal(R.filterActive({}), false);
+  assert.equal(R.filterActive({ due: 'has' }), true);
+  const ctx = { today, isDone: false, names: { 1: 'Anna Keller', 2: 'Beat Meier' } };
+  const card = { title: 'Offerte schreiben', description: 'Für Kunde **Alpha**\n- [ ] Preise', dueDate: '2026-11-30', people: [1] };
+  const hit = f => R.matchCard(card, f, ctx);
+  assert.deepEqual([hit({}), hit({ q: 'offerte' }), hit({ q: 'ALPHA preise' }), hit({ q: 'anna' }), hit({ q: 'offerte beta' }), hit({ q: 'beat' })], [true, true, true, true, false, false]);
+  assert.deepEqual([hit({ person: 1 }), hit({ person: 2 }), hit({ person: 'none' })], [true, false, false]);
+  assert.equal(R.matchCard({ title: 'x', people: [] }, { person: 'none' }, ctx), true);
+  assert.deepEqual(['overdue', 'today', 'week', 'has', 'none'].map(due => hit({ due })), [true, false, true, true, false]);
+  assert.equal(R.matchCard(card, { due: 'overdue' }, Object.assign({}, ctx, { isDone: true })), false);
+  assert.deepEqual(['overdue', 'week', 'has', 'none'].map(due => R.matchCard({ title: 'ohne', people: [] }, { due }, ctx)), [false, false, false, true]);
+  assert.equal(hit({ q: 'offerte', person: 1, due: 'overdue' }), true, 'alle Angaben müssen passen');
+  assert.equal(hit({ q: 'offerte', person: 2, due: 'overdue' }), false);
+});
+
+section('Termine und Personen auf Karten', () => {
+  const { db, offen } = sample();
+  const [a, b] = DB.getBoard(db).columns[0].cards;
+  assert.deepEqual([a.dueDate, a.swimlaneId, a.people], [null, null, []]);
+  const anna = DB.createPerson(db, { name: ' Anna  Keller ' });
+  const beat = DB.createPerson(db, { name: 'Beat Meier' });
+  assert.deepEqual(anna, { id: anna.id, name: 'Anna Keller', position: 0, initials: 'AK' });
+  throwsCode(() => DB.createPerson(db, { name: ' ' }), 'NAME_REQUIRED');
+  assert.deepEqual(DB.getBoard(db).people.map(p => [p.name, p.initials, p.position]), [['Anna Keller', 'AK', 0], ['Beat Meier', 'BM', 1]]);
+
+  let card = DB.updateCard(db, a.id, { dueDate: '2026-12-24', people: [beat.id, anna.id, beat.id] });
+  assert.deepEqual([card.dueDate, card.people], ['2026-12-24', [anna.id, beat.id]], 'in der Reihenfolge der Personen des Boards');
+  throwsCode(() => DB.updateCard(db, a.id, { dueDate: '24.12.2026' }), 'INVALID_DATE');
+  throwsCode(() => DB.updateCard(db, a.id, { people: [999] }), 'PERSON_NOT_FOUND');
+  assert.deepEqual(DB.getBoard(db).columns[0].cards[0].people, [anna.id, beat.id], 'ein abgelehntes Ändern ändert nichts');
+  card = DB.updateCard(db, a.id, { title: 'A', dueDate: null, people: [anna.id] });
+  assert.deepEqual([card.title, card.dueDate, card.people], ['A', null, [anna.id]]);
+  const neu = DB.createCard(db, offen.id, { title: 'mit allem', dueDate: '2027-01-15', people: [beat.id] });
+  assert.deepEqual([neu.dueDate, neu.people], ['2027-01-15', [beat.id]]);
+  throwsCode(() => DB.createCard(db, offen.id, { title: 'x', dueDate: 'nie' }), 'INVALID_DATE');
+
+  assert.equal(DB.updatePerson(db, anna.id, { name: 'Anna K.' }).initials, 'AK');
+  throwsCode(() => DB.updatePerson(db, 999, { name: 'x' }), 'PERSON_NOT_FOUND');
+  assert.deepEqual(DB.deletePerson(db, anna.id), { deleted: anna.id, cards: 1 });
+  assert.deepEqual(DB.getBoard(db).columns[0].cards.map(c => [c.title, c.people]), [['A', []], [b.title, []], ['mit allem', [beat.id]]]);
+  assert.deepEqual(DB.getBoard(db).people.map(p => [p.name, p.position]), [['Beat Meier', 0]]);
+  DB.deleteCard(db, neu.id); // löscht auch die Zuteilung
+  const again = DB.open(SQL, DB.exportBytes(db));
+  assert.deepEqual(DB.getBoard(again), DB.getBoard(db));
+  again.close(); db.close();
+});
+
+section('Bahnen quer (Swimlanes)', () => {
+  const { db, offen, arbeit } = sample(); // Offen (a, b), In Arbeit (c) Limite 2, Fertig (d)
+  const [a, b] = DB.getBoard(db).columns[0].cards;
+  const alpha = DB.createSwimlane(db, { name: 'Kunde Alpha' });
+  const intern = DB.createSwimlane(db, { name: 'Intern' });
+  throwsCode(() => DB.createSwimlane(db, { name: '' }), 'NAME_REQUIRED');
+  assert.deepEqual(DB.getBoard(db).swimlanes, [{ id: alpha.id, name: 'Kunde Alpha', position: 0 }, { id: intern.id, name: 'Intern', position: 1 }]);
+  const cell = (colName, lane) => DB.getBoard(db).columns.find(c => c.name === colName).cards.filter(c => c.swimlaneId === lane).map(c => c.title);
+
+  // neue Karten in einer Bahn; bestehende ohne Bahn
+  DB.createCard(db, offen.id, { title: 'x', swimlaneId: alpha.id });
+  const y = DB.createCard(db, offen.id, { title: 'y', swimlaneId: alpha.id });
+  const z = DB.createCard(db, offen.id, { title: 'z', swimlaneId: intern.id });
+  throwsCode(() => DB.createCard(db, offen.id, { title: 'q', swimlaneId: 999 }), 'SWIMLANE_NOT_FOUND');
+  assert.deepEqual([cell('Offen', null), cell('Offen', alpha.id), cell('Offen', intern.id)], [['a', 'b'], ['x', 'y'], ['z']]);
+
+  // in eine Bahn schieben: die Stelle zählt unter den Karten dieser Bahn
+  DB.moveCard(db, a.id, offen.id, 1, { swimlaneId: alpha.id });
+  assert.deepEqual(cell('Offen', alpha.id), ['x', 'a', 'y']);
+  DB.moveCard(db, a.id, offen.id, 0);            // ohne Angabe bleibt die Karte in ihrer Bahn
+  assert.deepEqual(cell('Offen', alpha.id), ['a', 'x', 'y']);
+  DB.moveCard(db, a.id, offen.id, null);         // ohne Stelle: ans Ende ihrer Bahn
+  assert.deepEqual(cell('Offen', alpha.id), ['x', 'y', 'a']);
+  DB.moveCard(db, a.id, offen.id, null, { beforeId: y.id }); // vor eine bestimmte Karte
+  assert.deepEqual(cell('Offen', alpha.id), ['x', 'a', 'y']);
+  DB.moveCard(db, b.id, offen.id, null, { swimlaneId: intern.id, beforeId: z.id });
+  assert.deepEqual([cell('Offen', null), cell('Offen', intern.id)], [[], ['b', 'z']]);
+  assert.deepEqual(DB.getBoard(db).columns[0].cards.map(c => c.position), [0, 1, 2, 3, 4], 'die Stellen der Spalte bleiben lückenlos');
+
+  // in eine andere Spalte: die Bahn bleibt; Limiten zählen je Spalte über alle Bahnen
+  DB.moveCard(db, a.id, arbeit.id);
+  assert.deepEqual([cell('In Arbeit', null), cell('In Arbeit', alpha.id)], [['c'], ['a']]);
+  assert.equal(DB.getBoard(db).columns[1].wipState, 'full');
+  DB.setWipMode(db, 'block');
+  throwsCode(() => DB.moveCard(db, z.id, arbeit.id, null, { swimlaneId: intern.id }), 'WIP_LIMIT');
+  DB.moveCard(db, a.id, arbeit.id, null, { swimlaneId: intern.id }); // die Bahn wechseln in der vollen Spalte geht
+  assert.deepEqual(cell('In Arbeit', intern.id), ['a']);
+  DB.setWipMode(db, 'warn');
+  assert.equal(DB.updateCard(db, a.id, { swimlaneId: null }).swimlaneId, null);
+  throwsCode(() => DB.moveCard(db, a.id, arbeit.id, null, { swimlaneId: 999 }), 'SWIMLANE_NOT_FOUND');
+
+  // ordnen, umbenennen, löschen: die Karten bleiben in ihren Spalten, ohne Bahn
+  DB.moveSwimlane(db, intern.id, 0);
+  assert.deepEqual(DB.getBoard(db).swimlanes.map(s => [s.name, s.position]), [['Intern', 0], ['Kunde Alpha', 1]]);
+  assert.equal(DB.updateSwimlane(db, alpha.id, { name: 'Alpha AG' }).name, 'Alpha AG');
+  assert.deepEqual(DB.deleteSwimlane(db, alpha.id), { deleted: alpha.id, cards: 2 });
+  assert.deepEqual([DB.getBoard(db).swimlanes.map(s => s.name), cell('Offen', null), cell('Offen', intern.id)], [['Intern'], ['x', 'y'], ['b', 'z']]);
+  assert.ok(!('swimlanes' in DB.getStructure(db)), 'Bahnen gehören nicht zur Struktur');
+  const again = DB.open(SQL, DB.exportBytes(db));
+  assert.deepEqual(DB.getBoard(again), DB.getBoard(db));
+  again.close(); db.close();
+});
+
+section('Verlauf', () => {
+  let tick = 0;
+  DB.configure({ now: () => new Date(Date.UTC(2026, 11, 1, 10, 0, tick++)).toISOString(), author: () => '  Tina  Muster ' });
+  try {
+    const db = DB.create(SQL, { name: 'Verlauf' });
+    const offen = DB.createColumn(db, { name: 'Offen' });
+    const arbeit = DB.createColumn(db, { name: 'In Arbeit', wipLimit: 2 });
+    const anna = DB.createPerson(db, { name: 'Anna' });
+    const lane = DB.createSwimlane(db, { name: 'Alpha' });
+    const a = DB.createCard(db, offen.id, { title: 'a' });
+    const b = DB.createCard(db, offen.id, { title: 'b' });
+    DB.updateCard(db, a.id, { title: 'A', description: '- [x] eins\n- [ ] zwei', dueDate: '2026-12-24', people: [anna.id] });
+    DB.updateCard(db, a.id, { title: 'A' }); // nichts geändert: keine Zeile
+    DB.moveCard(db, a.id, offen.id, 1);      // umordnen in der Spalte: keine Zeile
+    DB.moveCard(db, a.id, arbeit.id, null, { swimlaneId: lane.id });
+    DB.updateCard(db, a.id, { dueDate: null, people: [] });
+    DB.updateColumn(db, arbeit.id, { name: 'Doing', wipLimit: 3 });
+    DB.splitColumn(db, arbeit.id, [{ name: 'L' }, { name: 'R' }]);
+    DB.setContract(db, offen.id, { rules: ['description'] });
+    DB.deleteCard(db, b.id);
+    DB.unsplitColumn(db, arbeit.id);
+    DB.deleteColumn(db, arbeit.id, offen.id);
+    DB.applyStructure(db, { name: 'Vorlage', columns: [{ name: 'Neu' }] }, { [offen.id]: 0 });
+
+    const all = DB.listHistory(db).reverse();
+    assert.deepEqual(all.map(r => r.action), ['column.create', 'column.create', 'swimlane.create', 'card.create', 'card.create',
+      'card.title', 'card.description', 'card.due', 'card.people', 'card.swimlane', 'card.move', 'card.due', 'card.people',
+      'column.rename', 'column.wip', 'column.split', 'column.contract', 'card.delete', 'column.unsplit', 'column.delete', 'structure.apply']);
+    assert.ok(all.every(r => r.author === 'Tina Muster' && /^2026-12-01T10:/.test(r.at)));
+    const of = action => all.filter(r => r.action === action).map(r => r.data);
+    assert.deepEqual(of('card.title'), [{ from: 'a', to: 'A' }]);
+    assert.deepEqual(of('card.description'), [{ checklist: { total: 2, done: 1 } }]);
+    assert.deepEqual(of('card.due'), [{ from: null, to: '2026-12-24' }, { from: '2026-12-24', to: null }]);
+    assert.deepEqual(of('card.people'), [{ added: ['Anna'], removed: [] }, { added: [], removed: ['Anna'] }]);
+    assert.deepEqual(of('card.swimlane'), [{ from: '', to: 'Alpha' }]);
+    assert.deepEqual(of('card.move'), [{ from: 'Offen', to: 'In Arbeit' }]);
+    assert.deepEqual(of('column.rename'), [{ from: 'In Arbeit', to: 'Doing' }]);
+    assert.deepEqual(of('column.wip'), [{ name: 'Doing', from: 2, to: 3 }]);
+    assert.deepEqual(of('column.delete'), [{ name: 'Doing', moved: 1, to: 'Offen' }]);
+    assert.deepEqual(of('structure.apply'), [{ from: 'Vorlage', columns: 1, moved: 1 }]);
+    const moved = all.find(r => r.action === 'card.move');
+    assert.deepEqual([moved.cardId, moved.cardTitle], [a.id, 'A'], 'die Zeile kennt Karte und Titel');
+
+    // nur eine Karte; begrenzen und weiterblättern; der Verlauf einer gelöschten Karte bleibt
+    assert.deepEqual(DB.listHistory(db, { cardId: a.id }).map(r => r.action), ['card.people', 'card.due', 'card.move', 'card.swimlane', 'card.people', 'card.due', 'card.description', 'card.title', 'card.create']);
+    assert.deepEqual(DB.listHistory(db, { cardId: b.id }).map(r => [r.action, r.cardTitle]), [['card.delete', 'b'], ['card.create', 'b']]);
+    const first = DB.listHistory(db, { limit: 5 });
+    assert.equal(first.length, 5);
+    const next = DB.listHistory(db, { limit: 5, before: first[4].id });
+    assert.deepEqual(first.concat(next).map(r => r.id), DB.listHistory(db, { limit: 10 }).map(r => r.id));
+    const again = DB.open(SQL, DB.exportBytes(db));
+    assert.equal(DB.listHistory(again).length, all.length, 'der Verlauf liegt in der Datei');
+    again.close(); db.close();
+  } finally { DB.configure({ now: () => new Date().toISOString(), author: () => '' }); }
+});
+
+section('Export: Markdown und CSV', () => {
+  const X = globalThis.FollowUpExport;
+  const { db, arbeit } = sample('Export "Test"');
+  const anna = DB.createPerson(db, { name: 'Anna Keller' });
+  const lane = DB.createSwimlane(db, { name: 'Alpha' });
+  const [a] = DB.getBoard(db).columns[0].cards;
+  DB.updateCard(db, a.id, { description: 'Erste Zeile\n\n- [x] eins\n- [ ] zwei; mit "Zeichen"', dueDate: '2026-12-24', people: [anna.id], swimlaneId: lane.id });
+  DB.splitColumn(db, arbeit.id, [{ name: 'In Progress', wipLimit: 1 }, { name: 'Ready' }]);
+  const board = DB.getBoard(db);
+
+  const flat = X.cards(board);
+  assert.deepEqual(flat.map(e => [e.card.title, e.lane, e.column, e.sub, e.swimlane, e.people, e.isDone]), [
+    ['a', 'Offen', 'Offen', '', 'Alpha', ['Anna Keller'], false], ['b', 'Offen', 'Offen', '', '', [], false],
+    ['c', 'In Arbeit › In Progress', 'In Arbeit', 'In Progress', '', [], false], ['d', 'Fertig', 'Fertig', '', '', [], true]]);
+  assert.equal(X.fileName(board, 'md'), 'Export Test.md');
+
+  const md = X.toMarkdown(board);
+  assert.ok(md.startsWith('# Export "Test"\n\n## Offen\n\n### a\n\n_Termin 24.12.2026 · Personen: Anna Keller · Bahn: Alpha · Checkliste: 1 von 2 erledigt_\n\nErste Zeile\n\n- [x] eins\n- [ ] zwei; mit "Zeichen"\n\n### b\n\n'), md);
+  assert.ok(md.includes('## In Arbeit (höchstens 2)\n\n### In Progress (höchstens 1)\n\n#### c\n\n### Ready\n\n_Keine Karten._\n\n## Fertig\n\n### d\n'), md);
+
+  const csv = X.toCsv(board);
+  assert.equal(csv.charCodeAt(0), 0xFEFF, 'die Marke für UTF-8 steht davor');
+  const rows = csv.slice(1).split('\r\n');
+  assert.equal(rows[0], 'Karte;Spalte;Unterstatus;Bahn;Termin;Personen;Checkliste erledigt;Checkliste Punkte;Beschreibung;Angelegt;Geändert');
+  assert.ok(csv.includes('a;Offen;;Alpha;2026-12-24;Anna Keller;1;2;"Erste Zeile\n\n- [x] eins\n- [ ] zwei; mit ""Zeichen""";'), csv);
+  assert.ok(rows.some(r => r.startsWith('c;In Arbeit;In Progress;;;;;;;')), 'leere Felder bleiben leer');
+  assert.equal(csv.match(/\r\n/g).length, 5, 'eine Kopfzeile und vier Karten');
+  db.close();
+});
+
+section('Schema 3 (v0.3.0) wird beim Öffnen angehoben', () => {
+  const old = new SQL.Database();
+  old.run(`CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT);
+    CREATE TABLE columns (id INTEGER PRIMARY KEY AUTOINCREMENT, parent_id INTEGER REFERENCES columns(id), name TEXT NOT NULL, position INTEGER NOT NULL, wip_limit INTEGER, is_done INTEGER NOT NULL DEFAULT 0, contract TEXT, created_at TEXT NOT NULL);
+    CREATE TABLE cards (id INTEGER PRIMARY KEY AUTOINCREMENT, column_id INTEGER NOT NULL REFERENCES columns(id), position INTEGER NOT NULL, title TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+    INSERT INTO meta VALUES ('app', 'followup'), ('schema', '3'), ('board_id', 'alt-3'), ('board_name', 'v0.3.0');
+    INSERT INTO columns (name, position, contract, created_at) VALUES ('Offen', 0, NULL, 'x'), ('Fertig', 1, '{"rules":["description"],"confirm":[]}', 'x');
+    INSERT INTO cards (column_id, position, title, description, created_at, updated_at) VALUES (1, 0, 'a', 'Text', 'x', 'x');
+    PRAGMA user_version = 3;`);
+  const db = DB.open(SQL, old.export());
+  old.close();
+  const board = DB.getBoard(db);
+  assert.deepEqual([board.schema, board.people, board.swimlanes], [DB.SCHEMA, [], []]);
+  assert.deepEqual(board.columns[0].cards.map(c => [c.title, c.dueDate, c.swimlaneId, c.people]), [['a', null, null, []]]);
+  assert.deepEqual(DB.listHistory(db), [], 'der Verlauf beginnt leer');
+  const p = DB.createPerson(db, { name: 'Anna' });
+  const lane = DB.createSwimlane(db, { name: 'Alpha' });
+  DB.updateCard(db, 1, { dueDate: '2026-12-24', people: [p.id], swimlaneId: lane.id });
+  DB.moveCard(db, 1, 2); // der Vertrag von v0.3.0 gilt weiter
+  const again = DB.open(SQL, DB.exportBytes(db));
+  assert.deepEqual(DB.getBoard(again).columns[1].cards.map(c => [c.dueDate, c.swimlaneId, c.people]), [['2026-12-24', lane.id, [p.id]]]);
+  assert.ok(DB.listHistory(again).length >= 4);
+  again.close(); db.close();
+});
+
 section('Backend-Vertrag', () => {
   for (const name of B.METHODS) assert.equal(typeof DB[name], 'function', `db.js fehlt ${name}`);
   for (const name of B.MUTATING) assert.ok(B.METHODS.includes(name), `${name} ist keine Methode`);
@@ -524,6 +751,9 @@ section('Schichten', () => {
     assert.doesNotMatch(src, /\b(indexedDB|showOpenFilePicker|showSaveFilePicker|FollowUpDB|FollowUpStorage|initSqlJs)\b/, `${f}: die Oberfläche kennt nur Backend und Hülle`);
     assert.doesNotMatch(src, /\b(SELECT|INSERT INTO|UPDATE \w+ SET|DELETE FROM)\b/, `${f}: kein SQL in der Oberfläche`);
     assert.doesNotMatch(src, /\.innerHTML\s*=/, `${f}: kein innerHTML`);
+    // Markup aus Text nur an einer Stelle: die Ausgabe von NoNotesMarkdown für den Druck
+    const html = [...src.matchAll(/insertAdjacentHTML\([^\n]*/g)].map(m => m[0]);
+    assert.ok(html.every(line => f.endsWith('/print.js') && line.includes('NoNotesMarkdown.render(')), `${f}: Markup nur aus NoNotesMarkdown`);
   }
   assert.doesNotMatch(read('packages/data/db.js'), /\b(indexedDB|document\.|localStorage)\b/, 'db.js spricht nur SQL');
   // Jede Browser-Datei ist eine IIFE mit genau einer globalen Variable FollowUp…
