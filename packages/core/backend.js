@@ -1,0 +1,67 @@
+/* FollowUp – Backend-Schnittstelle (Muster: vendor/nonotes/packages/core/backend.js).
+   Alles, was die Oberfläche mit Daten tut, läuft über ein Backend: ein Objekt mit asynchronen Methoden. Die lokale
+   Ausprägung hat eines über SQLite im Browser (packages/store-local/backend-local.js). Die Methoden entsprechen den
+   Funktionen in packages/data/db.js ohne das erste Argument (die Datenbank). Beschreibung: docs/BACKEND.md.
+
+   Regeln für jedes Backend: alle Methoden sind asynchron; Fehler kommen als abgelehntes Promise mit Error und einem Feld
+   code (und params für die Platzhalter der Meldung); Rückgabewerte sind einfache, JSON-taugliche Daten. */
+(function (global) {
+  'use strict';
+
+  const N_ = global.NoNotesI18n.N_;
+
+  const METHODS = [
+    // Board
+    'getBoard', 'setBoardName', 'setWipMode', 'counts',
+    // Spalten
+    'createColumn', 'updateColumn', 'moveColumn', 'deleteColumn',
+    // Karten
+    'createCard', 'updateCard', 'moveCard', 'deleteCard',
+    // Struktur (Spalten ohne Karten)
+    'getStructure', 'applyStructure',
+  ];
+
+  /** Methoden, die Daten ändern: danach meldet das Backend eine Änderung, damit die Hülle speichert. */
+  const MUTATING = new Set([
+    'setBoardName', 'setWipMode', 'createColumn', 'updateColumn', 'moveColumn', 'deleteColumn',
+    'createCard', 'updateCard', 'moveCard', 'deleteCard', 'applyStructure',
+  ]);
+
+  const ERRORS = {
+    NOT_FOLLOWUP_FILE: N_('Diese SQLite-Datei stammt nicht von FollowUp.'),
+    NOT_SQLITE_FILE: N_('Diese Datei ist keine SQLite-Datenbank.'),
+    SCHEMA_TOO_NEW: N_('Dieses Board hat Schema-Version {version}, diese App versteht nur bis {unterstuetzt}. Bitte App aktualisieren.'),
+    NAME_REQUIRED: N_('Bitte einen Namen eingeben.'),
+    TITLE_REQUIRED: N_('Bitte einen Titel eingeben.'),
+    INVALID_WIP: N_('Die WIP-Limite ist eine ganze Zahl von 1 bis 999 oder bleibt leer.'),
+    INVALID_WIP_MODE: N_('Unbekannte Einstellung für WIP-Limiten.'),
+    COLUMN_NOT_FOUND: N_('Spalte nicht gefunden.'),
+    CARD_NOT_FOUND: N_('Karte nicht gefunden.'),
+    COLUMN_NOT_EMPTY: N_('Die Spalte «{spalte}» enthält noch Karten. Bitte wählen, wohin sie kommen.'),
+    WIP_LIMIT: N_('Die Spalte «{spalte}» ist voll (WIP-Limite {limite}).'),
+    STRUCTURE_INVALID: N_('Diese Struktur lässt sich nicht lesen.'),
+    STRUCTURE_EMPTY: N_('Das gewählte Board hat keine Spalten. Es gibt nichts zu übernehmen.'),
+    MAPPING_INCOMPLETE: N_('Bitte für die Spalte «{spalte}» wählen, in welche neue Spalte ihre Karten kommen.'),
+  };
+
+  function registerErrors(more) {
+    for (const [code, text] of Object.entries(more || {})) {
+      if (Object.prototype.hasOwnProperty.call(ERRORS, code)) throw new Error(`Fehlerkennung ${code} gibt es schon`); // i18n-ignore
+      ERRORS[code] = text;
+    }
+  }
+
+  function missing(backend) {
+    return METHODS.filter(name => typeof backend[name] !== 'function');
+  }
+
+  /** Text eines Fehlers in der Sprache der Oberfläche. Kennt das Backend die Kennung nicht, bleibt seine Meldung. */
+  function errorText(e) {
+    const I18n = global.NoNotesI18n;
+    if (e && e.code && ERRORS[e.code]) return I18n.t(ERRORS[e.code], e.params); // i18n-dynamic
+    if (e && e.message) return String(e.message);
+    return I18n.t('Unbekannter Fehler');
+  }
+
+  global.FollowUpBackend = { METHODS, MUTATING, ERRORS, registerErrors, missing, errorText };
+})(typeof window !== 'undefined' ? window : globalThis);

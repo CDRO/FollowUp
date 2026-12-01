@@ -1,0 +1,15 @@
+{
+  "name": "followup",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Kanban-Boards als Datei im Browser: eine Seite, eine SQLite-Datei je Board (sql.js). Kein Server, keine Installation.",
+  "license": "SEE LICENSE IN LICENSE",
+  "scripts": {
+    "build": "node tools/build.cjs",
+    "test": "node tools/build.cjs && node test/core.cjs && node test/app.cjs",
+    "test:core": "node test/core.cjs"
+  },
+  "devDependencies": {
+    "playwright": "1.56.1"
+  }
+}

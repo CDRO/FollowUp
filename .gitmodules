@@ -1,0 +1,3 @@
+[submodule "vendor/nonotes"]
+	path = vendor/nonotes
+	url = https://github.com/CDRO/NoNotes

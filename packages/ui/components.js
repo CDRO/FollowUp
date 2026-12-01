@@ -1,0 +1,150 @@
+/* FollowUp – Bausteine der Oberfläche: Elemente bauen, Dialoge, Bestätigen, Menüs. Nie innerHTML mit Daten. */
+(function (global) {
+  'use strict';
+
+  const { t } = global.NoNotesI18n;
+
+  /** Baut ein Element. props: class, text, hidden, on: { ereignis: fn }, alles andere als Attribut (false/null lässt es weg). */
+  function el(tag, props, ...children) {
+    const node = document.createElement(tag);
+    for (const [k, v] of Object.entries(props || {})) {
+      if (v == null || v === false) continue;
+      if (k === 'class') node.className = v;
+      else if (k === 'text') node.textContent = v;
+      else if (k === 'on') for (const [ev, fn] of Object.entries(v)) node.addEventListener(ev, fn);
+      else if (k === 'value') node.value = v;
+      else if (k === 'checked' || k === 'hidden' || k === 'disabled' || k === 'selected') node[k] = !!v;
+      else node.setAttribute(k, v === true ? '' : String(v));
+    }
+    for (const c of children.flat()) {
+      if (c == null || c === false) continue;
+      node.append(c.nodeType ? c : document.createTextNode(String(c)));
+    }
+    return node;
+  }
+
+  function errorText(e) { return global.FollowUpBackend.errorText(e); }
+
+  /** Ein Feld mit Beschriftung. */
+  function field(label, control, hint) {
+    return el('label', { class: 'dialog-field' }, el('span', { text: label }), control, hint ? el('small', { class: 'field-hint', text: hint }) : null);
+  }
+
+  /** Eine Wahl (Radio oder Kästchen) mit Text und Erklärung. */
+  function option(input, label, hint) {
+    return el('label', { class: 'option' }, input, el('span', null, el('span', { text: label }), hint ? el('small', { text: hint }) : null));
+  }
+
+  let seq = 0;
+
+  /** Zeigt einen Dialog. options: title, lead, body (Knoten), submitLabel, cancelLabel (false: kein Abbrechen), danger, wide,
+   *  extra: [{ label, danger, run(api) }] weitere Knöpfe links, onSubmit(api) → Wert (darf werfen: die Meldung erscheint im Dialog).
+   *  Ergibt den Wert von onSubmit oder null (abgebrochen). Der Fokus geht danach an den Auslöser zurück. */
+  function dialog(options) {
+    const o = options || {};
+    const opener = document.activeElement;
+    const id = 'dlg' + (++seq);
+    return new Promise(resolve => {
+      let result = null;
+      let busy = false;
+      const error = el('p', { class: 'hint form-error', role: 'alert' });
+      const submit = el('button', { type: 'submit', class: o.danger ? 'primary danger-solid' : 'primary', text: o.submitLabel || t('Speichern') });
+      const cancel = o.cancelLabel === false ? null : el('button', { type: 'button', text: o.cancelLabel || t('Abbrechen'), on: { click: () => dlg.close() } });
+      const api = {
+        close(value) { result = value === undefined ? null : value; dlg.close(); },
+        setError(text) { error.textContent = text || ''; },
+        setSubmitEnabled(on) { submit.disabled = !on; },
+      };
+      const run = async fn => {
+        if (busy) return;
+        busy = true;
+        error.textContent = '';
+        try {
+          const value = await fn(api);
+          if (value !== undefined && dlg.open) api.close(value);
+        } catch (e) { error.textContent = errorText(e); }
+        finally { busy = false; }
+      };
+      const extras = (o.extra || []).map(x => el('button', { type: 'button', class: x.danger ? 'danger' : '', text: x.label, on: { click: () => run(x.run) } }));
+      const form = el('form', { method: 'dialog', novalidate: true, on: { submit: ev => { ev.preventDefault(); run(a => (o.onSubmit ? o.onSubmit(a) : true)); } } },
+        el('h2', { id: id + 'Title', text: o.title || '' }),
+        o.lead ? el('p', { class: 'dialog-lead', text: o.lead }) : null,
+        o.body || null,
+        error,
+        el('div', { class: 'row dialog-buttons' }, extras, el('span', { class: 'spacer' }), cancel, o.onSubmit === null ? null : submit));
+      const dlg = el('dialog', { class: 'dialog' + (o.wide ? ' dialog-wide' : ''), 'aria-labelledby': id + 'Title' }, form);
+      dlg.addEventListener('close', () => {
+        dlg.remove();
+        if (opener && opener.isConnected && typeof opener.focus === 'function') opener.focus();
+        resolve(result);
+      });
+      document.body.append(dlg);
+      dlg.showModal();
+      const first = form.querySelector('[autofocus], input:not([type=radio]):not([type=checkbox]), textarea, select');
+      if (first) { first.focus(); if (typeof first.select === 'function' && first.tagName === 'INPUT') first.select(); }
+      else (cancel || submit).focus();
+    });
+  }
+
+  /** Ja-Nein-Frage. Ergibt true oder false. */
+  async function confirm(text, okLabel, options) {
+    const o = options || {};
+    const value = await dialog({ title: o.title || t('Bitte bestätigen'), lead: text, submitLabel: okLabel || t('OK'), danger: !!o.danger, onSubmit: () => true });
+    return value === true;
+  }
+
+  let openMenu = null;
+  function closeMenus() {
+    if (!openMenu) return;
+    const m = openMenu;
+    openMenu = null;
+    m.panel.hidden = true;
+    m.button.setAttribute('aria-expanded', 'false');
+    if (m.temporary) m.panel.remove();
+  }
+
+  /** Öffnet oder schliesst ein Menü an seinem Knopf. Esc und ein Klick daneben schliessen; Pfeile wandern durch die Einträge. */
+  function toggleMenu(button, panel, temporary) {
+    const same = openMenu && openMenu.button === button;
+    closeMenus();
+    if (same) return;
+    panel.hidden = false;
+    button.setAttribute('aria-expanded', 'true');
+    openMenu = { button, panel, temporary: !!temporary };
+    const first = panel.querySelector('button:not([hidden]):not(:disabled)');
+    if (first) first.focus();
+  }
+
+  document.addEventListener('click', ev => {
+    if (!openMenu) return;
+    if (openMenu.button.contains(ev.target)) return;
+    if (openMenu.panel.contains(ev.target) && !ev.target.closest('button')) return;
+    closeMenus();
+  });
+  document.addEventListener('keydown', ev => {
+    if (!openMenu) return;
+    if (ev.key === 'Escape') {
+      const b = openMenu.button;
+      closeMenus();
+      b.focus();
+      ev.preventDefault();
+    } else if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
+      const items = [...openMenu.panel.querySelectorAll('button:not([hidden]):not(:disabled)')];
+      if (!items.length) return;
+      const i = items.indexOf(document.activeElement);
+      items[(i + (ev.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length].focus();
+      ev.preventDefault();
+    }
+  });
+
+  /** Ein kleines Menü an einem Knopf: items = [{ label, run, danger, disabled }]. */
+  function popupMenu(button, items) {
+    if (openMenu && openMenu.button === button) { closeMenus(); return; }
+    const panel = el('div', { class: 'menu-panel popup-menu', role: 'menu' },
+      items.map(item => el('button', { type: 'button', role: 'menuitem', class: item.danger ? 'danger' : '', disabled: !!item.disabled, text: item.label, on: { click: () => { closeMenus(); item.run(); } } })));
+    button.parentNode.append(panel);
+    toggleMenu(button, panel, true);
+  }
+
+  global.FollowUpUI = { el, field, option, dialog, confirm, toggleMenu, closeMenus, popupMenu, errorText };
+})(window);

@@ -1,0 +1,79 @@
+# Architektur
+
+FollowUp ist gebaut wie SteeringBoard und NoNotes: Pakete mit klaren Abhängigkeiten und eine **Ausprägung**, die daraus die
+auslieferbare Version zusammensetzt. Heute gibt es eine, die **lokale** (alles im Browser, ein Board je SQLite-Datei). Was
+allgemein ist, kommt aus dem **Kern**: NoNotes als Git-Submodul unter `vendor/nonotes/`, gepinnt auf v4.8.0, hier nie geändert.
+Wo der Kern Namen oder Schlüssel fest vorgibt, liegt eine angepasste Kopie in diesem Repository (Liste: `tools/SYNC.md`).
+
+```
+packages/
+  core/         reine Logik ohne Datenbank und ohne Oberfläche: Backend-Schnittstelle (backend.js), Regeln (rules.js:
+                WIP-Limiten, Struktur, Zuordnung bestehender Spalten)
+  data/         db.js: Schema und alle SQL-Abfragen (SQLite über sql.js); spricht nur SQL
+  store-local/  nur für die lokale Ausprägung: Backend über db.js (backend-local.js), Hülle (local-shell.js: Speichern,
+                Datei, Browser-Kopie, Änderungen von aussen, Sicherungen), Persistenz (storage.js: IndexedDB, File System Access)
+  ui/           index.html (Vorlage), app.js (Start, Menü, Statusleiste, Leisten), board-view.js (Spalten, Karten, Ziehen,
+                Tastatur), dialogs.js (Spalte, Karte, Board, Struktur übernehmen), components.js (Bausteine), board.css
+editions/
+  local/        edition.json (Skripte, Hilfeabschnitt), edition.js, version.js, help-storage.html
+lang/           en.js: ergänzt das englische Paket des Kerns; Deutsch (Schweiz) ist die Ausgangssprache
+tools/          build.cjs (Bau), SYNC.md (Kopien des Kerns)
+test/           core.cjs (ohne Browser), app.cjs (Abläufe im Browser gegen dist/), lib.cjs
+vendor/nonotes/ der Kern (Submodul, nur lesen); daraus auch sql.js
+```
+
+## Abhängigkeiten
+
+Der Test «Schichten» in `test/core.cjs` prüft diese Regeln im Quelltext:
+
+- `core` kennt weder `data` noch Speicher noch Dokument.
+- `ui` kennt nur das **Backend** (`FollowUpBackend`, [BACKEND.md](BACKEND.md)) und die **Hülle**. Kein SQL, keine IndexedDB,
+  keine Dateien, kein `innerHTML`.
+- `store-local` ist die einzige Stelle, die `data`, `initSqlJs`, IndexedDB und die File System Access API kennt.
+- Jede Datei für den Browser ist eine IIFE mit genau einer globalen Variable `FollowUp…`. Werkzeuge und Tests sind CommonJS
+  (`.cjs`). Keine Bibliotheken ausser sql.js, kein Bündler, kein Übersetzer. `index.html` hat keine Skripte und keine Ereignisse
+  im Markup.
+- Jeder sichtbare Text läuft über `t()`/`tn()`/`N_()` oder steht im Markup (`translateDom`); der deutsche Text ist der Schlüssel,
+  `lang/en.js` übersetzt jeden (geprüft in beiden Tests).
+
+## Eine Datei, ein Board
+
+Eine SQLite-Datei enthält genau ein Board (Tabellen `meta`, `columns`, `cards`; Schema in `PRAGMA user_version`). Die Seite hat
+immer genau ein Board offen. Ein weiteres Board ist eine weitere Datei: «Neues Board…» oder «Board-Datei öffnen…» ersetzt das
+offene in der Seite (seine Datei bleibt; lag es nur im Browser, wird gefragt und eine Sicherung behalten).
+
+## Hülle: Speichern und Datensicherheit
+
+Die Hülle (`FollowUpLocalShell`) sichert 600 ms nach der letzten Änderung:
+
+1. in die **Browser-Kopie** (IndexedDB, mit Abgleich-Eintrag `{ fileHash, mirrorHash, dirty }` in derselben Transaktion),
+2. falls verbunden, in die **Datei**. Davor liest sie die Datei und vergleicht ihre Prüfsumme mit dem Stand, den diese Seite
+   zuletzt gelesen oder geschrieben hat. Ist sie anders, wird nicht geschrieben: die Leiste «von aussen geändert» lässt wählen
+   zwischen «Datei laden» (die eigene Fassung bleibt als Sicherung) und «Meine Fassung speichern» (der Stand der Datei bleibt als
+   Sicherung).
+
+Ohne eigene offene Änderungen wird eine von aussen geänderte Datei still neu geladen (beim Fokus und alle 4 s). Eine Datei, die
+sich nicht öffnen lässt (kein SQLite, kein FollowUp-Board, neueres Schema), ersetzt nie das offene Board; lässt sich die
+Browser-Kopie beim Start nicht öffnen, stoppt die Seite, ohne etwas zu schreiben. Nach dem Neustart braucht der Browser einen
+Klick, um wieder in die Datei zu schreiben (Leiste «Mit Datei verbinden»); bis dahin liegen Änderungen in der Browser-Kopie und
+kommen danach in die Datei. Mehrere Tabs gleichen sich über `BroadcastChannel` ab (der zuletzt gespeicherte Stand gilt).
+
+Browser ohne File System Access API (Firefox, Safari) arbeiten mit der Browser-Kopie, «Kopie herunterladen» und «Board-Datei
+öffnen…» über ein gewöhnliches Dateifeld.
+
+## Struktur übernehmen
+
+Die Struktur eines Boards sind seine Spalten ohne Karten (Name, Limite, Erledigt-Spalte) und der Umgang mit Limiten.
+
+1. Die Hülle liest die andere Board-Datei über ein Dateifeld (`readStructureFile`): nur lesen, in jedem Browser.
+2. Hat das offene Board Spalten, zeigt `dialogs.js` die Zuordnung: je bestehende Spalte eine Auswahl der neuen Spalten,
+   vorbelegt (`FollowUpRules.suggestMapping`: gleicher Name, sonst dieselbe Stelle), mit Vorschau (`previewMapping`: Karten je
+   neue Spalte, überfüllte Spalten rot).
+3. `applyStructure(structure, mapping)` ersetzt in einer Transaktion die Spalten und hängt die Karten um. Ohne vollständige
+   Zuordnung geschieht nichts.
+
+## Bau
+
+`tools/build.cjs` kopiert die Dateien nach `dist/FollowUp` und schreibt die Verweise der Vorlage auf die flache Struktur um
+(`js/`, `js/nonotes/`, `css/`, `lang/`, `vendor/sql.js/`). Es wird nichts übersetzt oder gebündelt. Die Tests laufen gegen
+dieses Ergebnis über `file://`.

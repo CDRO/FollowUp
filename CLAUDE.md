@@ -1,0 +1,33 @@
+# FollowUp – instructions for the implementing agent
+
+FollowUp is a Kanban task tool on the technical setup of SteeringBoard and NoNotes: no server, no installation, one local HTML
+page, **one board per SQLite file**, plain HTML/CSS/JS, offline. `docs/ARCHITECTURE.md` and `docs/BACKEND.md` describe the
+product as built; `docs/plan/README.md` says where it stands, what comes next and which decisions were taken.
+
+## Hard rules
+
+1. Never modify anything under `vendor/nonotes/` (git submodule, pinned to a NoNotes release tag). Adapted copies live in this
+   repository and are listed in `tools/SYNC.md`.
+2. No frameworks, no bundlers, no transpilers, no runtime dependencies besides `sql.js` (from the submodule). Browser files are
+   IIFEs with one `FollowUp…` global each; Node tooling is CommonJS `.cjs`.
+3. Every user-visible string goes through `t()`/`tn()`/`N_()` or static markup (`translateDom`); German (Switzerland, `ss` not
+   `ß`) is the source; translate new strings in `lang/en.js` in the same change.
+4. The UI talks only to the backend (`FollowUpBackend` contract) and the shell. SQL only in `packages/data/db.js`.
+   IndexedDB/File System Access only in `packages/store-local/`.
+5. Never `innerHTML` with user data; no inline scripts or event attributes in `index.html`.
+6. Data safety first: nothing that cannot be opened replaces the open board; the file is compared before every write; a
+   replaced board leaves a backup.
+7. Tests run against the built `dist/FollowUp` via `file://`. `npm test` must be green before a change is finished. A new
+   backend method or error code needs its line in `docs/BACKEND.md` (the contract test checks it).
+8. Do not invent scope. If the plan is silent, choose the smallest sensible option and log it in `docs/plan/README.md`
+   (section «Decisions»). No model or tool names in commits.
+
+## Commands
+
+```bash
+git submodule update --init
+npm run build                                  # dist/FollowUp
+npm test                                       # build + test/core.cjs + test/app.cjs
+FOLLOWUP_TEST_ONLY=Struktur node test/app.cjs  # one section while developing (after a build)
+FOLLOWUP_CHROMIUM=/path/to/chrome npm test     # use a preinstalled Chromium
+```

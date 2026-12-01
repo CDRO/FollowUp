@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="description" content="FollowUp – Kanban-Boards, je eines in einer SQLite-Datei. Läuft ohne Server direkt im Browser.">
+  <title>FollowUp</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%232563eb'/%3E%3Cpath d='M8 9h4v14H8zM14 9h4v9h-4zM20 9h4v12h-4z' fill='white'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="../../vendor/nonotes/packages/ui/app.css">
+  <link rel="stylesheet" href="board.css">
+</head>
+<body data-ready="false">
+
+  <div id="app" class="app" hidden>
+    <header class="topbar">
+      <div class="brand" data-i18n-skip>
+        <span class="logo" aria-hidden="true">F</span>
+        <span>FollowUp</span>
+        <span class="version" id="version"></span>
+      </div>
+
+      <button type="button" id="boardNameBtn" class="ghost board-name" title="Board-Einstellungen"><span id="boardName" data-i18n-skip></span></button>
+
+      <button type="button" id="addColumnBtn" class="primary">+ Spalte</button>
+
+      <div class="menu">
+        <button type="button" id="menuBtn" aria-haspopup="menu" aria-expanded="false" aria-controls="menu">Board ▾</button>
+        <div id="menu" class="menu-panel" role="menu" hidden>
+          <button type="button" id="newBoardBtn" role="menuitem"><svg class="mi" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 2.5h11v11h-11z M8 5.5v5 M5.5 8h5"/></svg>Neues Board…</button>
+          <button type="button" id="structureBtn" role="menuitem"><svg class="mi" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 3.5h3v9h-3z M6.5 3.5h3v5h-3z M10.5 3.5h3v7h-3z"/></svg>Struktur übernehmen…</button>
+          <button type="button" id="settingsBtn" role="menuitem"><svg class="mi" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 4.5h11 M2.5 8h11 M2.5 11.5h11 M5.5 3v3 M10.5 6.5v3 M7 10v3"/></svg>Board-Einstellungen…</button>
+          <div class="sep" role="separator"></div>
+          <button type="button" id="createFileBtn" role="menuitem"><svg class="mi" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 1.5h5l3 3v10H4z M9 1.5v3h3 M8 7v4 M6 9h4"/></svg>Board-Datei anlegen…</button>
+          <button type="button" id="openFileBtn" role="menuitem"><svg class="mi" viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 4h4l1.5 1.5h7.5v8h-13z"/></svg>Board-Datei öffnen…</button>
+          <button type="button" id="disconnectBtn" role="menuitem" hidden><svg class="mi" viewBox="0 0 16 16" aria-hidden="true"><path d="M6.5 9.5 3.8 12.2a2 2 0 0 0 2.8 2.8l2.7-2.7 M9.5 6.5l2.7-2.7a2 2 0 0 0-2.8-2.8L6.7 3.7 M2.5 2.5l11 11"/></svg>Dateiverbindung trennen</button>
+          <div class="sep" role="separator"></div>
+          <button type="button" id="downloadBtn" role="menuitem"><svg class="mi" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v8 M5 7l3 3 3-3 M2.5 12.5v1h11v-1"/></svg>Kopie herunterladen (.sqlite)</button>
+          <button type="button" id="backupsBtn" role="menuitem"><svg class="mi" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3a5 5 0 1 1-4.6 3 M3 2.5v3.5h3.5 M8 5.5V8l2 1.5"/></svg>Sicherungen…</button>
+          <div class="sep" role="separator"></div>
+          <button type="button" id="helpBtn" role="menuitem"><svg class="mi" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 14.5A6.5 6.5 0 1 0 8 1.5a6.5 6.5 0 0 0 0 13z M6.2 6.3a1.9 1.9 0 1 1 2.6 1.8c-.6.3-.8.6-.8 1.2 M8 11.4v.1"/></svg>Hilfe<span class="key" data-i18n-skip>F1</span></button>
+          <div class="menu-lang" id="langRow" hidden>
+            <label for="langSelect">Sprache</label>
+            <select id="langSelect" data-i18n-skip></select>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <div id="banners"></div>
+
+    <main id="board" class="board" aria-label="Board"></main>
+
+    <footer class="statusbar" id="statusbar">
+      <div class="storage" id="storageInfo" title="" data-i18n-skip>
+        <span class="dot" aria-hidden="true"></span>
+        <span class="label" data-i18n-skip></span>
+      </div>
+      <span class="sb-sep" aria-hidden="true">·</span>
+      <div class="status" id="status" aria-live="polite" data-state="" data-i18n-skip></div>
+      <div class="sb-right">
+        <span class="sb-counts" id="counts" data-i18n-skip></span>
+      </div>
+    </footer>
+  </div>
+
+  <div id="bootError" class="boot-error" role="alert" hidden>
+    <h1>FollowUp konnte nicht starten</h1>
+    <p id="bootErrorText" data-i18n-skip></p>
+    <p>Es wurde nichts überschrieben. Lade die Seite neu; bleibt der Fehler, öffne die Board-Datei mit einer neueren Version von FollowUp.</p>
+  </div>
+
+  <dialog id="helpDialog" class="dialog dialog-wide help-dialog" aria-labelledby="helpTitle">
+    <div class="help-body">
+      <h2 id="helpTitle">Hilfe</h2>
+
+      <h3>Board, Spalten, Karten</h3>
+      <p>Ein Board besteht aus Spalten, in denen Karten liegen. Eine Karte entsteht im Feld «Karte hinzufügen…» unten in jeder Spalte: Titel tippen, <kbd>Enter</kbd>. Ein Klick auf eine Karte öffnet sie.</p>
+      <p>Karten und Spalten lassen sich mit der Maus ziehen. Das Menü <kbd>⋯</kbd> einer Spalte bearbeitet, verschiebt oder löscht sie.</p>
+
+      <h3>Tastatur</h3>
+      <dl class="keys">
+        <dt><kbd>N</kbd></dt><dd>Neue Karte in der ersten Spalte</dd>
+        <dt><kbd>Enter</kbd></dt><dd>Die gewählte Karte öffnen</dd>
+        <dt><kbd>←</kbd> <kbd>→</kbd> <kbd>↑</kbd> <kbd>↓</kbd></dt><dd>Zur nächsten Karte wechseln</dd>
+        <dt><kbd>Alt</kbd> + <kbd>←</kbd> <kbd>→</kbd></dt><dd>Die Karte in die Spalte daneben verschieben</dd>
+        <dt><kbd>Alt</kbd> + <kbd>↑</kbd> <kbd>↓</kbd></dt><dd>Die Karte in ihrer Spalte verschieben</dd>
+        <dt><kbd data-i18n>Entf</kbd></dt><dd>Die gewählte Karte löschen</dd>
+        <dt><kbd>F1</kbd></dt><dd>Diese Hilfe</dd>
+      </dl>
+
+      <h3>WIP-Limiten</h3>
+      <p>Eine Spalte kann eine WIP-Limite tragen: höchstens so viele Karten gleichzeitig. Die Zahl im Spaltenkopf zeigt Stand und Limite, eine überfüllte Spalte wird rot. In den Board-Einstellungen wählst du, ob die Limite nur hinweist oder durchgesetzt wird.</p>
+
+      <h3>Struktur eines anderen Boards übernehmen</h3>
+      <p>«Board ▾ › Struktur übernehmen…» liest aus einer anderen Board-Datei die Spalten, ihre Limiten und den Umgang mit Limiten. Die Karten des anderen Boards kommen nicht mit, und die andere Datei bleibt, wie sie ist.</p>
+      <p>Hat dein Board schon Spalten, ersetzt die neue Struktur sie. Du wählst für jede bestehende Spalte, in welche neue Spalte ihre Karten kommen; erst dann wird übernommen. Keine Karte geht verloren.</p>
+
+      <!-- EDITION-HELP-STORAGE -->
+
+      <div class="row">
+        <button type="button" id="helpCloseBtn" class="primary">Schliessen</button>
+      </div>
+    </div>
+  </dialog>
+
+  <script src="../../editions/local/version.js"></script>
+  <script src="../../vendor/nonotes/packages/core/i18n.js"></script>
+  <!-- LANG-PACKS -->
+  <script src="../core/rules.js"></script>
+  <script src="../core/backend.js"></script>
+  <!-- EDITION-SCRIPTS -->
+  <script src="components.js"></script>
+  <script src="dialogs.js"></script>
+  <script src="board-view.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
