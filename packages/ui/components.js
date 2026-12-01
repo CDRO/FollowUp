@@ -38,6 +38,7 @@
   let seq = 0;
 
   /** Zeigt einen Dialog. options: title, lead, body (Knoten), submitLabel, cancelLabel (false: kein Abbrechen), danger, wide,
+   *  className, isDirty() (true: Esc und «Abbrechen» fragen erst, ob die Änderungen verworfen werden), onClose() (aufräumen),
    *  extra: [{ label, danger, run(api) }] weitere Knöpfe links, onSubmit(api) → Wert (darf werfen: die Meldung erscheint im Dialog).
    *  Ergibt den Wert von onSubmit oder null (abgebrochen). Der Fokus geht danach an den Auslöser zurück. */
   function dialog(options) {
@@ -49,7 +50,18 @@
       let busy = false;
       const error = el('p', { class: 'hint form-error', role: 'alert' });
       const submit = el('button', { type: 'submit', class: o.danger ? 'primary danger-solid' : 'primary', text: o.submitLabel || t('Speichern') });
-      const cancel = o.cancelLabel === false ? null : el('button', { type: 'button', text: o.cancelLabel || t('Abbrechen'), on: { click: () => dlg.close() } });
+      let asking = false;
+      const leave = async () => {
+        if (asking) return;
+        if (o.isDirty && o.isDirty()) {
+          asking = true;
+          const ok = await confirm(t('Die Änderungen verwerfen?'), t('Verwerfen'), { danger: true, title: t('Ungespeicherte Änderungen') });
+          asking = false;
+          if (!ok) return;
+        }
+        dlg.close();
+      };
+      const cancel = o.cancelLabel === false ? null : el('button', { type: 'button', text: o.cancelLabel || t('Abbrechen'), on: { click: leave } });
       const api = {
         close(value) { result = value === undefined ? null : value; dlg.close(); },
         setError(text) { error.textContent = text || ''; },
@@ -72,15 +84,17 @@
         o.body || null,
         error,
         el('div', { class: 'row dialog-buttons' }, extras, el('span', { class: 'spacer' }), cancel, o.onSubmit === null ? null : submit));
-      const dlg = el('dialog', { class: 'dialog' + (o.wide ? ' dialog-wide' : ''), 'aria-labelledby': id + 'Title' }, form);
+      const dlg = el('dialog', { class: 'dialog' + (o.wide ? ' dialog-wide' : '') + (o.className ? ' ' + o.className : ''), 'aria-labelledby': id + 'Title' }, form);
+      dlg.addEventListener('cancel', ev => { if (o.isDirty) { ev.preventDefault(); leave(); } }); // Esc
       dlg.addEventListener('close', () => {
+        if (o.onClose) { try { o.onClose(); } catch (e) { /* aufräumen darf nichts aufhalten */ } }
         dlg.remove();
         if (opener && opener.isConnected && typeof opener.focus === 'function') opener.focus();
         resolve(result);
       });
       document.body.append(dlg);
       dlg.showModal();
-      const first = form.querySelector('[autofocus], input:not([type=radio]):not([type=checkbox]), textarea, select');
+      const first = form.querySelector('[autofocus], input:not([type=radio]):not([type=checkbox]):not([type=file]), textarea, select');
       if (first) { first.focus(); if (typeof first.select === 'function' && first.tagName === 'INPUT') first.select(); }
       else (cancel || submit).focus();
     });
@@ -146,5 +160,26 @@
     toggleMenu(button, panel, true);
   }
 
-  global.FollowUpUI = { el, field, option, dialog, confirm, toggleMenu, closeMenus, popupMenu, errorText };
+  /** Ein Menü an einer Stelle der Seite (Rechtsklick im Editor): items = [{ label, title, action } | 'sep']. Es hängt im
+   *  obersten offenen Dialog, damit es über ihm liegt; ein Klick oder Esc schliesst es. */
+  function contextMenu(items, x, y) {
+    const dialogs = document.querySelectorAll('dialog[open]');
+    const parent = dialogs.length ? dialogs[dialogs.length - 1] : document.body;
+    const close = () => { panel.remove(); document.removeEventListener('pointerdown', outside, true); document.removeEventListener('keydown', key, true); };
+    const outside = ev => { if (!panel.contains(ev.target)) close(); };
+    const key = ev => { if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); close(); } };
+    const panel = el('div', { class: 'menu-panel context-menu', role: 'menu' },
+      items.map(item => (item === 'sep' ? el('div', { class: 'sep', role: 'separator' })
+        : el('button', { type: 'button', role: 'menuitem', title: item.title || null, text: item.label, on: { click: () => { close(); item.action(); } } }))));
+    parent.append(panel);
+    const r = panel.getBoundingClientRect();
+    panel.style.left = Math.max(4, Math.min(x, window.innerWidth - r.width - 4)) + 'px';
+    panel.style.top = Math.max(4, Math.min(y, window.innerHeight - r.height - 4)) + 'px';
+    document.addEventListener('pointerdown', outside, true);
+    document.addEventListener('keydown', key, true);
+    const first = panel.querySelector('button');
+    if (first) first.focus();
+  }
+
+  global.FollowUpUI = { el, field, option, dialog, confirm, toggleMenu, closeMenus, popupMenu, contextMenu, errorText };
 })(window);

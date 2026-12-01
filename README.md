@@ -7,26 +7,34 @@ Gerät. Kein Server, keine Installation, nichts verlässt das Gerät.
 Technisch steht FollowUp auf derselben Grundlage wie SteeringBoard und NoNotes: reines HTML, CSS und JavaScript ohne Framework
 und ohne Bündler, SQLite über sql.js, der NoNotes-Kern als Git-Submodul.
 
-## Stand: v0.2.0
+## Stand: v0.3.0
 
 - **Board, Spalten, Karten:** Spalten anlegen, benennen, ordnen (Menü oder ziehen), löschen; Karten im Feld unten in der Spalte
   anlegen (Titel, Enter), öffnen, beschreiben, mit der Maus ziehen oder mit `Alt` + Pfeilen verschieben.
 - **Unterteilte Spalten:** eine Spalte lässt sich in zwei Unterstatus teilen (etwa «Doing» in «In Progress» und «Ready»). Sie
   stehen nebeneinander unter dem Kopf der Spalte, getrennt durch eine gestrichelte Linie, und verhalten sich wie Spalten; jeder
   kann eine eigene WIP-Limite haben oder keine, die Limite der Spalte gilt für beide zusammen.
+- **Karten mit Markdown und Checkliste:** die Beschreibung schreibt man im Editor von NoNotes (Toolleiste, Vorschau, Tabellen,
+  Hervorheben). Eine Checkliste steht direkt im Text (`- [ ] Punkt`), wird in der Vorschau abgehakt, und die Karte zeigt auf dem
+  Board den Stand (☑ 2/5).
+- **Verträge zum Übergang:** je Spalte oder Unterstatus, was eine Karte erfüllen muss, um hineinzukommen. FollowUp prüft
+  Beschreibung und Checkliste selbst; weitere Punkte (Definition of Ready, Definition of Done) bestätigt, wer die Karte schiebt.
+  Ohne erfüllten Vertrag bleibt die Karte, wo sie ist.
+- **Hilfen zum Bau des eigenen Kanbans:** fünf mitgelieferte Strukturen von der Todo-Liste bis zum Team-Board mit Puffern,
+  Limiten und Verträgen; «Board prüfen…» mit Hinweisen zum Aufbau; «Struktur ohne Karten herunterladen» als Vorlage zum Weitergeben.
 - **WIP-Limiten** je Spalte: der Spaltenkopf zeigt Stand und Limite, eine überfüllte Spalte wird rot. Je Board wählbar:
   *hinweisen* oder *durchsetzen* (in eine volle Spalte kommt keine Karte).
 - **Ein Board je Datei:** «Board ▾ › Board-Datei anlegen…» legt die `.sqlite`-Datei an; danach schreibt FollowUp jede Änderung
   hinein (Chrome, Edge). Zusätzlich liegt das offene Board als Kopie im Browser. Ändert ein anderes Programm die Datei, wird neu
   geladen; bei gleichzeitigen eigenen Änderungen wird gefragt, nie ungefragt überschrieben.
-- **Struktur eines anderen Boards übernehmen:** Spalten samt Unterstatus, Limiten und der Umgang mit Limiten kommen aus einer anderen Board-Datei,
+- **Struktur eines anderen Boards übernehmen:** Spalten samt Unterstatus, Limiten, Verträge und der Umgang mit Limiten kommen aus einer anderen Board-Datei,
   **ohne deren Karten**. Hat das eigene Board schon Spalten, wird jede bestehende Spalte (und jeder Unterstatus) einer neuen zugeordnet; dorthin kommen
   ihre Karten. Ohne vollständige Zuordnung wird nichts übernommen, keine Karte geht verloren. Auch ein neues Board kann so
   beginnen («Board ▾ › Neues Board…»).
 - Deutsch (Schweiz) und Englisch, hell und dunkel, Hilfe mit `F1`.
 
-Noch nicht gebaut (folgt in eigenen Paketen, siehe `docs/plan/README.md`): Checklisten, Markdown-Editor, Verträge zum Übergang
-zwischen Spalten, Hilfen zum Bau des eigenen Kanbans.
+Noch nicht gebaut (siehe `docs/plan/README.md`): Termine und Personen auf Karten, Bahnen quer (Swimlanes), Suche und Filter,
+Verlauf der Änderungen, Drucken und Export.
 
 ## Benutzen
 
@@ -35,12 +43,13 @@ entpacken und dort `index.html` im Browser öffnen (Doppelklick). Im ZIP liegen 
 entpackte Ordner ist alles, was es braucht; er lässt sich kopieren und weitergeben.
 
 Eine neue Version ersetzt den Ordner; die Boards liegen in ihren eigenen `.sqlite`-Dateien und bleiben, wie sie sind. Eine Datei
-von v0.1.0 wird beim Öffnen auf das neue Schema angehoben; eine ältere App öffnet sie danach nicht mehr.
+einer älteren Version wird beim Öffnen auf das neue Schema angehoben; eine ältere App öffnet sie danach nicht mehr.
 
 ## Entwickeln
 
 ```bash
 git submodule update --init   # einmal nach dem Klonen (vendor/nonotes)
+npm install                   # nonotes-editor (der Build kopiert seine Dateien) und Playwright für die Tests
 npm run build                 # dist/FollowUp
 npm run package               # dist/FollowUp-v<Version>.zip (der Inhalt von dist/FollowUp, entpackbar)
 npm test                      # Build, dann test/core.cjs (ohne Browser) und test/app.cjs (Playwright, Chromium, file://)
@@ -50,8 +59,8 @@ npm test                      # Build, dann test/core.cjs (ohne Browser) und tes
 
 Der Workflow `.github/workflows/package.yml` («Paketieren») baut das ZIP und legt das Release an, ohne Tests:
 
-- **Tag:** `git tag v0.2.0 && git push origin v0.2.0` – Release `v0.2.0` mit `FollowUp-v0.2.0.zip`.
-- **Von Hand:** GitHub › Actions › Paketieren › *Run workflow*, Feld «version» (`v0.2.0`, für einen Vorab-Stand `v0.3.0-rc1`):
+- **Tag:** `git tag v0.3.0 && git push origin v0.3.0` – Release `v0.3.0` mit `FollowUp-v0.3.0.zip`.
+- **Von Hand:** GitHub › Actions › Paketieren › *Run workflow*, Feld «version» (`v0.3.0`, für einen Vorab-Stand `v0.4.0-rc1`):
   legt Tag und Release auf dem gewählten Stand an. Ohne Version entsteht nur das ZIP als Artefakt des Laufs.
 - Ein Release, das es schon gibt, bekommt nur ein neues ZIP. Die Beschreibung entsteht aus den Commits.
 

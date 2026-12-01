@@ -12,13 +12,14 @@ Sprache der Oberfläche.
 
 ## Daten
 
-Eine Datei ist genau ein Board. Schema 2 (`PRAGMA user_version = 2`; Schema 1 von v0.1.0 wird beim Öffnen angehoben):
+Eine Datei ist genau ein Board. Schema 3 (`PRAGMA user_version = 3`; ältere Schemas werden beim Öffnen angehoben: 1 von v0.1.0,
+2 von v0.2.0):
 
 | Tabelle | Spalten |
 | --- | --- |
 | `meta` | `key`, `value` – `app` (`followup`), `schema`, `board_id`, `board_name`, `wip_mode` (`warn` \| `block`), `created_at`, `structure_from`, `structure_at` |
-| `columns` | `id`, `parent_id` (leer = Spalte; sonst Unterstatus dieser Spalte, seit Schema 2), `name`, `position` (0 = links), `wip_limit` (leer = keine), `is_done`, `created_at` |
-| `cards` | `id`, `column_id`, `position` (0 = oben), `title`, `description`, `created_at`, `updated_at` |
+| `columns` | `id`, `parent_id` (leer = Spalte; sonst Unterstatus dieser Spalte, seit Schema 2), `name`, `position` (0 = links), `wip_limit` (leer = keine), `is_done`, `contract` (JSON `{ rules, confirm }` oder leer, seit Schema 3), `created_at` |
+| `cards` | `id`, `column_id`, `position` (0 = oben), `title`, `description` (Markdown; Checkliste als Zeilen `- [ ] Punkt`), `created_at`, `updated_at` |
 
 Stellen (`position`) sind lückenlos ab 0 und werden nach jeder Änderung neu gezählt; Spalten zählen unter sich, die
 Unterstatus einer Spalte ebenso (0 = links, 1 = rechts).
@@ -31,7 +32,8 @@ unterteilte Spalte trägt selbst keine Karten; ihre Limite gilt für beide Unter
 
 ### Board
 
-- `getBoard()` → `{ id, name, schema, wipMode, structureFrom, structureAt, columns: [{ id, parentId, name, position, wipLimit, isDone, count, wipState, cards: [{ id, columnId, position, title, description, createdAt, updatedAt }], subs: [] }] }`.
+- `getBoard()` → `{ id, name, schema, wipMode, structureFrom, structureAt, columns: [{ id, parentId, name, position, wipLimit, isDone, count, wipState, contract, cards: [{ id, columnId, position, title, description, checklist: { total, done }, createdAt, updatedAt }], subs: [] }] }`.
+  `contract` ist `{ rules, confirm }` oder `null`; `checklist` zählt die Punkte `- [ ] …` der Beschreibung (`FollowUpRules.checklist`).
   `subs` ist leer oder nennt die zwei Unterstatus in derselben Form (mit `parentId`, eigenen `cards`, `isDone` der Spalte); eine
   unterteilte Spalte hat `cards: []`, ihr `count` ist die Summe. `wipState` gegen `count`: `none` (keine Limite), `ok`, `full`
   (genau erreicht), `over`.
@@ -55,6 +57,11 @@ unterteilte Spalte trägt selbst keine Karten; ihre Limite gilt für beide Unter
   kommen in den linken. `ALREADY_SPLIT`, `SUB_NOT_SPLITTABLE`, `NAME_REQUIRED`, `INVALID_WIP`.
 - `unsplitColumn(id)` → die Spalte ohne Unterstatus. Die Karten beider liegen wieder in der Spalte, die des linken zuerst.
   `NOT_SPLIT`.
+- `setContract(id, { rules, confirm })` → die Spalte. Setzt den **Vertrag zum Übergang** einer Bahn (Spalte oder Unterstatus):
+  `rules` sind Regeln, die FollowUp prüft (`description`: die Karte hat eine Beschreibung; `checklist`: sie hat eine Checkliste;
+  `checklist_done`: alle Punkte der Checkliste sind erledigt), `confirm` sind bis zu 20 freie Punkte, die die Person beim
+  Verschieben bestätigt. `null` oder ein leerer Vertrag nimmt ihn weg. Eine unterteilte Spalte trägt keinen (`COLUMN_IS_SPLIT`);
+  beim Unterteilen geht der Vertrag an den linken Unterstatus, beim Aufheben kommt dessen Vertrag zurück.
 
 ### Karten
 
@@ -66,13 +73,21 @@ unterteilte Spalte trägt selbst keine Karten; ihre Limite gilt für beide Unter
   Im Modus `block` lehnt eine volle andere Bahn ab (`WIP_LIMIT`), ebenso die volle Spalte eines Unterstatus – ausser die Karte
   kommt aus deren anderem Unterstatus. Innerhalb derselben Bahn gilt die Limite nicht.
 - `deleteCard(id)` → `{ deleted }`.
+- `checkMove(id, columnId)` → `{ needed, column, auto: [{ rule, ok }], confirm: [Text…], ok }`. Was der Vertrag der Bahn
+  `columnId` von dieser Karte verlangt, ohne etwas zu ändern. `needed` ist `false`, wenn die Bahn keinen Vertrag hat oder die
+  Karte schon dort liegt; `ok`, wenn alle geprüften Regeln erfüllt sind.
+
+**Verträge beim Verschieben:** `moveCard(id, columnId, index, { confirmed: true })` – kommt die Karte aus einer anderen Bahn und
+hat das Ziel einen Vertrag, müssen die geprüften Regeln erfüllt sein (`CONTRACT_DESCRIPTION`, `CONTRACT_CHECKLIST`,
+`CONTRACT_CHECKLIST_DONE`) und, wo der Vertrag Punkte zum Bestätigen hat, `confirmed: true` mitkommen (`CONTRACT_CONFIRM`). Die
+Limite wird vor dem Vertrag geprüft. Für `createCard`, `deleteColumn`, `splitColumn` und `applyStructure` gilt kein Vertrag.
 
 ### Struktur
 
 Die **Struktur** eines Boards sind seine Spalten ohne Karten:
-`{ format: 2, name, wipMode, columns: [{ name, wipLimit, isDone, subs: [{ name, wipLimit }, { name, wipLimit }] }] }` (`subs` leer
-oder zwei). Ihre Bahnen in der Reihenfolge von links nach rechts gibt `FollowUpRules.structureLeaves(structure)`
-(`[{ label, name, wipLimit, column, sub }]`, `label` eines Unterstatus: «Spalte › Unterstatus»).
+`{ format: 3, name, wipMode, columns: [{ name, wipLimit, isDone, contract, subs: [{ name, wipLimit, contract }, { … }] }] }` (`subs`
+leer oder zwei; `contract` wie bei `setContract` oder `null`). Ihre Bahnen in der Reihenfolge von links nach rechts gibt `FollowUpRules.structureLeaves(structure)`
+(`[{ label, name, wipLimit, contract, column, sub }]`, `label` eines Unterstatus: «Spalte › Unterstatus»).
 
 - `getStructure()` → die Struktur dieses Boards.
 - `applyStructure(structure, mapping)` → `{ columns, replaced, moved, over }`. Ersetzt die Spalten dieses Boards durch die der
@@ -105,6 +120,10 @@ Karten kommen nicht mit. Vorschlag, Prüfung und Vorschau der Zuordnung sind rei
 | `NOT_SPLIT` | Die Spalte ist nicht unterteilt (`params.spalte`). |
 | `SUB_NOT_SPLITTABLE` | Ein Unterstatus lässt sich nicht weiter unterteilen. |
 | `SUB_NOT_DELETABLE` | Ein Unterstatus lässt sich nicht einzeln löschen. |
+| `CONTRACT_DESCRIPTION` | Vertrag der Zielspalte: die Karte braucht eine Beschreibung (`params.spalte`). |
+| `CONTRACT_CHECKLIST` | Vertrag der Zielspalte: die Karte braucht eine Checkliste (`params.spalte`). |
+| `CONTRACT_CHECKLIST_DONE` | Vertrag der Zielspalte: nicht alle Punkte der Checkliste sind erledigt (`params.spalte`). |
+| `CONTRACT_CONFIRM` | Vertrag der Zielspalte: seine Punkte sind nicht bestätigt (`params.spalte`). |
 | `WIP_LIMIT` | Die Spalte ist voll, die Limite wird durchgesetzt (`params.spalte`, `params.limite`). |
 | `STRUCTURE_INVALID` | Die Struktur lässt sich nicht lesen. |
 | `STRUCTURE_EMPTY` | Die Struktur hat keine Spalten. |
@@ -115,6 +134,7 @@ Karten kommen nicht mit. Vorschlag, Prüfung und Vorschau der Zuordnung sind rei
 `FollowUpEdition.createShell(host)` gibt die Hülle der Ausprägung. Die Oberfläche ruft: `start()` → Backend, `state()`
 (`fileSupported`, `connected`, `fileName`, `pending`, `store`, `hasStore`, `saving`, `unsaved`, `conflict`, `error`), `flush()`,
 `createFile()`, `openFile()`, `newBoard(name, structure?)`, `disconnect()`, `reconnect()`, `downloadCopy()`,
+`downloadStructure()` (das Board ohne Karten als Datei),
 `readStructureFile()` → `{ fileName, structure, sameBoard }` oder `null`, `listBackups()`, `downloadBackup(id)`.
 Die Hülle ruft über `host`: `onState()`, `renderAll()`, `showBanner(id, text, actions, kind)`, `hideBanner(id)`,
 `confirm(text, okLabel)`, `notify(text)`.

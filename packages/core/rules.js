@@ -7,7 +7,7 @@
   const WIP_MODES = ['warn', 'block']; // hinweisen | durchsetzen
   const NAME_MAX = 80;
   const TITLE_MAX = 300;
-  const STRUCTURE_FORMAT = 2; // 2: Spalten mit zwei Unterstatus (subs)
+  const STRUCTURE_FORMAT = 3; // 2: Spalten mit zwei Unterstatus (subs); 3: Verträge zum Übergang (contract)
   const SUB_COUNT = 2;       // eine unterteilte Spalte hat genau zwei Unterstatus
 
   function fail(code, params) {
@@ -45,11 +45,67 @@
     return mode !== 'block' || limit == null || count < limit;
   }
 
+  // ---------- Checkliste im Text einer Karte ----------
+
+  const TASK_RE = /^\s*(?:[-*+]|\d+[.)])\s+\[([ xX])\]\s+\S/; // wie NoNotesTasks (Paket nonotes-editor): «- [ ] Text», «1. [x] Text»
+  const FENCE_RE = /^\s*(```|~~~)/;
+
+  /** Zählt die Punkte der Checkliste in einer Beschreibung (Markdown): { total, done }. Zeilen in Codeblöcken zählen nicht. */
+  function checklist(text) {
+    let total = 0;
+    let done = 0;
+    let fence = null;
+    for (const line of String(text == null ? '' : text).split('\n')) {
+      const f = FENCE_RE.exec(line);
+      if (f) { fence = fence === null ? f[1] : fence === f[1] ? null : fence; continue; }
+      if (fence !== null) continue;
+      const m = TASK_RE.exec(line);
+      if (!m) continue;
+      total++;
+      if (m[1] !== ' ') done++;
+    }
+    return { total, done };
+  }
+
+  // ---------- Vertrag zum Übergang: was eine Karte erfüllen muss, um in eine Spalte zu kommen ----------
+
+  /** Regeln, die FollowUp selbst prüft, in fester Reihenfolge. */
+  const CONTRACT_RULES = ['description', 'checklist', 'checklist_done'];
+  const CONFIRM_MAX = 20;
+  const CONFIRM_TEXT_MAX = 200;
+
+  /** Bereinigt einen Vertrag: { rules: [<Regel>…], confirm: [<Punkt, den die Person bestätigt>…] }. Ohne Inhalt: null. */
+  function cleanContract(contract) {
+    const c = contract && typeof contract === 'object' ? contract : {};
+    const wanted = Array.isArray(c.rules) ? c.rules : [];
+    const rules = CONTRACT_RULES.filter(r => wanted.includes(r));
+    const seen = new Set();
+    const confirm = (Array.isArray(c.confirm) ? c.confirm : []).map(x => cleanLine(x, CONFIRM_TEXT_MAX))
+      .filter(x => x && !seen.has(x) && seen.add(x)).slice(0, CONFIRM_MAX);
+    return rules.length || confirm.length ? { rules, confirm } : null;
+  }
+
+  /** Prüft eine Karte ({ description }) gegen einen Vertrag: { auto: [{ rule, ok }], confirm: [Text…], ok }. ok: alle Regeln,
+   *  die FollowUp selbst prüft, sind erfüllt; die Punkte in confirm bestätigt die Person beim Verschieben. */
+  function checkContract(contract, card) {
+    const c = cleanContract(contract);
+    if (!c) return { auto: [], confirm: [], ok: true };
+    const text = String(card && card.description != null ? card.description : '');
+    const list = checklist(text);
+    const tests = {
+      description: () => text.trim() !== '',
+      checklist: () => list.total > 0,
+      checklist_done: () => list.done === list.total,
+    };
+    const auto = c.rules.map(rule => ({ rule, ok: tests[rule]() }));
+    return { auto, confirm: c.confirm, ok: auto.every(a => a.ok) };
+  }
+
   /** Name einer Spalte, wie man sie auswählt: ein Unterstatus trägt den Namen seiner Spalte davor («Doing › Ready»). */
   function leafLabel(parentName, name) { return parentName ? `${parentName} › ${name}` : name; }
 
   /** Bereinigt eine Struktur, wie sie aus einer anderen Datei kommt:
-   *  { name, wipMode, columns: [{ name, wipLimit, isDone, subs: [{ name, wipLimit }, { name, wipLimit }] }] }.
+   *  { name, wipMode, columns: [{ name, wipLimit, isDone, contract, subs: [{ name, wipLimit, contract }, { … }] }] }.
    *  subs fehlt oder ist leer (eine gewöhnliche Spalte) oder nennt genau zwei Unterstatus. */
   function cleanStructure(structure) {
     const s = structure && typeof structure === 'object' ? structure : {};
@@ -62,9 +118,10 @@
       const subs = raw.map(x => {
         const subName = cleanName(x && x.name);
         if (!subName) throw fail('STRUCTURE_INVALID');
-        return { name: subName, wipLimit: cleanWipLimit(x.wipLimit) };
+        return { name: subName, wipLimit: cleanWipLimit(x.wipLimit), contract: cleanContract(x.contract) };
       });
-      return { name, wipLimit: cleanWipLimit(c.wipLimit), isDone: !!c.isDone, subs };
+      // Karten liegen in den Unterstatus: eine unterteilte Spalte trägt selbst keinen Vertrag
+      return { name, wipLimit: cleanWipLimit(c.wipLimit), isDone: !!c.isDone, contract: subs.length ? null : cleanContract(c.contract), subs };
     });
     if (!columns.length) throw fail('STRUCTURE_EMPTY');
     return { format: STRUCTURE_FORMAT, name: cleanName(s.name), wipMode: WIP_MODES.includes(s.wipMode) ? s.wipMode : 'warn', columns };
@@ -75,8 +132,8 @@
   function structureLeaves(structure) {
     const out = [];
     structure.columns.forEach((c, i) => {
-      if (c.subs && c.subs.length) c.subs.forEach((x, j) => out.push({ label: leafLabel(c.name, x.name), name: x.name, wipLimit: x.wipLimit, column: i, sub: j }));
-      else out.push({ label: c.name, name: c.name, wipLimit: c.wipLimit, column: i, sub: null });
+      if (c.subs && c.subs.length) c.subs.forEach((x, j) => out.push({ label: leafLabel(c.name, x.name), name: x.name, wipLimit: x.wipLimit, contract: x.contract || null, column: i, sub: j }));
+      else out.push({ label: c.name, name: c.name, wipLimit: c.wipLimit, contract: c.contract || null, column: i, sub: null });
     });
     return out;
   }
@@ -135,7 +192,9 @@
 
   global.FollowUpRules = {
     WIP_MODES, NAME_MAX, TITLE_MAX, STRUCTURE_FORMAT, SUB_COUNT,
+    CONTRACT_RULES, CONFIRM_MAX, CONFIRM_TEXT_MAX,
     fail, cleanName, cleanTitle, cleanWipLimit, wipState, wipAllows, leafLabel,
+    checklist, cleanContract, checkContract,
     cleanStructure, structureLeaves, suggestMapping, checkMapping, previewMapping,
   };
 })(typeof window !== 'undefined' ? window : globalThis);

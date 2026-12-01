@@ -8,13 +8,15 @@ product as built; `docs/plan/README.md` says where it stands, what comes next an
 
 1. Never modify anything under `vendor/nonotes/` (git submodule, pinned to a NoNotes release tag). Adapted copies live in this
    repository and are listed in `tools/SYNC.md`.
-2. No frameworks, no bundlers, no transpilers, no runtime dependencies besides `sql.js` (from the submodule). Browser files are
+2. No frameworks, no bundlers, no transpilers, no runtime dependencies besides `sql.js` (from the submodule). The Markdown engine
+   and editor come from the MIT package `nonotes-editor` (devDependency on a tag, `npm install`); the build copies its files, so
+   it is no runtime dependency. Never copy or modify its files; use its globals (`NoNotesEditor`, `NoNotesTasks` …). Browser files are
    IIFEs with one `FollowUp…` global each; Node tooling is CommonJS `.cjs`.
 3. Every user-visible string goes through `t()`/`tn()`/`N_()` or static markup (`translateDom`); German (Switzerland, `ss` not
    `ß`) is the source; translate new strings in `lang/en.js` in the same change.
 4. The UI talks only to the backend (`FollowUpBackend` contract) and the shell. SQL only in `packages/data/db.js`.
    IndexedDB/File System Access only in `packages/store-local/`.
-5. Never `innerHTML` with user data; no inline scripts or event attributes in `index.html`.
+5. Markdown is rendered only by the package (`NoNotesEditor`/`NoNotesMarkdown`); never `innerHTML` with user data; no inline scripts or event attributes in `index.html`.
 6. Data safety first: nothing that cannot be opened replaces the open board; the file is compared before every write; a
    replaced board leaves a backup.
 7. Tests run against the built `dist/FollowUp` via `file://`. `npm test` must be green before a change is finished. A new
@@ -22,15 +24,17 @@ product as built; `docs/plan/README.md` says where it stands, what comes next an
 8. Do not invent scope. If the plan is silent, choose the smallest sensible option and log it in `docs/plan/README.md`
    (section «Decisions»). No model or tool names in commits.
 9. A change to the tables raises `SCHEMA` in `packages/data/db.js` with a step in `upgrade()` and a test that opens a file of the
-   older schema. Cards live only in lanes (plain columns and sub-statuses); a split column holds none itself.
+   older schema. Cards live only in lanes (plain columns and sub-statuses); a split column holds none itself and carries no
+   contract.
 
 ## Commands
 
 ```bash
 git submodule update --init
+npm install                                    # nonotes-editor (copied by the build) and Playwright (tests)
 npm run build                                  # dist/FollowUp
 npm test                                       # build + test/core.cjs + test/app.cjs
 npm run package                                # dist/FollowUp-v<version>.zip, what the release workflow builds (no tests there)
 FOLLOWUP_TEST_ONLY=Struktur node test/app.cjs  # one section while developing (after a build)
-FOLLOWUP_CHROMIUM=/path/to/chrome npm test     # use a preinstalled Chromium
+FOLLOWUP_CHROMIUM=/path/to/chrome npm test     # use a preinstalled Chromium (in the cloud environment: /opt/pw-browsers/chromium)
 ```

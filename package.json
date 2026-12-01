@@ -1,6 +1,6 @@
 {
   "name": "followup",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "description": "Kanban-Boards als Datei im Browser: eine Seite, eine SQLite-Datei je Board (sql.js). Kein Server, keine Installation.",
   "license": "SEE LICENSE IN LICENSE",
@@ -11,6 +11,7 @@
     "test:core": "node test/core.cjs"
   },
   "devDependencies": {
+    "nonotes-editor": "github:CDRO/NoNotes-editor#v1.4.0",
     "playwright": "1.56.1"
   }
 }

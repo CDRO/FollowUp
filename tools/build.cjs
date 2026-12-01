@@ -2,7 +2,8 @@
 /* FollowUp – Build einer Ausprägung. Kopie von vendor/nonotes/tools/build.cjs (NoNotes v4.8.0), angepasst und gekürzt:
    Präfix @nonotes/ (Submodul vendor/nonotes), Dateien des Kerns nach js/nonotes/, seine Sprachpakete nach lang/nonotes/ (vor
    dem eigenen Paket derselben Sprache), vendor/nonotes/vendor/** nach vendor/**, FOLLOWUP_VERSION, Ausgabe dist/FollowUp,
-   LICENSE geht mit; ohne Erweiterungen, Vorlagen und das Paket nonotes-editor (kommen mit ihren Arbeitspaketen).
+   LICENSE geht mit; die Dateien des Pakets nonotes-editor (seine files.cjs) nach js/nonotes/ und css/, seine Lizenz nach
+   js/nonotes/nonotes-editor-LICENSE.txt, gefunden mit require.resolve von unserer Wurzel; ohne Erweiterungen und Vorlagen-Ordner.
    Liste aller Kopien: tools/SYNC.md.
 
    Es wird nichts übersetzt oder gebündelt: Dateien werden kopiert, die Verweise in der index.html auf die flache Struktur
@@ -10,7 +11,10 @@
 
    Aufruf:  node tools/build.cjs [--edition local | --edition-dir <Ordner>] [--version v0.1.0] [--out dist/FollowUp]
 
-   Die Seite ist eine Vorlage (packages/ui/index.html) mit drei Platzhaltern:
+   Die Seite ist eine Vorlage (packages/ui/index.html) mit fünf Platzhaltern:
+     <!-- NONOTES-EDITOR-SCRIPTS --> die Skripte des Pakets nonotes-editor (Markdown-Engine und Editor, MIT, devDependency) in der
+                                     Reihenfolge seiner files.cjs
+     <!-- NONOTES-EDITOR-STYLES -->  sein Stylesheet (editor.css, nach app.css des Kerns, vor board.css)
      <!-- EDITION-SCRIPTS -->        die Skripte der Ausprägung (sql.js, Datenschicht, Speicher, Hülle)
      <!-- EDITION-HELP-STORAGE -->   der Abschnitt «Wo liegt mein Board?» der Hilfe
      <!-- LANG-PACKS -->             die Sprachpakete: Deutsch (Ausgangssprache, aus dem Kern) und je Datei in lang/ erst das
@@ -53,8 +57,17 @@ function copy(src, dest) {
 
 const posix = p => p.split(path.sep).join('/');
 
+/** Das Paket nonotes-editor: seine Dateiliste (files.cjs), gefunden von unserer Wurzel aus. */
+function editorPackage() {
+  let file;
+  try { file = require.resolve('nonotes-editor', { paths: [ROOT] }); }
+  catch (e) { throw new Error('Das Paket nonotes-editor fehlt: npm install'); }
+  return require(file);
+}
+
 /** Wohin eine Datei im Ergebnis kommt. */
-function destOf(abs) {
+function destOf(abs, editorRoot) {
+  if (editorRoot && abs.startsWith(editorRoot + path.sep)) return 'js/nonotes/' + path.basename(abs);
   const rel = posix(path.relative(ROOT, abs));
   if (rel.startsWith('vendor/nonotes/vendor/')) return rel.slice('vendor/nonotes/'.length);
   if (rel.startsWith('vendor/nonotes/lang/')) return 'lang/nonotes/' + path.basename(abs);
@@ -98,6 +111,11 @@ function main() {
     : src.startsWith('@core/') ? path.join(ROOT, src.slice(6)) : path.resolve(editionDir, src));
   slot('EDITION-SCRIPTS', (manifest.scripts || []).map(src => scriptTag(resolveScript(src))).join('\n  '));
 
+  // Paket nonotes-editor: Skripte und Stylesheet aus seiner Dateiliste
+  const editor = editorPackage();
+  slot('NONOTES-EDITOR-SCRIPTS', editor.scripts.map(x => scriptTag(x.file)).join('\n  '));
+  slot('NONOTES-EDITOR-STYLES', editor.styles.map(x => `<link rel="stylesheet" href="${fromTemplate(x.file)}">`).join('\n  '));
+
   // Hilfeabschnitt «Datenablage»
   const helpFile = manifest.helpStorage ? path.join(editionDir, manifest.helpStorage) : null;
   if (helpFile && !fs.existsSync(helpFile)) throw new Error(`Hilfeabschnitt fehlt: ${helpFile}`);
@@ -117,7 +135,7 @@ function main() {
   // Skripte und Stylesheets an ihren Platz, Verweise umschreiben
   html = html.replace(/<script src="([^"]+)"><\/script>/g, (m, src) => {
     const abs = path.resolve(templateDir, src);
-    const dest = destOf(abs);
+    const dest = destOf(abs, editor.root);
     if (path.basename(abs) === 'version.js') {
       fs.mkdirSync(path.join(out, 'js'), { recursive: true });
       fs.writeFileSync(path.join(out, 'js', 'version.js'), `// Von tools/build.cjs gesetzt.\nwindow.FOLLOWUP_VERSION = '${version}';\n`);
@@ -138,6 +156,7 @@ function main() {
   // Weitere Dateien der Ausprägung und des Projekts
   for (const f of manifest.files || []) place(path.join(editionDir, f), f);
   const include = new Set(manifest.include || []);
+  if (fs.existsSync(path.join(editor.root, 'LICENSE'))) place(path.join(editor.root, 'LICENSE'), 'js/nonotes/nonotes-editor-LICENSE.txt');
   for (const f of ['README.md', 'NOTICE', 'LICENSE']) if (include.has(f) && fs.existsSync(path.join(ROOT, f))) place(path.join(ROOT, f), f);
   const docsDir = path.join(ROOT, 'docs');
   if (include.has('docs') && fs.existsSync(docsDir)) for (const f of fs.readdirSync(docsDir).filter(f => f.endsWith('.md')).sort()) place(path.join(docsDir, f), `docs/${f}`);
@@ -151,7 +170,7 @@ function main() {
     if (!fs.existsSync(path.join(out, m[1]))) throw new Error(`Verweis ohne Datei im Ziel: ${m[1]}`);
   }
   if (/<!-- [A-Z-]+ -->/.test(html)) throw new Error('In der index.html ist ein Platzhalter übrig');
-  console.log(`Gebaut: ${path.relative(ROOT, out)} (Ausprägung ${manifest.id || args.edition}, Version ${version}, ${copied.size} Dateien)`);
+  console.log(`Gebaut: ${path.relative(ROOT, out)} (Ausprägung ${manifest.id || args.edition}, Version ${version}, nonotes-editor ${editor.version}, ${copied.size} Dateien)`);
 }
 
 try { main(); } catch (e) { console.error('Build fehlgeschlagen:', e.message); process.exit(1); }

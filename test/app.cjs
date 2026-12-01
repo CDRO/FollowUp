@@ -219,7 +219,7 @@ section('Karten: öffnen, ändern, ziehen, Tastatur, löschen', async () => {
   await card(page, 'b').click();
   let d = dialog(page);
   await d.locator('input[name=title]').fill('b neu');
-  await d.locator('textarea[name=description]').fill('Erste Zeile\nZweite Zeile');
+  await d.locator('.nn-editor textarea').first().fill('Erste Zeile\nZweite Zeile');
   await d.locator('select[name=column]').selectOption({ label: 'In Arbeit' });
   await d.locator('button[type=submit]').click();
   await column(page, 'In Arbeit').locator('.card', { hasText: 'b neu' }).waitFor();
@@ -362,12 +362,13 @@ section('Unterteilte Spalte: zwei Unterstatus unter einem Kopf', async () => {
     const [l, r] = [...col.querySelectorAll('.subcolumn')].map(n => n.getBoundingClientRect());
     const head = col.querySelector('.column-head').getBoundingClientRect();
     const plain = document.querySelector('.column:not(.column-split)').getBoundingClientRect();
-    const cs = getComputedStyle(col.querySelectorAll('.subcolumn')[1]);
+    const cs = getComputedStyle(col.querySelector('.subcolumns'), '::before'); // die Trennlinie: gerade, in der Mitte, von oben bis unten
+    const box = col.querySelector('.subcolumns').getBoundingClientRect();
     return { below: l.top >= head.bottom - 1 && r.top >= head.bottom - 1, side: Math.abs(l.top - r.top) < 1 && r.left >= l.right - 1,
       inside: l.left >= head.left - 1 && r.right <= head.right + 1, double: Math.round(col.getBoundingClientRect().width / plain.width),
-      line: [cs.borderLeftStyle, parseFloat(cs.borderLeftWidth) > 0] };
+      line: [cs.borderLeftStyle, parseFloat(cs.borderLeftWidth) > 0, Math.abs(parseFloat(cs.left) - box.width / 2) < 1, parseFloat(cs.height) > box.height - 20] };
   });
-  assert.deepEqual(look, { below: true, side: true, inside: true, double: 2, line: ['dashed', true] });
+  assert.deepEqual(look, { below: true, side: true, inside: true, double: 2, line: ['dashed', true, true, true] });
 
   // Karten: anlegen im Unterstatus, ziehen zwischen den Unterstatus und von aussen, Tastatur über alle Bahnen
   const input = sub('Ready').locator('.add-card input');
@@ -463,6 +464,222 @@ section('Unterteilte Spalte: zwei Unterstatus unter einem Kopf', async () => {
   await d.locator('button[type=submit]').click();
   await page.locator('.column-split').waitFor({ state: 'detached' });
   assert.deepEqual(await short(page), { 'Fertig': ['b', 'x', 'r', 'a', 'y'] });
+  await s.close();
+});
+
+section('Karte: Markdown-Editor, Checkliste im Text', async () => {
+  const s = await open();
+  const { page } = s;
+  await page.click('#emptySimpleBtn');
+  await addCard(page, 'Zu erledigen', 'Website');
+  await card(page, 'Website').click();
+  let d = dialog(page);
+  // ohne Beschreibung beginnt der Editor im Schreiben; Toolleiste und Darstellungen des Pakets nonotes-editor sind da
+  await d.locator('.nn-editor').waitFor();
+  const body = d.locator('.nn-editor textarea').first();
+  assert.ok(await body.isVisible());
+  assert.ok(await d.locator('.nn-editor [data-cmd=bold]').isVisible());
+  assert.ok(await d.locator('.nn-editor [data-cmd=wiki]').isHidden(), 'Verweise auf Notizen gibt es hier nicht');
+  assert.equal(await d.locator('.checklist-progress').textContent(), 'Checkliste: eine Zeile «- [ ] Punkt» je Schritt');
+  await body.fill('# Texte **neu**\n\nStartseite schreiben.\n\n- [x] Entwurf\n- [ ] Korrektur\n- [ ] Freigabe\n\n<script>window.__xss = 1</script> <img src=x onerror="window.__xss = 2">');
+  assert.equal(await d.locator('.checklist-progress').textContent(), 'Checkliste: 1 von 3 erledigt');
+  await d.locator('button[type=submit]').click();
+  await page.locator('.card-checklist').waitFor();
+  assert.equal(await page.locator('.card-checklist').textContent(), '☑ 1/3');
+  assert.equal(await card(page, 'Website').locator('.card-text').textContent(), 'Texte neu', 'die Karte zeigt die erste Textzeile ohne Markdown-Zeichen');
+
+  // mit Beschreibung öffnet die Vorschau: gezeichnetes Markdown, die Punkte lassen sich abhaken
+  await card(page, 'Website').click();
+  d = dialog(page);
+  const preview = d.locator('.nn-editor .preview, .nn-editor .md').first();
+  await d.locator('.nn-editor h1').waitFor();
+  assert.equal(await d.locator('.nn-editor h1').textContent(), 'Texte neu');
+  assert.equal(await d.locator('.nn-editor h1 strong').textContent(), 'neu');
+  assert.equal(await d.locator('.nn-editor script, .nn-editor img[onerror]').count(), 0, 'Markdown wird sicher gezeichnet');
+  assert.equal(await page.evaluate(() => window.__xss), undefined);
+  const boxes = d.locator('.nn-editor li.task input[type=checkbox]');
+  assert.equal(await boxes.count(), 3);
+  assert.deepEqual(await boxes.evaluateAll(list => list.map(x => x.checked)), [true, false, false]);
+  await boxes.nth(1).check();
+  await page.waitForFunction(() => document.querySelector('.checklist-progress').textContent === 'Checkliste: 2 von 3 erledigt');
+  void preview;
+
+  // Esc mit Änderungen: erst fragen, nichts geht ungefragt verloren
+  await page.keyboard.press('Escape');
+  const ask = dialog(page);
+  assert.equal(await ask.locator('.dialog-lead').textContent(), 'Die Änderungen verwerfen?');
+  await ask.locator('button', { hasText: 'Abbrechen' }).click();
+  assert.equal(await page.locator('dialog[open].card-dialog').count(), 1, 'der Kartendialog ist noch da');
+  await page.locator('dialog[open].card-dialog button[type=submit]').click();
+  await page.waitForFunction(() => document.querySelector('.card-checklist').textContent === '☑ 2/3');
+  assert.equal(await page.locator('.card-checklist').getAttribute('data-done'), 'false');
+  assert.equal(await page.locator('.nn-editor').count(), 0, 'der Editor ist abgebaut');
+
+  await saved(page);
+  await page.reload();
+  await ready(page);
+  assert.equal(await page.locator('.card-checklist').textContent(), '☑ 2/3');
+  await s.close();
+});
+
+section('Verträge zum Übergang: geprüfte Regeln und bestätigte Punkte', async () => {
+  const s = await open();
+  const { page } = s;
+  await page.click('#emptySimpleBtn');
+  await addCard(page, 'Zu erledigen', 'a');
+  await addCard(page, 'Zu erledigen', 'b');
+
+  // Vertrag der Spalte «In Arbeit»: Beschreibung nötig; «Erledigt»: Checkliste erledigt und zwei Punkte zum Bestätigen
+  await columnMenu(page, 'In Arbeit', 'Vertrag');
+  let d = dialog(page);
+  assert.equal(await d.locator('h2').textContent(), 'Vertrag von «In Arbeit»');
+  await d.locator('input[value=description]').check();
+  await d.locator('button[type=submit]').click();
+  await column(page, 'In Arbeit').locator('.contract-mark').waitFor();
+  assert.equal(await column(page, 'In Arbeit').locator('.contract-mark').getAttribute('title'), 'Vertrag: Die Karte hat eine Beschreibung');
+  await columnMenu(page, 'Erledigt', 'Vertrag');
+  d = dialog(page);
+  await d.locator('input[value=checklist_done]').check();
+  await d.locator('textarea[name=confirm]').fill('Abgenommen\n\n  Dokumentiert  ');
+  await d.locator('button[type=submit]').click();
+  await column(page, 'Erledigt').locator('.contract-mark').waitFor();
+  assert.equal(await column(page, 'Erledigt').locator('.contract-mark').getAttribute('title'), 'Vertrag: Alle Punkte der Checkliste sind erledigt · Abgenommen · Dokumentiert');
+
+  // nicht erfüllt: die Karte bleibt, die Statusleiste nennt den Grund (ziehen und Tastatur)
+  await card(page, 'a').dragTo(column(page, 'In Arbeit').locator('.cards'));
+  await page.waitForFunction(() => document.getElementById('status').dataset.state === 'error');
+  assert.equal(await status(page), 'Vertrag von «In Arbeit»: Die Karte braucht eine Beschreibung.');
+  assert.deepEqual(await short(page), { 'Zu erledigen': ['a', 'b'], 'In Arbeit': [], 'Erledigt': [] });
+  await card(page, 'b').focus();
+  await page.keyboard.press('Alt+ArrowRight');
+  await page.waitForFunction(() => document.getElementById('status').textContent.includes('braucht eine Beschreibung'));
+  assert.deepEqual((await short(page))['Zu erledigen'], ['a', 'b']);
+
+  // im Kartendialog: beschreiben und in einem Zug verschieben – der Vertrag prüft die Karte, wie sie gespeichert wird
+  await card(page, 'a').click();
+  d = dialog(page);
+  await d.locator('.nn-editor textarea').first().fill('Text dazu\n- [ ] ein Punkt');
+  await d.locator('select[name=column]').selectOption({ label: 'In Arbeit' });
+  await d.locator('button[type=submit]').click();
+  await column(page, 'In Arbeit').locator('.card', { hasText: 'a' }).waitFor();
+
+  // «Erledigt»: erst die Checkliste, dann die Punkte bestätigen
+  await card(page, 'a').dragTo(column(page, 'Erledigt').locator('.cards'));
+  await page.waitForFunction(() => document.getElementById('status').textContent === 'Vertrag von «Erledigt»: Alle Punkte der Checkliste müssen erledigt sein.');
+  await card(page, 'a').click();
+  d = dialog(page);
+  await d.locator('.nn-editor li.task input[type=checkbox]').check();
+  await d.locator('button[type=submit]').click();
+  await page.waitForFunction(() => document.querySelector('.card-checklist').dataset.done === 'true');
+  await card(page, 'a').dragTo(column(page, 'Erledigt').locator('.cards'));
+  d = dialog(page);
+  await d.locator('.contract-list').waitFor();
+  assert.equal(await d.locator('h2').textContent(), 'Vertrag von «Erledigt»');
+  assert.deepEqual(await d.locator('.contract-list li').allTextContents(), ['✓ Alle Punkte der Checkliste sind erledigt', 'Abgenommen', 'Dokumentiert']);
+  await d.locator('input[name=confirm]').first().check();
+  await d.locator('button[type=submit]').click();
+  assert.equal(await d.locator('.form-error').textContent(), 'Bitte jeden Punkt bestätigen.');
+  assert.deepEqual((await short(page))['Erledigt'], []);
+  await d.locator('button', { hasText: 'Abbrechen' }).click(); // abgebrochen: nichts verschoben
+  assert.deepEqual((await short(page))['In Arbeit'], ['a']);
+  await card(page, 'a').dragTo(column(page, 'Erledigt').locator('.cards'));
+  d = dialog(page);
+  for (const box of await d.locator('input[name=confirm]').all()) await box.check();
+  await d.locator('button[type=submit]').click();
+  await column(page, 'Erledigt').locator('.card', { hasText: 'a' }).waitFor();
+  // zurück in eine Spalte ohne Vertrag geht frei; neue Karten entstehen überall
+  await card(page, 'a').dragTo(column(page, 'Zu erledigen').locator('.cards'));
+  await page.waitForFunction(() => document.querySelectorAll('.column:first-child .card').length === 2);
+  await addCard(page, 'Erledigt', 'direkt angelegt');
+
+  // der Vertrag bleibt in der Datei, entfernen nimmt ihn weg
+  await saved(page);
+  await page.reload();
+  await ready(page);
+  assert.equal(await page.locator('.contract-mark').count(), 2);
+  await column(page, 'In Arbeit').locator('.contract-mark').click(); // die Marke öffnet den Vertrag
+  d = dialog(page);
+  assert.ok(await d.locator('input[value=description]').isChecked());
+  await d.locator('button', { hasText: 'Vertrag entfernen' }).click();
+  await page.waitForFunction(() => document.querySelectorAll('.contract-mark').length === 1);
+  await card(page, 'b').dragTo(column(page, 'In Arbeit').locator('.cards'));
+  await column(page, 'In Arbeit').locator('.card', { hasText: 'b' }).waitFor();
+  await s.close();
+});
+
+section('Das eigene Kanban bauen: mitgelieferte Strukturen, Board-Check, Struktur ohne Karten', async () => {
+  const s = await open();
+  const { page } = s;
+  // leeres Board: der Board-Check rät zum Anfang; die Galerie zeigt die Strukturen mit ihren Spalten
+  await menu(page, 'reviewBtn');
+  assert.deepEqual(await dialog(page).locator('.review-item').evaluateAll(list => list.map(x => x.dataset.code)), ['EMPTY']);
+  await dialog(page).locator('button', { hasText: 'Schliessen' }).click();
+  await page.click('#emptyTemplateBtn');
+  let d = dialog(page);
+  assert.deepEqual(await d.locator('.template-name').allTextContents(), ['Todo-Liste', 'Einfaches Kanban', 'Persönliche Planung', 'Kanban mit Puffer und Verträgen', 'Software-Entwicklung']);
+  await d.locator('.template-option', { hasText: 'Todo-Liste' }).locator('input').check();
+  await d.locator('button[type=submit]').click();
+  await dialog(page).locator('button[type=submit]').click(); // ohne bestehende Spalten: nur bestätigen
+  await column(page, 'Offen').waitFor();
+  assert.deepEqual((await seen(page)).map(c => c.name), ['Offen', 'Erledigt']);
+  for (const t of ['a', 'b', 'c']) await addCard(page, 'Offen', t);
+  await addCard(page, 'Erledigt', 'd');
+
+  // von der Todo-Liste zum Kanban mit Puffer: bestehende Spalten zuordnen, Unterstatus und Verträge kommen mit
+  await menu(page, 'templateBtn');
+  d = dialog(page);
+  await d.locator('.template-option', { hasText: 'Kanban mit Puffer und Verträgen' }).locator('input').check();
+  assert.match(await d.locator('.template-option', { hasText: 'Kanban mit Puffer' }).locator('.chip', { hasText: 'Umsetzung' }).textContent(), /In Arbeit ┊ Bereit zur Abnahme/);
+  await d.locator('button[type=submit]').click();
+  d = dialog(page);
+  await d.locator('.map-table').waitFor();
+  assert.equal(await d.locator('h2').textContent(), 'Struktur von «Kanban mit Puffer und Verträgen» übernehmen');
+  const rows = d.locator('.map-table tbody tr');
+  assert.deepEqual(await rows.locator('select').evaluateAll(list => list.map(x => x.selectedOptions[0].textContent)), ['Backlog', 'Erledigt']);
+  await d.locator('button[type=submit]').click();
+  await page.locator('.column-split').waitFor();
+  assert.deepEqual((await seen(page)).map(c => `${c.name} ${c.wip}`), ['Backlog 3', 'Bereit 0 / 5', 'Umsetzung 0 / 4', 'Abnahme 0 / 2', 'Erledigt 1']);
+  assert.deepEqual(await page.locator('.sub-name').allTextContents(), ['In Arbeit', 'Bereit zur Abnahme']);
+  assert.equal(await page.locator('.contract-mark').count(), 3);
+  // der Vertrag der Struktur gilt sofort
+  await card(page, 'a').dragTo(column(page, 'Bereit').locator('.cards'));
+  await page.waitForFunction(() => document.getElementById('status').textContent === 'Vertrag von «Bereit»: Die Karte braucht eine Beschreibung.');
+
+  // Board-Check: nichts zu bemängeln; mit einer überfüllten Spalte eine Warnung
+  await menu(page, 'reviewBtn');
+  assert.deepEqual(await dialog(page).locator('.review-item').evaluateAll(list => list.map(x => x.dataset.code)), ['FINE']);
+  await dialog(page).locator('button', { hasText: 'Schliessen' }).click();
+  for (const t of ['x', 'y', 'z']) await addCard(page, 'Abnahme', t);
+  await menu(page, 'reviewBtn');
+  d = dialog(page);
+  assert.deepEqual(await d.locator('.review-item').evaluateAll(list => list.map(x => [x.dataset.code, x.className.includes('review-warn')])), [['OVER', true]]);
+  assert.match(await d.locator('.review-item').textContent(), /«Abnahme» ist über der WIP-Limite \(3 von 2\)/);
+  await d.locator('button', { hasText: 'Schliessen' }).click();
+
+  // Struktur ohne Karten herunterladen: eine Board-Datei als Vorlage
+  const [download] = await Promise.all([page.waitForEvent('download'), menu(page, 'downloadStructureBtn')]);
+  assert.equal(download.suggestedFilename(), 'Board (Struktur).sqlite');
+  const file = path.join(TMP, 'Struktur.sqlite');
+  await download.saveAs(file);
+  const db = DB.open(SQL, new Uint8Array(fs.readFileSync(file)));
+  assert.deepEqual(DB.counts(db), { columns: 5, cards: 0 });
+  const structure = DB.getStructure(db);
+  assert.deepEqual(structure.columns.map(c => [c.name, c.wipLimit, c.subs.map(x => x.name)]), [['Backlog', null, []], ['Bereit', 5, []], ['Umsetzung', 4, ['In Arbeit', 'Bereit zur Abnahme']], ['Abnahme', 2, []], ['Erledigt', null, []]]);
+  assert.deepEqual(structure.columns[1].contract, { rules: ['description'], confirm: ['Klein genug für wenige Tage'] });
+  db.close();
+
+  // «Neues Board» bietet dieselben Strukturen
+  await menu(page, 'newBoardBtn');
+  d = dialog(page);
+  assert.equal(await d.locator('.template-option').count(), 5);
+  assert.ok(await d.locator('input[value=simple]').isChecked());
+  await d.locator('input[name=name]').fill('Team');
+  await d.locator('input[value=software]').check();
+  await d.locator('button[type=submit]').click();
+  await dialog(page).locator('button[type=submit]').click(); // das offene Board liegt nur im Browser
+  await column(page, 'Analyse').waitFor();
+  assert.deepEqual((await seen(page)).map(c => c.name), ['Backlog', 'Analyse', 'Entwicklung', 'Test', 'Ausgeliefert']);
+  assert.equal(await page.locator('.column-split').count(), 2);
   await s.close();
 });
 
@@ -701,7 +918,7 @@ section('Sprachen: Englisch vollständig, Wechsel bleibt', async () => {
   assert.equal(await page.locator('#counts').textContent(), '3 columns · 1 card');
   assert.equal(await column(page, 'Zu erledigen').locator('.add-card input').getAttribute('placeholder'), 'Add a card…');
   await page.click('#menuBtn');
-  assert.equal(await page.locator('#structureBtn').textContent(), 'Take over structure…');
+  assert.equal(await page.locator('#structureBtn').textContent(), 'Take over structure from board file…');
   await page.keyboard.press('Escape');
   await page.keyboard.press('F1');
   assert.equal(await page.locator('#helpDialog h3').first().textContent(), 'Board, columns, cards');

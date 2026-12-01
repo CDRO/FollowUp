@@ -11,13 +11,18 @@ head with a dashed vertical line between them, each with its own WIP limit or no
 opening); the release process: `tools/package.cjs` and the workflow «Paketieren» build `FollowUp-<version>.zip` and the GitHub
 release on a tag `v*` or by hand, without tests.
 
+**v0.3.0** (2026-12-01): the card description is Markdown in the editor of the package `nonotes-editor`, with the checklist as
+tasks in the text and its progress on the card; transition contracts per lane (rules FollowUp checks, items the person confirms),
+enforced on moving (schema 3); builder tools: five shipped structures, the board check, the structure without cards as a file;
+the split column redrawn (straight divider, calmer sub-heads).
+
 ## Next packages (from the project description, in the proposed order)
 
 | Package | Content |
 | --- | --- |
-| K1 Card content | Checklists on a card; Markdown description with the editor from the package `nonotes-editor` (devDependency on a tag, copied by the build, as in SteeringBoard). |
-| K2 Transition contracts | Conditions a card must meet to enter a column (e.g. checklist done, description present); part of the structure, taken over with it. |
-| K3 Builder tools | Help for building one's own Kanban: shipped structures/templates, a guided start. |
+| ~~K1 Card content~~ | built in v0.3.0 |
+| ~~K2 Transition contracts~~ | built in v0.3.0 |
+| ~~K3 Builder tools~~ | built in v0.3.0 |
 | K4 Project management | Due dates, people, swimlanes, search and filters, journal of changes, printing and export. |
 | OPS | Tests in CI (the release workflow runs none, by the owner's wish); release notes per version as in SteeringBoard; the i18n tool of the core (`tools/i18n.cjs`) once there are more languages. |
 
@@ -62,6 +67,24 @@ Answers and choices of v0.2.0:
 - **D21** (owner, corrected 2026-12-01) The ZIP has the files at its root, without a folder `FollowUp` around them, as
   SteeringBoard's does. The ZIP is written by `tools/package.cjs` itself, so `npm run package` gives the same file on every system without a `zip` program.
 - **D22** The workflow only runs on a tag `v*` or by hand, not on every push; release notes come from the commits.
+
+Answers and choices of v0.3.0:
+
+- **D23** (owner) The description uses NoNotes-editor; the checklist lives in the text, not in a field of its own.
+- **D24** The editor does not save by itself in the card dialog (no `onChange`): «Speichern» writes, Esc with changes asks first.
+  It opens in «Bearbeiten» without text and in «Vorschau» with text (ticking is the common action); the choice is not remembered.
+- **D25** Off in the card editor: people `@…`, questions and decisions, images (no attachment store yet), references `[[…]]`
+  (button hidden), embedded videos.
+- **D26** Checklist items inside code blocks do not count (the package's `NoNotesTasks.parse` counts them, its preview shows no
+  box there).
+- **D27** A contract belongs to a lane and governs entering it. Three checked rules (`description`, `checklist`,
+  `checklist_done`) plus up to 20 free items to confirm. Always enforced (unlike WIP limits there is no «hinweisen»): a contract
+  one can ignore is a note. It applies to moving, not to creating a card, deleting a column, splitting or taking over a structure.
+- **D28** `checklist_done` is met by a card without a checklist; «has a checklist» is its own rule, so both can be combined.
+- **D29** Splitting a column hands its contract to the left sub-status (the entry), removing the split brings that one back.
+- **D30** Builder tools are: shipped structures (also in «Neues Board» and on the empty board), the board check (hints only, it
+  changes nothing), the structure without cards as a file. No step-by-step wizard.
+- **D31** The release workflow runs `npm ci` because the build copies the editor package; `package-lock.json` is committed.
 
 ## Not verified by tests
 

@@ -14,16 +14,16 @@
     // Board
     'getBoard', 'setBoardName', 'setWipMode', 'counts',
     // Spalten
-    'createColumn', 'updateColumn', 'moveColumn', 'deleteColumn', 'splitColumn', 'unsplitColumn',
+    'createColumn', 'updateColumn', 'moveColumn', 'deleteColumn', 'splitColumn', 'unsplitColumn', 'setContract',
     // Karten
-    'createCard', 'updateCard', 'moveCard', 'deleteCard',
+    'createCard', 'updateCard', 'moveCard', 'deleteCard', 'checkMove',
     // Struktur (Spalten ohne Karten)
     'getStructure', 'applyStructure',
   ];
 
   /** Methoden, die Daten ändern: danach meldet das Backend eine Änderung, damit die Hülle speichert. */
   const MUTATING = new Set([
-    'setBoardName', 'setWipMode', 'createColumn', 'updateColumn', 'moveColumn', 'deleteColumn', 'splitColumn', 'unsplitColumn',
+    'setBoardName', 'setWipMode', 'createColumn', 'updateColumn', 'moveColumn', 'deleteColumn', 'splitColumn', 'unsplitColumn', 'setContract',
     'createCard', 'updateCard', 'moveCard', 'deleteCard', 'applyStructure',
   ]);
 
@@ -43,6 +43,10 @@
     NOT_SPLIT: N_('Die Spalte «{spalte}» ist nicht unterteilt.'),
     SUB_NOT_SPLITTABLE: N_('Ein Unterstatus lässt sich nicht weiter unterteilen.'),
     SUB_NOT_DELETABLE: N_('Ein Unterstatus lässt sich nicht einzeln löschen. Hebe dafür die Unterteilung der Spalte auf.'),
+    CONTRACT_DESCRIPTION: N_('Vertrag von «{spalte}»: Die Karte braucht eine Beschreibung.'),
+    CONTRACT_CHECKLIST: N_('Vertrag von «{spalte}»: Die Karte braucht eine Checkliste.'),
+    CONTRACT_CHECKLIST_DONE: N_('Vertrag von «{spalte}»: Alle Punkte der Checkliste müssen erledigt sein.'),
+    CONTRACT_CONFIRM: N_('Vertrag von «{spalte}»: Die Punkte des Vertrags müssen bestätigt werden.'),
     WIP_LIMIT: N_('Die Spalte «{spalte}» ist voll (WIP-Limite {limite}).'),
     STRUCTURE_INVALID: N_('Diese Struktur lässt sich nicht lesen.'),
     STRUCTURE_EMPTY: N_('Das gewählte Board hat keine Spalten. Es gibt nichts zu übernehmen.'),

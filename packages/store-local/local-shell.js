@@ -417,6 +417,16 @@
       S.download(DB.exportBytes(db), suggestedName());
     }
 
+    /** Lädt das Board ohne seine Karten herunter: eine Board-Datei nur mit der Struktur, zum Weitergeben als Vorlage. */
+    function downloadStructure() {
+      const structure = DB.getStructure(db);
+      const copy = DB.create(SQL, { name: structure.name });
+      try {
+        DB.applyStructure(copy, structure, {});
+        S.download(DB.exportBytes(copy), suggestedName().replace(/\.sqlite$/, '') + ' (' + t('Struktur') + ').sqlite');
+      } finally { copy.close(); }
+    }
+
     /** Liest die Struktur eines anderen Boards aus seiner Datei: { fileName, structure, sameBoard } oder null ohne Wahl.
      *  Die Datei wird nur gelesen; ihre Karten kommen nicht mit. */
     async function readStructureFile() {
@@ -457,7 +467,7 @@
 
     return {
       start, backend, state, flush, reconnect,
-      createFile, openFile, newBoard, disconnect, downloadCopy,
+      createFile, openFile, newBoard, disconnect, downloadCopy, downloadStructure,
       readStructureFile, listBackups, downloadBackup,
     };
   }

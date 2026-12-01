@@ -40,6 +40,11 @@ jobs:
         with:
           node-version: 22
 
+      # Der Build kopiert die Dateien des Pakets nonotes-editor (devDependency); mehr braucht er nicht (Playwright lädt dabei
+      # keinen Browser).
+      - name: Pakete installieren (nonotes-editor)
+        run: npm ci --no-audit --no-fund
+
       - name: Version bestimmen
         id: version
         env:

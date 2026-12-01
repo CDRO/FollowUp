@@ -2,18 +2,21 @@
 
 FollowUp ist gebaut wie SteeringBoard und NoNotes: Pakete mit klaren Abhängigkeiten und eine **Ausprägung**, die daraus die
 auslieferbare Version zusammensetzt. Heute gibt es eine, die **lokale** (alles im Browser, ein Board je SQLite-Datei). Was
-allgemein ist, kommt aus dem **Kern**: NoNotes als Git-Submodul unter `vendor/nonotes/`, gepinnt auf v4.8.0, hier nie geändert.
+allgemein ist, kommt aus dem **Kern**: NoNotes als Git-Submodul unter `vendor/nonotes/`, gepinnt auf v4.8.0, hier nie geändert. Markdown-Engine und Editor kommen aus dem Paket **NoNotes-editor** (MIT), einer
+devDependency auf einen Tag, die der Build wie den Kern kopiert (`js/nonotes/`, `css/editor.css`).
 Wo der Kern Namen oder Schlüssel fest vorgibt, liegt eine angepasste Kopie in diesem Repository (Liste: `tools/SYNC.md`).
 
 ```
 packages/
   core/         reine Logik ohne Datenbank und ohne Oberfläche: Backend-Schnittstelle (backend.js), Regeln (rules.js:
-                WIP-Limiten, Struktur, Zuordnung bestehender Spalten)
+                WIP-Limiten, Struktur, Zuordnung bestehender Spalten, Checkliste im Text, Verträge), Bau-Hilfen (templates.js:
+                mitgelieferte Strukturen, Board-Check)
   data/         db.js: Schema und alle SQL-Abfragen (SQLite über sql.js); spricht nur SQL
   store-local/  nur für die lokale Ausprägung: Backend über db.js (backend-local.js), Hülle (local-shell.js: Speichern,
                 Datei, Browser-Kopie, Änderungen von aussen, Sicherungen), Persistenz (storage.js: IndexedDB, File System Access)
   ui/           index.html (Vorlage), app.js (Start, Menü, Statusleiste, Leisten), board-view.js (Spalten, Karten, Ziehen,
-                Tastatur), dialogs.js (Spalte, Karte, Board, Struktur übernehmen), components.js (Bausteine), board.css
+                Tastatur), dialogs.js (Spalte, Karte mit dem Editor, Vertrag, Board, Strukturen, Board-Check), components.js
+                (Bausteine), board.css
 editions/
   local/        edition.json (Skripte, Hilfeabschnitt), edition.js, version.js, help-storage.html
 lang/           en.js: ergänzt das englische Paket des Kerns; Deutsch (Schweiz) ist die Ausgangssprache
@@ -55,6 +58,31 @@ Die Ansicht (`board-view.js`) zeichnet eine unterteilte Spalte doppelt so breit:
 nebeneinander, getrennt durch eine gestrichelte senkrechte Linie. Ziehen, Tastatur (`Alt` + Pfeile gehen von Bahn zu Bahn) und
 «Karte hinzufügen» arbeiten auf Bahnen (`[data-lane]`). Überall, wo eine Bahn gewählt wird (Karte verschieben, Karten einer
 gelöschten Spalte, Zuordnung bei der Struktur), heisst ein Unterstatus «Spalte › Unterstatus» (`FollowUpRules.leafLabel`).
+
+## Karte: Markdown und Checkliste
+
+Die Beschreibung einer Karte ist Markdown. Der Kartendialog (`dialogs.js`) bettet `NoNotesEditor.create` ein: ohne Text beginnt
+er im Schreiben, mit Text in der Vorschau; Personen `@kürzel`, Fragen und Entscheide, Bilder und Verweise `[[…]]` sind aus. Der
+Editor speichert nicht selbst: «Speichern» schreibt Titel und Text über `updateCard`; Esc mit Änderungen fragt, bevor etwas
+verworfen wird. Eine **Checkliste** ist kein eigenes Feld, sondern steht im Text (`- [ ] Punkt`); in der Vorschau hakt man ab.
+`FollowUpRules.checklist(text)` zählt die Punkte (wie `NoNotesTasks`, ohne Zeilen in Codeblöcken), `getBoard` gibt sie je Karte
+als `checklist: { total, done }` – das Board zeigt «☑ 2/5», der Vertrag prüft damit.
+
+## Verträge zum Übergang
+
+Jede Bahn (Spalte oder Unterstatus) kann einen Vertrag tragen (`columns.contract`, JSON): `rules` prüft FollowUp selbst
+(`description`, `checklist`, `checklist_done`; `FollowUpRules.checkContract`), `confirm` sind freie Punkte, die die Person beim
+Verschieben bestätigt. Durchgesetzt wird im Backend: `moveCard` in eine andere Bahn lehnt mit `CONTRACT_…` ab, solange eine Regel
+nicht erfüllt ist oder `{ confirmed: true }` fehlt. Die Oberfläche fragt vorher `checkMove` und zeigt, wo etwas zu bestätigen ist,
+einen Dialog mit den Punkten (`FollowUpDialogs.moveCard`: ziehen, `Alt` + Pfeile und der Kartendialog gehen alle da durch). Ein
+Vertrag gilt für das Hineinschieben, nicht für das Anlegen, und gehört zur Struktur: er wird mit ihr übernommen.
+
+## Das eigene Kanban bauen
+
+`packages/core/templates.js` liefert fünf Strukturen (`list`, in der Sprache der Oberfläche) und den Board-Check (`review(board)`
+→ Hinweise mit Kennung: `OVER`, `NO_DONE`, `NO_WIP`, `SPLIT`, `NO_CONTRACT` …; reine Funktion). Eine mitgelieferte Struktur geht
+denselben Weg wie die eines anderen Boards (Zuordnung, `applyStructure`). `shell.downloadStructure()` schreibt das offene Board
+ohne Karten in eine Datei, die sich als Vorlage weitergeben lässt.
 
 ## Hülle: Speichern und Datensicherheit
 

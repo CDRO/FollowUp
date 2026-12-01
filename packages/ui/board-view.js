@@ -1,6 +1,6 @@
 /* FollowUp – die Board-Ansicht: Spalten nebeneinander, Karten darin, Ziehen mit der Maus, Bewegen mit der Tastatur.
-   render(container, board, ctx, focus) zeichnet das ganze Board neu; ctx: { backend, act(fn, focus), openCard, deleteCard,
-   editColumn, deleteColumn, splitColumn, unsplitColumn, addColumn, simpleStart, pickStructure }. Jede Änderung läuft über ctx.act
+   render(container, board, ctx, focus) zeichnet das ganze Board neu; ctx: { backend, act(fn, focus), moveCard(id, laneId, index), openCard,
+   deleteCard, editColumn, editContract, deleteColumn, splitColumn, unsplitColumn, addColumn, simpleStart, pickTemplate, pickStructure }. Jede Änderung läuft über ctx.act
    (Fehler in die Statusleiste, neu zeichnen).
 
    Eine unterteilte Spalte zeigt ihre zwei Unterstatus nebeneinander unter einem Kopf, getrennt durch eine gestrichelte Linie.
@@ -52,9 +52,21 @@
     return el('span', { class: 'wip', 'data-state': col.wipState, title: wipTitle(col), text: wipText(col) });
   }
 
+  /** Erste Textzeile einer Beschreibung für die Karte: ohne Punkte der Checkliste und ohne Markdown-Zeichen. */
   function excerpt(text) {
-    const line = String(text || '').split('\n').map(s => s.trim()).find(Boolean) || '';
-    return line.length > 140 ? line.slice(0, 139) + '…' : line;
+    const line = String(text || '').split('\n').map(s => s.trim())
+      .find(s => s && !/^(?:[-*+]|\d+[.)])\s+\[[ xX]\]/.test(s) && !/^(```|~~~|[-=*_]{3,}$|\|)/.test(s)) || '';
+    const plain = line.replace(/^(#{1,6}|>|[-*+]|\d+[.)])\s+/, '').replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+      .replace(/(\*\*|__|~~|==|`)/g, '').replace(/(^|\s)[*_](\S[^*_]*)[*_](?=\s|$)/g, '$1$2').trim();
+    return plain.length > 140 ? plain.slice(0, 139) + '…' : plain;
+  }
+
+  /** Marke «Vertrag» im Kopf einer Bahn: zeigt, dass der Eintritt geregelt ist; der Titel nennt die Punkte. */
+  function contractMark(lane, ctx) {
+    if (!lane.contract) return null;
+    const lines = global.FollowUpDialogs.contractLines(lane.contract);
+    return el('button', { type: 'button', class: 'contract-mark ghost small', title: t('Vertrag: {punkte}', { punkte: lines.join(' · ') }),
+      'aria-label': t('Vertrag von «{spalte}» bearbeiten', { spalte: lane.name }), text: '§', on: { click: () => ctx.editContract(lane) } });
   }
 
   const laneSelector = id => `[data-lane="${Number(id)}"]`;
@@ -75,6 +87,7 @@
         el('p', { text: t('Beginne mit einer einfachen Aufteilung, baue deine eigene oder übernimm die Struktur eines anderen Boards.') }),
         el('div', { class: 'row' },
           el('button', { type: 'button', class: 'primary', id: 'emptySimpleBtn', text: t('Einfaches Kanban anlegen'), on: { click: ctx.simpleStart } }),
+          el('button', { type: 'button', id: 'emptyTemplateBtn', text: t('Struktur wählen…'), on: { click: ctx.pickTemplate } }),
           el('button', { type: 'button', id: 'emptyColumnBtn', text: t('Eigene Spalte anlegen…'), on: { click: ctx.addColumn } }),
           el('button', { type: 'button', id: 'emptyStructureBtn', text: t('Struktur übernehmen…'), on: { click: ctx.pickStructure } }))));
       return;
@@ -141,7 +154,7 @@
       drag = null;
       clearMarks(container);
       const { index } = cardIndexAt(list, ev.clientY, d.id);
-      ctx.act(() => ctx.backend.moveCard(d.id, lane.id, index), { card: d.id });
+      ctx.moveCard(d.id, lane.id, index);
     });
     return [list, form];
   }
@@ -153,14 +166,16 @@
     const menu = menuButton(col, t('Menü der Spalte «{spalte}»', { spalte: col.name }), () => [
       { label: t('Bearbeiten…'), run: () => ctx.editColumn(col) },
       split ? { label: t('Unterteilung aufheben'), run: () => ctx.unsplitColumn(col) } : { label: t('Unterteilen…'), run: () => ctx.splitColumn(col) },
+      split ? null : { label: t('Vertrag…'), run: () => ctx.editContract(col) },
       { label: t('Nach links'), disabled: colIndex === 0, run: () => move(-1) },
       { label: t('Nach rechts'), disabled: colIndex === columns.length - 1, run: () => move(1) },
       { label: t('Löschen…'), danger: true, run: () => ctx.deleteColumn(col) },
-    ]);
+    ].filter(Boolean));
 
     const header = el('header', { class: 'column-head', draggable: 'true', title: t('Ziehen, um die Spalte zu verschieben') },
       el('h2', { class: 'column-name', text: col.name }),
       col.isDone ? el('span', { class: 'done-mark', title: t('Erledigt-Spalte'), 'aria-label': t('Erledigt-Spalte'), text: '✓' }) : null,
+      split ? null : contractMark(col, ctx),
       wipBadge(col),
       menu);
 
@@ -169,11 +184,12 @@
       section.append(el('div', { class: 'subcolumns' }, col.subs.map((sub, subIndex) => {
         const subMenu = menuButton(sub, t('Menü des Unterstatus «{status}»', { status: sub.name }), () => [
           { label: t('Bearbeiten…'), run: () => ctx.editColumn(sub) },
+          { label: t('Vertrag…'), run: () => ctx.editContract(sub, col) },
           { label: subIndex === 0 ? t('Nach rechts') : t('Nach links'), run: () => ctx.act(() => ctx.backend.moveColumn(sub.id, 1 - subIndex), { column: sub.id }) },
           { label: t('Unterteilung aufheben'), run: () => ctx.unsplitColumn(col) },
         ]);
         const node = el('div', { class: 'subcolumn', 'data-id': sub.id, 'data-wip-state': sub.wipState, role: 'group', 'aria-label': t('{spalte}, Unterstatus {status}', { spalte: col.name, status: sub.name }) },
-          el('div', { class: 'sub-head' }, el('h3', { class: 'sub-name', text: sub.name }), wipBadge(sub), subMenu));
+          el('div', { class: 'sub-head' }, el('h3', { class: 'sub-name', text: sub.name }), contractMark(sub, { editContract: lane => ctx.editContract(lane, col) }), wipBadge(sub), subMenu));
         node.append(...laneBody(container, board, all, sub, node, ctx));
         return node;
       })));
@@ -215,7 +231,10 @@
     const text = excerpt(card.description);
     const node = el('li', { class: 'card', tabindex: '0', draggable: 'true', 'data-id': card.id, 'aria-keyshortcuts': 'Enter Alt+ArrowLeft Alt+ArrowRight Alt+ArrowUp Alt+ArrowDown Delete' },
       el('span', { class: 'card-title', text: card.title }),
-      text ? el('span', { class: 'card-text', text }) : null);
+      text ? el('span', { class: 'card-text', text }) : null,
+      card.checklist.total ? el('span', { class: 'card-checklist', 'data-done': String(card.checklist.done === card.checklist.total),
+        title: t('Checkliste: {erledigt} von {alle} erledigt', { erledigt: card.checklist.done, alle: card.checklist.total }),
+        text: `☑ ${card.checklist.done}/${card.checklist.total}` }) : null);
 
     node.addEventListener('click', () => ctx.openCard(card));
     node.addEventListener('dragstart', ev => {
@@ -246,8 +265,8 @@
         const keep = { card: card.id };
         if (key === 'ArrowUp' && cardIndex > 0) ctx.act(() => ctx.backend.moveCard(card.id, lane.id, cardIndex - 1), keep);
         else if (key === 'ArrowDown' && cardIndex < lane.cards.length - 1) ctx.act(() => ctx.backend.moveCard(card.id, lane.id, cardIndex + 1), keep);
-        else if (key === 'ArrowLeft' && laneIndex > 0) ctx.act(() => ctx.backend.moveCard(card.id, all[laneIndex - 1].id), keep);
-        else if (key === 'ArrowRight' && laneIndex < all.length - 1) ctx.act(() => ctx.backend.moveCard(card.id, all[laneIndex + 1].id), keep);
+        else if (key === 'ArrowLeft' && laneIndex > 0) ctx.moveCard(card.id, all[laneIndex - 1].id);
+        else if (key === 'ArrowRight' && laneIndex < all.length - 1) ctx.moveCard(card.id, all[laneIndex + 1].id);
         return;
       }
       if (key === 'ArrowUp') focusCard(laneIndex, cardIndex - 1);

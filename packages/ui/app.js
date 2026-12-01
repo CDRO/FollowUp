@@ -130,9 +130,26 @@
       : t('Struktur übernommen: {teile}.', { teile: parts.join(', ') }));
   }
 
+  /** Eine mitgelieferte Struktur für das offene Board: wählen, bestehende Spalten zuordnen, übernehmen. */
+  async function pickTemplate() {
+    const picked = await Dialogs.pickTemplate();
+    if (!picked) return;
+    const result = await Dialogs.applyStructure(dialogCtx, board, picked);
+    if (!result) return;
+    await refresh();
+    notify(t('Struktur übernommen: {teile}.', { teile: [tn('{n} Spalte', '{n} Spalten', result.columns), tn('{n} Karte zugeordnet', '{n} Karten zugeordnet', result.moved)].join(', ') }));
+  }
+
   const viewCtx = {
     get backend() { return backend; },
     act,
+    // verschieben über eine Spaltengrenze: der Vertrag der Zielspalte gilt (Dialogs.moveCard fragt nach, wo etwas zu bestätigen ist)
+    moveCard: (id, laneId, index) => act(() => Dialogs.moveCard(dialogCtx, id, laneId, index), { card: id }),
+    editContract: (lane, parent) => guard(async () => {
+      await Dialogs.contract(dialogCtx, lane, parent ? global.FollowUpRules.leafLabel(parent.name, lane.name) : lane.name);
+      await refresh({ column: lane.id });
+    }),
+    pickTemplate: () => guard(pickTemplate),
     openCard: card => guard(async () => {
       const result = await Dialogs.card(dialogCtx, card, board);
       await refresh(result && !result.deleted ? { card: card.id } : undefined);
@@ -165,6 +182,9 @@
     const item = (id, fn) => $(id).addEventListener('click', () => { UI.closeMenus(); guard(fn); });
     item('newBoardBtn', async () => { if (await Dialogs.newBoard(dialogCtx)) notify(t('Neues Board angelegt.')); });
     item('structureBtn', pickStructure);
+    item('templateBtn', pickTemplate);
+    item('reviewBtn', () => Dialogs.review(dialogCtx, board));
+    item('downloadStructureBtn', () => shell.downloadStructure());
     item('settingsBtn', async () => { if (await Dialogs.settings(dialogCtx, board)) await refresh(); });
     item('createFileBtn', async () => { if (await shell.createFile()) notify(t('Das Board liegt jetzt in der Datei «{datei}».', { datei: shell.state().fileName })); });
     item('openFileBtn', async () => { if (await shell.openFile()) notify(t('Board geöffnet.')); });

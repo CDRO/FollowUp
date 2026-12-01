@@ -8,6 +8,7 @@
   <title>FollowUp</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%232563eb'/%3E%3Cpath d='M8 9h4v14H8zM14 9h4v9h-4zM20 9h4v12h-4z' fill='white'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="../../vendor/nonotes/packages/ui/app.css">
+  <!-- NONOTES-EDITOR-STYLES -->
   <link rel="stylesheet" href="board.css">
 </head>
 <body data-ready="false">
@@ -28,7 +29,9 @@
         <button type="button" id="menuBtn" aria-haspopup="menu" aria-expanded="false" aria-controls="menu">Board ▾</button>
         <div id="menu" class="menu-panel" role="menu" hidden>
           <button type="button" id="newBoardBtn" role="menuitem"><svg class="mi" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 2.5h11v11h-11z M8 5.5v5 M5.5 8h5"/></svg>Neues Board…</button>
-          <button type="button" id="structureBtn" role="menuitem"><svg class="mi" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 3.5h3v9h-3z M6.5 3.5h3v5h-3z M10.5 3.5h3v7h-3z"/></svg>Struktur übernehmen…</button>
+          <button type="button" id="structureBtn" role="menuitem"><svg class="mi" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 3.5h3v9h-3z M6.5 3.5h3v5h-3z M10.5 3.5h3v7h-3z"/></svg>Struktur aus Board-Datei übernehmen…</button>
+          <button type="button" id="templateBtn" role="menuitem"><svg class="mi" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 2.5h4.5v4.5h-4.5z M9 2.5h4.5v4.5H9z M2.5 9h4.5v4.5h-4.5z M9 9h4.5v4.5H9z"/></svg>Mitgelieferte Struktur…</button>
+          <button type="button" id="reviewBtn" role="menuitem"><svg class="mi" viewBox="0 0 16 16" aria-hidden="true"><path d="M7 12A5 5 0 1 0 7 2a5 5 0 0 0 0 10z M10.6 10.6l3 3 M5 7l1.5 1.5L9.2 5.6"/></svg>Board prüfen…</button>
           <button type="button" id="settingsBtn" role="menuitem"><svg class="mi" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 4.5h11 M2.5 8h11 M2.5 11.5h11 M5.5 3v3 M10.5 6.5v3 M7 10v3"/></svg>Board-Einstellungen…</button>
           <div class="sep" role="separator"></div>
           <button type="button" id="createFileBtn" role="menuitem"><svg class="mi" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 1.5h5l3 3v10H4z M9 1.5v3h3 M8 7v4 M6 9h4"/></svg>Board-Datei anlegen…</button>
@@ -36,6 +39,7 @@
           <button type="button" id="disconnectBtn" role="menuitem" hidden><svg class="mi" viewBox="0 0 16 16" aria-hidden="true"><path d="M6.5 9.5 3.8 12.2a2 2 0 0 0 2.8 2.8l2.7-2.7 M9.5 6.5l2.7-2.7a2 2 0 0 0-2.8-2.8L6.7 3.7 M2.5 2.5l11 11"/></svg>Dateiverbindung trennen</button>
           <div class="sep" role="separator"></div>
           <button type="button" id="downloadBtn" role="menuitem"><svg class="mi" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v8 M5 7l3 3 3-3 M2.5 12.5v1h11v-1"/></svg>Kopie herunterladen (.sqlite)</button>
+          <button type="button" id="downloadStructureBtn" role="menuitem"><svg class="mi" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v6 M5.5 5.5 8 8l2.5-2.5 M2.5 10.5h3v3h-3z M6.5 10.5h3v3h-3z M10.5 10.5h3v3h-3z"/></svg>Struktur ohne Karten herunterladen</button>
           <button type="button" id="backupsBtn" role="menuitem"><svg class="mi" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3a5 5 0 1 1-4.6 3 M3 2.5v3.5h3.5 M8 5.5V8l2 1.5"/></svg>Sicherungen…</button>
           <div class="sep" role="separator"></div>
           <button type="button" id="helpBtn" role="menuitem"><svg class="mi" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 14.5A6.5 6.5 0 1 0 8 1.5a6.5 6.5 0 0 0 0 13z M6.2 6.3a1.9 1.9 0 1 1 2.6 1.8c-.6.3-.8.6-.8 1.2 M8 11.4v.1"/></svg>Hilfe<span class="key" data-i18n-skip>F1</span></button>
@@ -76,6 +80,7 @@
 
       <h3>Board, Spalten, Karten</h3>
       <p>Ein Board besteht aus Spalten, in denen Karten liegen. Eine Karte entsteht im Feld «Karte hinzufügen…» unten in jeder Spalte: Titel tippen, <kbd>Enter</kbd>. Ein Klick auf eine Karte öffnet sie.</p>
+      <p>Die Beschreibung einer Karte ist Markdown, geschrieben im Editor mit Toolleiste und Vorschau: Überschriften, Listen, Tabellen, Links, Hervorhebungen. Eine Checkliste steht direkt im Text, je Schritt eine Zeile <code>- [ ] Punkt</code>; in der Vorschau hakst du die Punkte ab. Die Karte zeigt auf dem Board, wie viele Punkte erledigt sind.</p>
       <p>Karten und Spalten lassen sich mit der Maus ziehen. Das Menü <kbd>⋯</kbd> einer Spalte bearbeitet, verschiebt oder löscht sie.</p>
 
       <h3>Tastatur</h3>
@@ -96,8 +101,15 @@
       <p>Eine Spalte lässt sich in zwei Unterstatus teilen, zum Beispiel «Doing» in «In Arbeit» und «Bereit»: Menü <kbd>⋯</kbd> der Spalte, «Unterteilen…». Die beiden stehen nebeneinander unter dem Kopf der Spalte, getrennt durch eine gestrichelte Linie, und verhalten sich wie Spalten: Karten lassen sich hineinziehen, jeder Unterstatus kann eine eigene WIP-Limite haben oder keine. Die Limite der Spalte selbst gilt für beide zusammen.</p>
       <p>«Unterteilung aufheben» legt die Karten beider Unterstatus wieder in die Spalte.</p>
 
+      <h3>Verträge zum Übergang</h3>
+      <p>Ein Vertrag hält fest, was eine Karte erfüllen muss, um in eine Spalte oder einen Unterstatus zu kommen (Definition of Ready, Definition of Done): Menü <kbd>⋯</kbd>, «Vertrag…». FollowUp prüft selbst, ob die Karte eine Beschreibung hat, eine Checkliste hat und ob alle Punkte der Checkliste erledigt sind. Weitere Punkte schreibst du frei; wer eine Karte in die Spalte schiebt, bestätigt jeden davon.</p>
+      <p>Ist der Vertrag nicht erfüllt, bleibt die Karte, wo sie ist, und die Statusleiste nennt den Grund. Das Zeichen <kbd>§</kbd> im Kopf zeigt, dass eine Spalte einen Vertrag hat. Neue Karten lassen sich in jeder Spalte anlegen; der Vertrag gilt für das Verschieben.</p>
+
+      <h3>Das eigene Kanban bauen</h3>
+      <p>«Board ▾ › Mitgelieferte Struktur…» bietet fertige Aufteilungen, von der Todo-Liste bis zum Board mit Puffern, Limiten und Verträgen; jede lässt sich danach anpassen. «Board prüfen…» gibt Hinweise zum Aufbau des Boards: fehlende Limiten, überfüllte Spalten, ein fehlender Abschluss. «Struktur ohne Karten herunterladen» gibt eine Board-Datei nur mit deiner Struktur, zum Weitergeben als Vorlage.</p>
+
       <h3>Struktur eines anderen Boards übernehmen</h3>
-      <p>«Board ▾ › Struktur übernehmen…» liest aus einer anderen Board-Datei die Spalten mit ihren Unterstatus, ihre Limiten und den Umgang mit Limiten. Die Karten des anderen Boards kommen nicht mit, und die andere Datei bleibt, wie sie ist.</p>
+      <p>«Board ▾ › Struktur aus Board-Datei übernehmen…» liest aus einer anderen Board-Datei die Spalten mit ihren Unterstatus, ihre Limiten, ihre Verträge und den Umgang mit Limiten. Die Karten des anderen Boards kommen nicht mit, und die andere Datei bleibt, wie sie ist.</p>
       <p>Hat dein Board schon Spalten, ersetzt die neue Struktur sie. Du wählst für jede bestehende Spalte und jeden Unterstatus, in welche neue Spalte ihre Karten kommen; erst dann wird übernommen. Keine Karte geht verloren.</p>
 
       <!-- EDITION-HELP-STORAGE -->
@@ -111,7 +123,9 @@
   <script src="../../editions/local/version.js"></script>
   <script src="../../vendor/nonotes/packages/core/i18n.js"></script>
   <!-- LANG-PACKS -->
+  <!-- NONOTES-EDITOR-SCRIPTS -->
   <script src="../core/rules.js"></script>
+  <script src="../core/templates.js"></script>
   <script src="../core/backend.js"></script>
   <!-- EDITION-SCRIPTS -->
   <script src="components.js"></script>

@@ -7,7 +7,7 @@
   const R = global.FollowUpRules;
   const fail = R.fail;
 
-  const SCHEMA = 2; // 2 (v0.2.0): columns.parent_id – eine Spalte mit zwei Unterstatus
+  const SCHEMA = 3; // 2 (v0.2.0): columns.parent_id – eine Spalte mit zwei Unterstatus; 3 (v0.3.0): columns.contract – Vertrag zum Übergang
   const APP = 'followup';
 
   const DDL = [
@@ -22,6 +22,7 @@
        position   INTEGER NOT NULL,
        wip_limit  INTEGER,
        is_done    INTEGER NOT NULL DEFAULT 0,
+       contract   TEXT,
        created_at TEXT    NOT NULL
      )`,
     `CREATE TABLE cards (
@@ -140,6 +141,10 @@
       if (from < 2 && !selectAll(db, 'PRAGMA table_info(columns)').some(c => c.name === 'parent_id')) {
         db.run('ALTER TABLE columns ADD COLUMN parent_id INTEGER REFERENCES columns(id)');
       }
+      // 2 → 3: Vertrag zum Übergang je Spalte (JSON: { rules, confirm })
+      if (from < 3 && !selectAll(db, 'PRAGMA table_info(columns)').some(c => c.name === 'contract')) {
+        db.run('ALTER TABLE columns ADD COLUMN contract TEXT');
+      }
       setMeta(db, 'schema', SCHEMA);
     });
     db.run(`PRAGMA user_version = ${SCHEMA}`);
@@ -156,7 +161,13 @@
   // Spalten stehen in einer Ebene (parent_id leer) nebeneinander. Eine unterteilte Spalte hat genau zwei Unterstatus: Spalten mit
   // ihrer id als parent_id. Karten liegen nur in «Blättern»: gewöhnlichen Spalten und Unterstatus.
 
-  const COLS = 'id, parent_id, name, position, wip_limit, is_done';
+  const COLS = 'id, parent_id, name, position, wip_limit, is_done, contract';
+
+  /** Der Vertrag einer Zeile aus columns (JSON) oder null. */
+  function contractOf(row) {
+    if (!row.contract) return null;
+    try { return R.cleanContract(JSON.parse(row.contract)); } catch (e) { return null; }
+  }
 
   function wipMode(db) {
     const m = getMeta(db, 'wip_mode');
@@ -178,7 +189,8 @@
   }
 
   function toCard(row) {
-    return { id: row.id, columnId: row.column_id, position: row.position, title: row.title, description: row.description, createdAt: row.created_at, updatedAt: row.updated_at };
+    return { id: row.id, columnId: row.column_id, position: row.position, title: row.title, description: row.description,
+      checklist: R.checklist(row.description), createdAt: row.created_at, updatedAt: row.updated_at };
   }
 
   function toColumn(row, cards, subs, parent) {
@@ -188,7 +200,7 @@
     return {
       id: row.id, parentId: row.parent_id == null ? null : row.parent_id, name: row.name, position: row.position,
       wipLimit, isDone: parent ? !!parent.is_done : !!row.is_done, count, wipState: R.wipState(count, wipLimit),
-      cards: own, subs: subs || [],
+      contract: subs && subs.length ? null : contractOf(row), cards: own, subs: subs || [],
     };
   }
 
@@ -269,8 +281,9 @@
     return selectAll(db, 'SELECT id FROM cards WHERE column_id = ? ORDER BY position, id', [columnId]).map(r => r.id);
   }
 
-  function insertColumn(db, parentId, name, position, wip, done, now) {
-    db.run('INSERT INTO columns (parent_id, name, position, wip_limit, is_done, created_at) VALUES (?, ?, ?, ?, ?, ?)', [parentId, name, position, wip, done ? 1 : 0, now]);
+  function insertColumn(db, parentId, name, position, wip, done, now, contract) {
+    db.run('INSERT INTO columns (parent_id, name, position, wip_limit, is_done, contract, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      [parentId, name, position, wip, done ? 1 : 0, contract ? JSON.stringify(contract) : null, now]);
     return lastId(db);
   }
 
@@ -327,7 +340,9 @@
     });
     transaction(db, () => {
       const now = clock();
-      const ids = clean.map((x, i) => insertColumn(db, row.id, x.name, i, x.wipLimit, false, now));
+      // der Vertrag der Spalte regelt den Eintritt: er geht an den linken Unterstatus
+      const ids = clean.map((x, i) => insertColumn(db, row.id, x.name, i, x.wipLimit, false, now, i === 0 ? contractOf(row) : null));
+      db.run('UPDATE columns SET contract = NULL WHERE id = ?', [row.id]);
       renumberCards(db, ids[0], cardIds(db, row.id));
     });
     return publicColumn(db, row.id);
@@ -340,6 +355,7 @@
     if (!subs.length) throw fail('NOT_SPLIT', { spalte: row.name });
     transaction(db, () => {
       renumberCards(db, row.id, subs.flatMap(s => cardIds(db, s.id)));
+      db.run('UPDATE columns SET contract = ? WHERE id = ?', [subs[0].contract || null, row.id]); // der Vertrag des linken regelt wieder den Eintritt
       for (const s of subs) db.run('DELETE FROM columns WHERE id = ?', [s.id]);
     });
     return publicColumn(db, row.id);
@@ -368,6 +384,15 @@
     return { deleted: row.id, moved: mine.length };
   }
 
+  /** Setzt den Vertrag zum Übergang einer Spalte oder eines Unterstatus: { rules: [Regel…], confirm: [Punkt…] }; null oder
+   *  leer nimmt ihn weg. Eine unterteilte Spalte trägt keinen (COLUMN_IS_SPLIT): Karten kommen in ihre Unterstatus. */
+  function setContract(db, id, contract) {
+    const row = leafRow(db, id);
+    const clean = R.cleanContract(contract);
+    db.run('UPDATE columns SET contract = ? WHERE id = ?', [clean ? JSON.stringify(clean) : null, row.id]);
+    return publicColumn(db, row.id);
+  }
+
   // ---------- Karten ----------
 
   function cardRow(db, id) {
@@ -389,6 +414,28 @@
     const parent = columnRow(db, column.parent_id);
     const total = subRows(db, parent.id).reduce((n, s) => n + cardCount(db, s.id), 0);
     if (!R.wipAllows(total, parent.wip_limit, mode)) throw fail('WIP_LIMIT', { spalte: parent.name, limite: parent.wip_limit });
+  }
+
+  /** Was der Vertrag der Spalte columnId von dieser Karte verlangt: { needed, column, auto: [{ rule, ok }], confirm: [Text…], ok }.
+   *  needed ist false, wenn die Karte schon dort liegt oder die Spalte keinen Vertrag hat. Ändert nichts. */
+  function checkMove(db, id, columnId) {
+    const card = cardRow(db, id);
+    const target = leafRow(db, columnId);
+    const contract = target.id === card.column_id ? null : contractOf(target);
+    const result = R.checkContract(contract, card);
+    return { needed: !!contract, column: labelOf(db, target), auto: result.auto, confirm: result.confirm, ok: result.ok };
+  }
+
+  const CONTRACT_ERRORS = { description: 'CONTRACT_DESCRIPTION', checklist: 'CONTRACT_CHECKLIST', checklist_done: 'CONTRACT_CHECKLIST_DONE' };
+
+  /** Der Vertrag der Zielspalte: die geprüften Regeln müssen erfüllt, die übrigen Punkte bestätigt sein (options.confirmed). */
+  function enforceContract(db, card, target, options) {
+    const contract = contractOf(target);
+    if (!contract) return;
+    const result = R.checkContract(contract, card);
+    const failed = result.auto.find(a => !a.ok);
+    if (failed) throw fail(CONTRACT_ERRORS[failed.rule], { spalte: labelOf(db, target) });
+    if (result.confirm.length && !(options && options.confirmed === true)) throw fail('CONTRACT_CONFIRM', { spalte: labelOf(db, target) });
   }
 
   function createCard(db, columnId, data) {
@@ -420,12 +467,16 @@
 
   /** Verschiebt eine Karte in die Spalte columnId (eine gewöhnliche Spalte oder ein Unterstatus) an die Stelle index (ohne
    *  Angabe: ans Ende). Im Modus «durchsetzen» lehnt eine volle Spalte ab (WIP_LIMIT); innerhalb derselben Spalte gilt die
-   *  Limite nicht. */
-  function moveCard(db, id, columnId, index) {
+   *  Limite nicht. Hat die Zielspalte einen Vertrag, muss die Karte ihn erfüllen (CONTRACT_…); Punkte, die die Person
+   *  bestätigt, gelten mit options = { confirmed: true } als bestätigt (sonst CONTRACT_CONFIRM). */
+  function moveCard(db, id, columnId, index, options) {
     const row = cardRow(db, id);
     const target = leafRow(db, columnId);
     const same = target.id === row.column_id;
-    if (!same) checkWip(db, target, row.column_id);
+    if (!same) {
+      checkWip(db, target, row.column_id);
+      enforceContract(db, row, target, options);
+    }
     transaction(db, () => {
       const ids = cardIds(db, target.id).filter(x => x !== row.id);
       const n = Number(index);
@@ -460,8 +511,8 @@
       name: getMeta(db, 'board_name') || '',
       wipMode: wipMode(db),
       columns: topRows(db).map(r => ({
-        name: r.name, wipLimit: limitOf(r), isDone: !!r.is_done,
-        subs: subRows(db, r.id).map(s => ({ name: s.name, wipLimit: limitOf(s) })),
+        name: r.name, wipLimit: limitOf(r), isDone: !!r.is_done, contract: subRows(db, r.id).length ? null : contractOf(r),
+        subs: subRows(db, r.id).map(s => ({ name: s.name, wipLimit: limitOf(s), contract: contractOf(s) })),
       })),
     };
   }
@@ -483,9 +534,9 @@
       const topIds = [];
       const leafIds = [];
       s.columns.forEach((c, i) => {
-        const id = insertColumn(db, null, c.name, base + i, c.wipLimit, c.isDone, now);
+        const id = insertColumn(db, null, c.name, base + i, c.wipLimit, c.isDone, now, c.contract);
         topIds.push(id);
-        if (c.subs.length) c.subs.forEach((x, j) => leafIds.push(insertColumn(db, id, x.name, j, x.wipLimit, false, now)));
+        if (c.subs.length) c.subs.forEach((x, j) => leafIds.push(insertColumn(db, id, x.name, j, x.wipLimit, false, now, x.contract)));
         else leafIds.push(id);
       });
       const lists = leafIds.map(() => []);
@@ -515,8 +566,8 @@
   global.FollowUpDB = {
     SCHEMA, APP, configure, create, open, isSqlite, exportBytes,
     getBoard, setBoardName, setWipMode, counts,
-    createColumn, updateColumn, moveColumn, deleteColumn, splitColumn, unsplitColumn,
-    createCard, updateCard, moveCard, deleteCard,
+    createColumn, updateColumn, moveColumn, deleteColumn, splitColumn, unsplitColumn, setContract,
+    createCard, updateCard, moveCard, deleteCard, checkMove,
     getStructure, applyStructure,
   };
 })(typeof window !== 'undefined' ? window : globalThis);

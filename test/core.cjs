@@ -8,7 +8,7 @@ const { ROOT, assert, section, run, throwsCode } = require('./lib.cjs');
 
 // Die Browser-Dateien sind IIFEs auf window; in Node ist das globalThis.
 globalThis.window = globalThis;
-for (const f of ['vendor/nonotes/packages/core/i18n.js', 'packages/core/rules.js', 'packages/core/backend.js', 'packages/data/db.js']) {
+for (const f of ['vendor/nonotes/packages/core/i18n.js', 'packages/core/rules.js', 'packages/core/templates.js', 'packages/core/backend.js', 'packages/data/db.js']) {
   require(path.join(ROOT, f));
 }
 const initSqlJs = require(path.join(ROOT, 'vendor/nonotes/vendor/sql.js/sql-asm.js'));
@@ -70,7 +70,7 @@ section('Datenschicht: Board, Spalten, Karten', () => {
   const { db, offen, arbeit, fertig } = sample();
   let board = DB.getBoard(db);
   assert.equal(board.name, 'Muster');
-  assert.equal(board.schema, 2);
+  assert.equal(board.schema, 3);
   assert.match(board.id, /.{8,}/);
   assert.deepEqual(names(db), ['Offen', 'In Arbeit', 'Fertig']);
   assert.deepEqual(DB.counts(db), { columns: 3, cards: 4 });
@@ -153,15 +153,16 @@ section('Datenschicht: Datei schreiben, öffnen, ablehnen', () => {
   throwsCode(() => DB.open(SQL, fremd.export()), 'NOT_FOLLOWUP_FILE');
   db.run('PRAGMA user_version = 99');
   const err = throwsCode(() => DB.open(SQL, DB.exportBytes(db)), 'SCHEMA_TOO_NEW');
-  assert.deepEqual(err.params, { version: 99, unterstuetzt: 2 });
+  assert.deepEqual(err.params, { version: 99, unterstuetzt: 3 });
   db.close();
 });
 
 section('Struktur übernehmen: leeres Board', () => {
   const { db: quelle } = sample('Vorlage');
   const structure = DB.getStructure(quelle);
-  assert.deepEqual(structure, { format: 2, name: 'Vorlage', wipMode: 'warn', columns: [
-    { name: 'Offen', wipLimit: null, isDone: false, subs: [] }, { name: 'In Arbeit', wipLimit: 2, isDone: false, subs: [] }, { name: 'Fertig', wipLimit: null, isDone: true, subs: [] }] });
+  assert.deepEqual(structure, { format: 3, name: 'Vorlage', wipMode: 'warn', columns: [
+    { name: 'Offen', wipLimit: null, isDone: false, contract: null, subs: [] }, { name: 'In Arbeit', wipLimit: 2, isDone: false, contract: null, subs: [] },
+    { name: 'Fertig', wipLimit: null, isDone: true, contract: null, subs: [] }] });
   assert.ok(!JSON.stringify(structure).includes('"title"'), 'die Struktur trägt keine Karten');
 
   const ziel = DB.create(SQL, { name: 'Neu' });
@@ -212,7 +213,7 @@ section('Struktur übernehmen: bestehende Spalten zuordnen', () => {
 section('Regeln: Struktur mit Unterstatus', () => {
   const s = R.cleanStructure({ name: 'V', columns: [
     { name: 'Todo' }, { name: 'Doing', wipLimit: 3, subs: [{ name: ' In Progress ', wipLimit: '2' }, { name: 'Ready' }] }, { name: 'Done', isDone: true }] });
-  assert.deepEqual(s.columns[1].subs, [{ name: 'In Progress', wipLimit: 2 }, { name: 'Ready', wipLimit: null }]);
+  assert.deepEqual(s.columns[1].subs, [{ name: 'In Progress', wipLimit: 2, contract: null }, { name: 'Ready', wipLimit: null, contract: null }]);
   assert.deepEqual(s.columns[0].subs, []);
   for (const subs of [[{ name: 'nur einer' }], [{ name: 'a' }, { name: 'b' }, { name: 'c' }], [{ name: 'a' }, { name: ' ' }]]) {
     throwsCode(() => R.cleanStructure({ columns: [{ name: 'X', subs }] }), 'STRUCTURE_INVALID');
@@ -281,7 +282,8 @@ section('Unterteilte Spalte: unterteilen, Karten, Limiten, aufheben', () => {
   assert.deepEqual(DB.getBoard(db).columns[0].subs.map(s => s.name), ['Bereit', 'In Progress']);
 
   // die Struktur nennt die Unterstatus; die Datei übersteht Schreiben und Öffnen
-  assert.deepEqual(DB.getStructure(db).columns[0], { name: 'In Arbeit', wipLimit: 2, isDone: false, subs: [{ name: 'Bereit', wipLimit: 5 }, { name: 'In Progress', wipLimit: 1 }] });
+  assert.deepEqual(DB.getStructure(db).columns[0], { name: 'In Arbeit', wipLimit: 2, isDone: false, contract: null,
+    subs: [{ name: 'Bereit', wipLimit: 5, contract: null }, { name: 'In Progress', wipLimit: 1, contract: null }] });
   const again = DB.open(SQL, DB.exportBytes(db));
   assert.deepEqual(DB.getBoard(again), DB.getBoard(db));
   again.close();
@@ -327,6 +329,24 @@ section('Struktur übernehmen: mit Unterstatus auf beiden Seiten', () => {
   db.close();
 });
 
+section('Schema 2 (v0.2.0) wird beim Öffnen angehoben', () => {
+  const old = new SQL.Database();
+  old.run(`CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT);
+    CREATE TABLE columns (id INTEGER PRIMARY KEY AUTOINCREMENT, parent_id INTEGER REFERENCES columns(id), name TEXT NOT NULL, position INTEGER NOT NULL, wip_limit INTEGER, is_done INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL);
+    CREATE TABLE cards (id INTEGER PRIMARY KEY AUTOINCREMENT, column_id INTEGER NOT NULL REFERENCES columns(id), position INTEGER NOT NULL, title TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+    INSERT INTO meta VALUES ('app', 'followup'), ('schema', '2'), ('board_id', 'alt-2'), ('board_name', 'v0.2.0');
+    INSERT INTO columns (parent_id, name, position, wip_limit, is_done, created_at) VALUES (NULL, 'Doing', 0, 3, 0, 'x'), (1, 'In Progress', 0, NULL, 0, 'x'), (1, 'Ready', 1, 2, 0, 'x');
+    INSERT INTO cards (column_id, position, title, description, created_at, updated_at) VALUES (3, 0, 'a', '- [x] eins
+- [ ] zwei', 'x', 'x');
+    PRAGMA user_version = 2;`);
+  const db = DB.open(SQL, old.export());
+  old.close();
+  const col = DB.getBoard(db).columns[0];
+  assert.equal(DB.getBoard(db).schema, 3);
+  assert.deepEqual(col.subs.map(x => [x.name, x.wipLimit, x.contract, x.cards.map(c => [c.title, c.checklist])]), [['In Progress', null, null, []], ['Ready', 2, null, [['a', { total: 2, done: 1 }]]]]);
+  db.close();
+});
+
 section('Schema 1 (v0.1.0) wird beim Öffnen angehoben', () => {
   const old = new SQL.Database();
   old.run(`CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT);
@@ -339,12 +359,146 @@ section('Schema 1 (v0.1.0) wird beim Öffnen angehoben', () => {
   const db = DB.open(SQL, old.export());
   old.close();
   const board = DB.getBoard(db);
-  assert.deepEqual([board.id, board.name, board.schema, board.wipMode], ['alt-1', 'Altes Board', 2, 'block']);
+  assert.deepEqual([board.id, board.name, board.schema, board.wipMode], ['alt-1', 'Altes Board', 3, 'block']);
   assert.deepEqual(board.columns.map(c => [c.name, c.wipLimit, c.parentId, c.subs.length, c.cards.map(x => x.title)]), [['Offen', null, null, 0, ['a']], ['Doing', 2, null, 0, ['b']]]);
   DB.splitColumn(db, 2, [{ name: 'In Progress' }, { name: 'Ready' }]);
-  const again = DB.open(SQL, DB.exportBytes(db)); // die geschriebene Datei trägt Schema 2
+  DB.setContract(db, 1, { rules: ['description'], confirm: ['Geprüft'] }); // Schema 3: Verträge
+  const again = DB.open(SQL, DB.exportBytes(db)); // die geschriebene Datei trägt das neue Schema
+  assert.deepEqual(DB.getBoard(again).columns[0].contract, { rules: ['description'], confirm: ['Geprüft'] });
   assert.deepEqual(DB.getBoard(again).columns[1].subs.map(s => s.cards.map(x => x.title)), [['b'], []]);
   again.close(); db.close();
+});
+
+section('Checkliste im Text: zählt wie das Paket nonotes-editor', () => {
+  const editor = require(path.join(ROOT, 'node_modules/nonotes-editor/files.cjs'));
+  for (const f of editor.engine) require(f.file); // labels, Sprachen, Engine: ohne DOM
+  const texts = ['', 'nur Text', '- [ ] a\n- [x] b\n* [X] c\n1. [ ] d\n2) [x] e', '  - [ ] eingerückt\n- [] kein Punkt\n-[ ] auch nicht\n- [ ]',
+    'Vorher\n```\n- [ ] im Code\n```\n- [x] danach', '~~~\n- [ ] im Code\n```\n- [ ] immer noch\n~~~\n- [ ] draussen', '# Titel\n\n- [x] eins\n\nText\n\n- [ ] zwei'];
+  for (const text of texts.filter(x => !/```|~~~/.test(x))) {
+    const ours = R.checklist(text);
+    const theirs = globalThis.NoNotesTasks.parse(text);
+    assert.deepEqual(ours, { total: theirs.length, done: theirs.filter(x => x.done).length }, JSON.stringify(text));
+  }
+  // Abweichung mit Absicht: Zeilen in Codeblöcken sind in der Vorschau keine Kästchen und zählen hier nicht (das Paket zählt sie)
+  assert.deepEqual(R.checklist(texts[4]), { total: 1, done: 1 });
+  assert.deepEqual(R.checklist(texts[5]), { total: 1, done: 0 });
+  assert.deepEqual(R.checklist('- [ ] a\n- [x] b\n* [X] c\n1. [ ] d\n2) [x] e'), { total: 5, done: 3 });
+  assert.deepEqual(R.checklist(null), { total: 0, done: 0 });
+});
+
+section('Verträge: Regeln', () => {
+  assert.equal(R.cleanContract(null), null);
+  assert.equal(R.cleanContract({ rules: ['unbekannt'], confirm: [' ', ''] }), null);
+  assert.deepEqual(R.cleanContract({ rules: ['checklist_done', 'egal', 'description'], confirm: [' Geprüft  von B ', 'Geprüft von B', '', 'Abgenommen'] }),
+    { rules: ['description', 'checklist_done'], confirm: ['Geprüft von B', 'Abgenommen'] });
+  assert.equal(R.cleanContract({ confirm: Array.from({ length: 30 }, (x, i) => 'Punkt ' + i) }).confirm.length, R.CONFIRM_MAX);
+  const all = { rules: R.CONTRACT_RULES, confirm: ['ok?'] };
+  const run = description => R.checkContract(all, { description }).auto.map(a => a.ok);
+  assert.deepEqual(run(''), [false, false, true]);
+  assert.deepEqual(run('  \n'), [false, false, true]);
+  assert.deepEqual(run('Text'), [true, false, true]);
+  assert.deepEqual(run('- [ ] a\n- [x] b'), [true, true, false]);
+  assert.deepEqual(run('- [x] a\n- [x] b'), [true, true, true]);
+  assert.deepEqual(R.checkContract(all, { description: '- [x] a' }), { auto: R.CONTRACT_RULES.map(rule => ({ rule, ok: true })), confirm: ['ok?'], ok: true });
+  assert.deepEqual(R.checkContract(null, { description: '' }), { auto: [], confirm: [], ok: true });
+  // die Struktur trägt Verträge; eine unterteilte Spalte selbst keinen
+  const s = R.cleanStructure({ columns: [{ name: 'A', contract: { rules: ['description'] } },
+    { name: 'B', contract: { rules: ['checklist'] }, subs: [{ name: 'x' }, { name: 'y', contract: { confirm: ['Fertig?'] } }] }] });
+  assert.deepEqual(s.columns.map(c => c.contract), [{ rules: ['description'], confirm: [] }, null]);
+  assert.deepEqual(R.structureLeaves(s).map(l => l.contract), [{ rules: ['description'], confirm: [] }, null, { rules: [], confirm: ['Fertig?'] }]);
+});
+
+section('Verträge: Karten verschieben', () => {
+  const { db, offen, arbeit, fertig } = sample(); // Offen (a, b), In Arbeit (c), Fertig (d)
+  const [a, b] = DB.getBoard(db).columns[0].cards;
+  assert.equal(DB.setContract(db, arbeit.id, { rules: ['description', 'checklist_done'], confirm: [] }).contract.rules.length, 2);
+  DB.setContract(db, fertig.id, { rules: [], confirm: ['Abgenommen', 'Dokumentiert'] });
+  assert.deepEqual(DB.getBoard(db).columns.map(c => !!c.contract), [false, true, true]);
+
+  // was der Vertrag verlangt, ohne etwas zu ändern
+  assert.deepEqual(DB.checkMove(db, a.id, arbeit.id), { needed: true, column: 'In Arbeit', auto: [{ rule: 'description', ok: false }, { rule: 'checklist_done', ok: true }], confirm: [], ok: false });
+  assert.equal(DB.checkMove(db, a.id, offen.id).needed, false, 'in der eigenen Spalte gilt kein Vertrag');
+  assert.equal(throwsCode(() => DB.moveCard(db, a.id, arbeit.id), 'CONTRACT_DESCRIPTION').params.spalte, 'In Arbeit');
+  assert.deepEqual(titles(db, 'Offen'), ['a', 'b'], 'die Karte bleibt, wo sie ist');
+  DB.updateCard(db, a.id, { description: 'Beschrieben\n- [ ] offen' });
+  throwsCode(() => DB.moveCard(db, a.id, arbeit.id), 'CONTRACT_CHECKLIST_DONE');
+  DB.updateCard(db, a.id, { description: 'Beschrieben\n- [x] erledigt' });
+  DB.moveCard(db, a.id, arbeit.id, 0);
+  assert.deepEqual(titles(db, 'In Arbeit'), ['a', 'c']);
+  DB.moveCard(db, a.id, arbeit.id, 1); // innerhalb der Spalte: kein Vertrag
+  DB.createCard(db, arbeit.id, { title: 'neu' }); // anlegen: der Vertrag gilt für das Verschieben
+
+  // Punkte, die die Person bestätigt
+  assert.deepEqual(DB.checkMove(db, a.id, fertig.id), { needed: true, column: 'Fertig', auto: [], confirm: ['Abgenommen', 'Dokumentiert'], ok: true });
+  throwsCode(() => DB.moveCard(db, a.id, fertig.id), 'CONTRACT_CONFIRM');
+  throwsCode(() => DB.moveCard(db, a.id, fertig.id, null, { confirmed: 'ja' }), 'CONTRACT_CONFIRM');
+  DB.moveCard(db, a.id, fertig.id, null, { confirmed: true });
+  assert.deepEqual(titles(db, 'Fertig'), ['d', 'a']);
+  DB.moveCard(db, a.id, offen.id); // zurück in eine Spalte ohne Vertrag
+
+  // unterteilen: der Vertrag der Spalte regelt den Eintritt und geht an den linken Unterstatus; aufheben bringt ihn zurück
+  const [links, rechts] = DB.splitColumn(db, arbeit.id, [{ name: 'L' }, { name: 'R' }]).subs;
+  assert.deepEqual([DB.getBoard(db).columns[1].contract, links.contract.rules, rechts.contract], [null, ['description', 'checklist_done'], null]);
+  throwsCode(() => DB.setContract(db, arbeit.id, { rules: ['description'] }), 'COLUMN_IS_SPLIT');
+  DB.setContract(db, rechts.id, { rules: ['checklist'], confirm: [] });
+  assert.equal(throwsCode(() => DB.moveCard(db, b.id, rechts.id), 'CONTRACT_CHECKLIST').params.spalte, 'In Arbeit › R');
+  DB.unsplitColumn(db, arbeit.id);
+  assert.deepEqual(DB.getBoard(db).columns[1].contract, { rules: ['description', 'checklist_done'], confirm: [] });
+  assert.equal(DB.setContract(db, arbeit.id, { rules: [], confirm: [] }).contract, null, 'ein leerer Vertrag ist keiner');
+
+  // die Struktur nimmt Verträge mit; die Übernahme selbst hält kein Vertrag auf
+  DB.setContract(db, arbeit.id, { rules: ['description'], confirm: ['Bereit?'] });
+  const structure = DB.getStructure(db);
+  assert.deepEqual(structure.columns.map(c => c.contract), [null, { rules: ['description'], confirm: ['Bereit?'] }, { rules: [], confirm: ['Abgenommen', 'Dokumentiert'] }]);
+  const ziel = DB.create(SQL, { name: 'Ziel' });
+  const x = DB.createColumn(ziel, { name: 'Alt' });
+  DB.createCard(ziel, x.id, { title: 'ohne Beschreibung' });
+  DB.applyStructure(ziel, structure, { [x.id]: 1 });
+  assert.deepEqual(DB.getBoard(ziel).columns.map(c => [c.name, c.count, c.contract && c.contract.confirm]), [['Offen', 0, null], ['In Arbeit', 1, ['Bereit?']], ['Fertig', 0, ['Abgenommen', 'Dokumentiert']]]);
+  const again = DB.open(SQL, DB.exportBytes(ziel));
+  assert.deepEqual(DB.getBoard(again), DB.getBoard(ziel));
+  again.close(); ziel.close(); db.close();
+});
+
+section('Mitgelieferte Strukturen und Board-Check', () => {
+  const T = globalThis.FollowUpTemplates;
+  const list = T.list();
+  assert.deepEqual(list.map(x => x.id), ['todo', 'simple', 'personal', 'flow', 'software']);
+  for (const x of list) {
+    assert.ok(x.name && x.description, x.id);
+    assert.deepEqual(R.cleanStructure(x.structure), x.structure, `${x.id} ist eine gültige Struktur`);
+    assert.equal(x.structure.columns.filter(c => c.isDone).length, 1, `${x.id} hat genau einen Abschluss`);
+    const db = DB.create(SQL, { name: x.name });
+    assert.equal(DB.applyStructure(db, x.structure, {}).columns, x.structure.columns.length);
+    assert.deepEqual(DB.getStructure(db).columns, x.structure.columns, `${x.id} übersteht die Datenbank`);
+    const hints = T.review(DB.getBoard(db));
+    assert.equal(hints.filter(h => h.level === 'warn').length, 0, `${x.id}: der Board-Check warnt nicht vor einer mitgelieferten Struktur`);
+    db.close();
+  }
+  assert.deepEqual(T.get('simple').structure.columns.map(c => [c.name, c.wipLimit, c.isDone]), [['Zu erledigen', null, false], ['In Arbeit', 3, false], ['Erledigt', null, true]]);
+  assert.ok(T.get('flow').structure.columns.some(c => c.subs.length === 2) && R.structureLeaves(T.get('flow').structure).some(l => l.contract));
+  assert.equal(T.get('gibt-es-nicht'), null);
+
+  const codes = db => T.review(DB.getBoard(db)).map(h => h.code);
+  const leer = DB.create(SQL, {});
+  assert.deepEqual(codes(leer), ['EMPTY']);
+  const a = DB.createColumn(leer, { name: 'Liste' });
+  DB.createColumn(leer, { name: 'liste' });
+  assert.deepEqual(codes(leer), ['NO_DONE', 'NO_WIP', 'DUPLICATE']);
+  leer.close();
+  void a;
+  const { db, arbeit, fertig } = sample(); // In Arbeit: Limite 2, Fertig: erledigt
+  assert.deepEqual(codes(db), ['NO_CONTRACT']);
+  DB.setContract(db, fertig.id, { confirm: ['Abgenommen'] });
+  assert.deepEqual(T.review(DB.getBoard(db)).map(h => [h.level, h.code]), [['ok', 'FINE']]);
+  DB.createCard(db, arbeit.id, { title: 'x' });
+  DB.createCard(db, arbeit.id, { title: 'y' });
+  const over = T.review(DB.getBoard(db));
+  assert.deepEqual(over.map(h => [h.level, h.code]), [['warn', 'OVER']]);
+  assert.equal(over[0].text, '«In Arbeit» ist über der WIP-Limite (3 von 2). Erst abschliessen, dann Neues beginnen.');
+  DB.moveColumn(db, fertig.id, 0);
+  assert.ok(codes(db).includes('DONE_NOT_LAST'));
+  db.close();
 });
 
 section('Backend-Vertrag', () => {

@@ -8,14 +8,10 @@
   const R = global.FollowUpRules;
   const el = UI.el;
 
+  const T = global.FollowUpTemplates;
+
   /** Die Struktur «Einfaches Kanban»: der schnellste Start von der Todo-Liste zum Board. */
-  function simpleStructure() {
-    return { name: t('Einfaches Kanban'), wipMode: 'warn', columns: [
-      { name: t('Zu erledigen'), wipLimit: null, isDone: false, subs: [] },
-      { name: t('In Arbeit'), wipLimit: 3, isDone: false, subs: [] },
-      { name: t('Erledigt'), wipLimit: null, isDone: true, subs: [] },
-    ] };
-  }
+  function simpleStructure() { return T.get('simple').structure; }
 
   function columnLabel(c) {
     return c.wipLimit == null ? c.name : t('{name} (höchstens {n})', { name: c.name, n: c.wipLimit });
@@ -24,8 +20,12 @@
   /** Die Spalten einer Struktur als Reihe von Marken; eine unterteilte Spalte nennt ihre Unterstatus. */
   function structureChips(structure) {
     return el('ol', { class: 'structure-chips', 'aria-label': t('Spalten der Struktur') },
-      structure.columns.map(c => el('li', { class: c.isDone ? 'chip chip-done' : 'chip' },
-        columnLabel(c), c.subs && c.subs.length ? el('span', { class: 'chip-subs', text: c.subs.map(columnLabel).join(' ┊ ') }) : null)));
+      structure.columns.map(c => {
+        const lines = contractLines(c.contract).concat((c.subs || []).flatMap(x => contractLines(x.contract).map(line => `${x.name}: ${line}`)));
+        return el('li', { class: c.isDone ? 'chip chip-done' : 'chip', title: lines.length ? t('Vertrag: {punkte}', { punkte: lines.join(' · ') }) : null },
+          columnLabel(c), c.subs && c.subs.length ? el('span', { class: 'chip-subs', text: c.subs.map(columnLabel).join(' ┊ ') }) : null,
+          lines.length ? el('span', { class: 'chip-contract', 'aria-hidden': 'true', text: '§' }) : null);
+      }));
   }
 
   /** Die Bahnen eines Boards mit ihrer Bezeichnung: gewöhnliche Spalten und Unterstatus («Doing › Ready»). */
@@ -124,16 +124,94 @@
     });
   }
 
+  // ---------- Vertrag zum Übergang ----------
+
+  const RULE_LABELS = {
+    description: () => t('Die Karte hat eine Beschreibung'),
+    checklist: () => t('Die Karte hat eine Checkliste'),
+    checklist_done: () => t('Alle Punkte der Checkliste sind erledigt'),
+  };
+
+  /** Der Vertrag in Worten, je Punkt eine Zeile (für Hinweise und die Vorschau einer Struktur). */
+  function contractLines(c) {
+    return c ? c.rules.map(r => RULE_LABELS[r]()).concat(c.confirm) : [];
+  }
+
+  /** Vertrag einer Spalte oder eines Unterstatus bearbeiten: Regeln, die FollowUp prüft, und Punkte, die man bestätigt. */
+  async function contract(ctx, lane, label) {
+    const current = lane.contract || { rules: [], confirm: [] };
+    const boxes = R.CONTRACT_RULES.map(rule => [rule, el('input', { type: 'checkbox', name: 'rule', value: rule, checked: current.rules.includes(rule) })]);
+    const confirmText = el('textarea', { name: 'confirm', rows: 5, placeholder: t('Zum Beispiel: Von einer zweiten Person geprüft') });
+    confirmText.value = current.confirm.join('\n');
+    return UI.dialog({
+      title: t('Vertrag von «{spalte}»', { spalte: label }),
+      lead: t('Der Vertrag hält fest, was eine Karte erfüllen muss, um in diese Spalte zu kommen. Ohne erfüllten Vertrag lässt sie sich nicht hineinschieben.'),
+      body: [
+        el('fieldset', { class: 'dialog-fieldset' },
+          el('legend', { text: t('FollowUp prüft') }),
+          boxes.map(([rule, box]) => el('label', { class: 'option compact' }, box, el('span', { text: RULE_LABELS[rule]() })))),
+        UI.field(t('Beim Verschieben zu bestätigen'), confirmText, t('Ein Punkt pro Zeile. Wer eine Karte in die Spalte schiebt, hakt jeden Punkt ab.')),
+      ],
+      extra: lane.contract ? [{ label: t('Vertrag entfernen'), danger: true, run: () => ctx.backend.setContract(lane.id, null) }] : [],
+      onSubmit: () => ctx.backend.setContract(lane.id, { rules: boxes.filter(([, box]) => box.checked).map(([rule]) => rule), confirm: confirmText.value.split('\n') }),
+    });
+  }
+
+  /** Verschiebt eine Karte und hält dabei den Vertrag der Zielspalte ein: nicht erfüllte Regeln melden sich als Fehler, die
+   *  übrigen Punkte bestätigt die Person in einem Dialog. Ergibt die Karte oder null (abgebrochen). */
+  async function moveCard(ctx, cardId, columnId, index) {
+    const check = await ctx.backend.checkMove(cardId, columnId);
+    if (!check.needed || !check.ok || !check.confirm.length) return ctx.backend.moveCard(cardId, columnId, index); // nicht erfüllt: das Backend nennt die Regel
+    const boxes = check.confirm.map(text => [text, el('input', { type: 'checkbox', name: 'confirm' })]);
+    return UI.dialog({
+      title: t('Vertrag von «{spalte}»', { spalte: check.column }),
+      lead: t('Bestätige jeden Punkt, um die Karte zu verschieben.'),
+      submitLabel: t('Verschieben'),
+      className: 'contract-dialog',
+      body: [el('ul', { class: 'contract-list' },
+        check.auto.map(a => el('li', { class: 'contract-auto', text: '✓ ' + RULE_LABELS[a.rule]() })),
+        boxes.map(([text, box]) => el('li', null, el('label', { class: 'option compact' }, box, el('span', { text })))))],
+      onSubmit: async () => {
+        if (!boxes.every(([, box]) => box.checked)) throw new Error(t('Bitte jeden Punkt bestätigen.'));
+        return ctx.backend.moveCard(cardId, columnId, index, { confirmed: true });
+      },
+    });
+  }
+
   // ---------- Karte ----------
 
+  let editorReady = false;
+  /** Der Editor des Pakets nonotes-editor mit unseren Einstellungen (einmal je Seite). */
+  function setupEditor() {
+    if (editorReady) return;
+    editorReady = true;
+    global.NoNotesEditor.configure({ storagePrefix: 'followup', embeds: 'off' });
+  }
+
+  /** Karte öffnen: Titel, Spalte und die Beschreibung als Markdown im Editor (Checklisten sind Aufgaben «- [ ] …» im Text). */
   async function card(ctx, c, board) {
+    setupEditor();
     const title = el('input', { type: 'text', name: 'title', maxlength: R.TITLE_MAX, value: c.title, autocomplete: 'off' });
-    const description = el('textarea', { name: 'description', rows: 8 });
-    description.value = c.description;
     const columnSelect = el('select', { name: 'column' }, laneList(board).map(l => el('option', { value: l.id, text: l.label, selected: l.id === c.columnId })));
-    return UI.dialog({
+    const host = el('div', { class: 'card-editor' });
+    const progress = el('span', { class: 'checklist-progress' });
+    const drawProgress = text => {
+      const list = R.checklist(text);
+      progress.textContent = list.total ? t('Checkliste: {erledigt} von {alle} erledigt', { erledigt: list.done, alle: list.total }) : t('Checkliste: eine Zeile «- [ ] Punkt» je Schritt');
+      progress.dataset.done = String(list.total > 0 && list.done === list.total);
+    };
+    drawProgress(c.description);
+    let ed = null;
+    const dialogDone = UI.dialog({
       title: t('Karte'),
-      body: [UI.field(t('Titel'), title), UI.field(t('Beschreibung'), description), UI.field(t('Spalte'), columnSelect)],
+      wide: true,
+      className: 'card-dialog',
+      isDirty: () => !!ed && (ed.get() !== c.description || title.value !== c.title),
+      onClose: () => { if (ed) ed.destroy(); },
+      body: [
+        el('div', { class: 'card-fields' }, UI.field(t('Titel'), title), UI.field(t('Spalte'), columnSelect)),
+        el('div', { class: 'dialog-field' }, el('span', { text: t('Beschreibung') }), host, progress),
+      ],
       extra: [{
         label: t('Löschen…'), danger: true,
         run: async () => {
@@ -143,12 +221,33 @@
         },
       }],
       onSubmit: async () => {
+        // erst den Text sichern: der Vertrag der Zielspalte prüft die Karte, wie sie jetzt ist
+        const saved = await ctx.backend.updateCard(c.id, { title: title.value, description: ed.get() });
+        c.title = saved.title;
+        c.description = saved.description;
         const target = Number(columnSelect.value);
-        // erst verschieben: lehnt die Limite ab, bleibt der Dialog mit allen Eingaben offen
-        if (target !== c.columnId) await ctx.backend.moveCard(c.id, target);
-        return ctx.backend.updateCard(c.id, { title: title.value, description: description.value });
+        if (target !== c.columnId) {
+          const moved = await moveCard(ctx, c.id, target);
+          if (!moved) return undefined; // Vertrag nicht bestätigt: der Dialog bleibt offen
+        }
+        return saved;
       },
     });
+    // der Editor braucht sein Element in der Seite: der Dialog steht jetzt
+    ed = global.NoNotesEditor.create(host, {
+      value: c.description,
+      kind: 'followup-card',
+      mode: c.description.trim() ? 'preview' : 'edit',
+      remember: false,
+      people: false,
+      questionKinds: false,
+      onInput: text => drawProgress(text),
+      confirm: (text, opts) => UI.confirm(text, opts && opts.okLabel),
+      showMenu: (items, x, y) => UI.contextMenu(items, x, y),
+      onError: e => { progress.textContent = UI.errorText(e); },
+    });
+    if (!c.description.trim()) title.focus();
+    return dialogDone;
   }
 
   // ---------- Board ----------
@@ -174,14 +273,21 @@
     });
   }
 
-  /** Neues Board: leer, als einfaches Kanban oder mit der Struktur eines anderen Boards (aus dessen Datei, ohne Karten). */
+  /** Die mitgelieferten Strukturen als Auswahl: je eine Zeile mit Name, Zweck und den Spalten. Ergibt { nodes, chosen() }. */
+  function templateChoice(name, preselect) {
+    const entries = T.list().map(x => [x, el('input', { type: 'radio', name, value: x.id, checked: x.id === preselect })]);
+    const nodes = entries.map(([x, radio]) => el('label', { class: 'option template-option' }, radio,
+      el('span', null, el('span', { class: 'template-name', text: x.name }), el('small', { text: x.description }), structureChips(x.structure))));
+    return { nodes, chosen: () => { const hit = entries.find(([, radio]) => radio.checked); return hit ? hit[0] : null; } };
+  }
+
+  /** Neues Board: mit einer mitgelieferten Struktur, leer oder mit der Struktur eines anderen Boards (aus dessen Datei, ohne Karten). */
   async function newBoard(ctx) {
     let fromFile = null;
     const name = el('input', { type: 'text', name: 'name', maxlength: R.NAME_MAX, autocomplete: 'off', placeholder: t('Unbenanntes Board') });
-    const radio = (value, checked) => el('input', { type: 'radio', name: 'start', value, checked });
-    const simple = radio('simple', true);
-    const empty = radio('empty', false);
-    const file = radio('file', false);
+    const templates = templateChoice('start', 'simple');
+    const empty = el('input', { type: 'radio', name: 'start', value: 'empty' });
+    const file = el('input', { type: 'radio', name: 'start', value: 'file' });
     const chosen = el('div', { class: 'structure-chosen' });
     const pick = el('button', { type: 'button', class: 'small', text: t('Board-Datei wählen…'), on: { click: async () => {
       try {
@@ -195,24 +301,53 @@
     } } });
     return UI.dialog({
       title: t('Neues Board'),
+      wide: true,
       lead: t('Ein Board ist eine Datei. Das neue Board ersetzt das offene in dieser Seite; dessen Datei bleibt, wie sie ist.'),
       submitLabel: t('Board anlegen'),
       body: [
         UI.field(t('Name des Boards'), name),
-        el('fieldset', { class: 'dialog-fieldset' },
+        el('fieldset', { class: 'dialog-fieldset template-list' },
           el('legend', { text: t('Womit beginnen?') }),
-          UI.option(simple, t('Einfaches Kanban'), t('Zu erledigen · In Arbeit · Erledigt')),
+          templates.nodes,
           UI.option(empty, t('Leer'), t('Ohne Spalten; du baust die Struktur selbst.')),
-          UI.option(file, t('Struktur eines anderen Boards'), t('Übernimmt Spalten und Limiten aus einer Board-Datei, ohne deren Karten.')),
+          UI.option(file, t('Struktur eines anderen Boards'), t('Übernimmt Spalten, Limiten und Verträge aus einer Board-Datei, ohne deren Karten.')),
           el('div', { class: 'suboption' }, pick),
           chosen),
       ],
       onSubmit: async () => {
         if (file.checked && !fromFile) throw new Error(t('Bitte zuerst eine Board-Datei wählen.'));
-        const structure = file.checked ? fromFile.structure : simple.checked ? simpleStructure() : null;
+        const template = templates.chosen();
+        const structure = file.checked ? fromFile.structure : empty.checked ? null : template.structure;
         const done = await ctx.shell.newBoard(name.value, structure);
         return done ? true : undefined;
       },
+    });
+  }
+
+  /** Eine mitgelieferte Struktur wählen (für das offene Board). Ergibt { fileName, structure, sameBoard } wie readStructureFile oder null. */
+  async function pickTemplate() {
+    const templates = templateChoice('template', 'simple');
+    return UI.dialog({
+      title: t('Mitgelieferte Struktur wählen'),
+      wide: true,
+      lead: t('Jede Struktur lässt sich danach frei anpassen: Spalten, Unterstatus, Limiten und Verträge.'),
+      submitLabel: t('Weiter'),
+      body: [el('fieldset', { class: 'dialog-fieldset template-list' }, el('legend', { class: 'sr-only', text: t('Mitgelieferte Strukturen') }), templates.nodes)],
+      onSubmit: () => ({ fileName: '', structure: templates.chosen().structure, sameBoard: false }),
+    });
+  }
+
+  /** Board-Check: Hinweise zum Aufbau des offenen Boards. */
+  async function review(ctx, board) {
+    const marks = { warn: '!', tip: '→', ok: '✓' };
+    const items = T.review(board).map(h => el('li', { class: 'review-item review-' + h.level, 'data-code': h.code },
+      el('span', { class: 'review-mark', 'aria-hidden': 'true', text: marks[h.level] }), el('span', { text: h.text })));
+    return UI.dialog({
+      title: t('Board prüfen'),
+      lead: t('Hinweise zum Aufbau dieses Boards. Nichts wird geändert.'),
+      cancelLabel: t('Schliessen'),
+      onSubmit: null,
+      body: [el('ul', { class: 'review-list' }, items)],
     });
   }
 
@@ -259,7 +394,7 @@
     } else {
       body.push(el('p', { class: 'dialog-lead', text: t('Das Board hat noch keine Spalten. Es bekommt diese:') }));
     }
-    body.push(preview, el('p', { class: 'hint', text: t('Übernommen werden Spalten, Unterstatus, Limiten und der Umgang mit Limiten. Die Karten des anderen Boards kommen nicht mit.') }));
+    body.push(preview, el('p', { class: 'hint', text: t('Übernommen werden Spalten, Unterstatus, Limiten, Verträge und der Umgang mit Limiten. Karten kommen keine mit.') }));
     return UI.dialog({
       title: t('Struktur von «{board}» übernehmen', { board: structure.name || picked.fileName }),
       wide: true,
@@ -293,5 +428,5 @@
     });
   }
 
-  global.FollowUpDialogs = { simpleStructure, structureChips, laneList, column, split, unsplit, deleteColumn, card, settings, newBoard, applyStructure, backups };
+  global.FollowUpDialogs = { simpleStructure, structureChips, laneList, contractLines, column, split, unsplit, contract, moveCard, deleteColumn, card, settings, newBoard, pickTemplate, review, applyStructure, backups };
 })(window);
