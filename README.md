@@ -7,7 +7,7 @@ Gerät. Kein Server, keine Installation, nichts verlässt das Gerät.
 Technisch steht FollowUp auf derselben Grundlage wie SteeringBoard und NoNotes: reines HTML, CSS und JavaScript ohne Framework
 und ohne Bündler, SQLite über sql.js, der NoNotes-Kern als Git-Submodul.
 
-## Stand: v0.6.0
+## Stand: v0.7.0
 
 - **Board, Spalten, Karten:** Spalten anlegen, benennen, ordnen (Menü oder ziehen), löschen; Karten im Feld unten in der Spalte
   anlegen (Titel, Enter), öffnen, beschreiben, mit der Maus ziehen oder mit `Alt` + Pfeilen verschieben.
@@ -30,10 +30,12 @@ und ohne Bündler, SQLite über sql.js, der NoNotes-Kern als Git-Submodul.
   sich als Ganzes ausschalten und wieder einschalten.
 - **Farben:** Hauptfarbe des Boards (die acht Farben von NoNotes), Farbe je Spalte und Bahn, sechzehn Kartenfarben – von Hand
   oder nach Bahn, Priorität, Person. Die Schrift behält ihre Farbe; der Kontrast jeder Farbe ist geprüft.
-- **Darstellung und Themes:** Hell, Dunkel oder wie das System; 24 Themes mit Hintergrund für das Board. Die Themes sind eine
+- **Darstellung und Themes:** Hell, Dunkel oder wie das System; 48 Themes mit Hintergrund für das Board. Die Themes sind eine
   **Erweiterung**, die sich ausschalten lässt; eigene Erweiterungen und Themes beschreibt [docs/PLUGINS.md](docs/PLUGINS.md).
-- **Suche und Filter:** die Leiste über dem Board sucht in Titel, Beschreibung und Personen und filtert nach Person, Termin,
-  Priorität und «blockiert».
+- **Tags:** Stichworte des Boards mit Farbe, beliebig viele je Karte; im Dialog der Karte ankreuzen oder gleich neu anlegen,
+  auf der Karte sichtbar, im Filter, in Suche, Export und Verlauf; Karten lassen sich nach Tag einfärben.
+- **Suche und Filter:** die Leiste über dem Board sucht in Titel, Beschreibung, Personen und Tags und filtert nach Person, Tag,
+  Termin, Priorität und «blockiert».
 - **Verlauf:** was sich auf dem Board und an jeder Karte geändert hat, mit «Dein Name»; er liegt in der Board-Datei.
 - **Drucken und Export:** das Board als Dokument nach Spalten (wahlweise mit Beschreibungen, so wie der Filter es zeigt), als
   Markdown-Datei oder als Tabelle (CSV).

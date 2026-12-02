@@ -17,7 +17,7 @@
   let board = null;
   let noteTimer = null;
   let pluginsReady = false;
-  let filter = { q: '', person: null, due: '', priority: '', blocked: false }; // Suche und Filter: gelten für die Ansicht und den Druck, nicht für die Daten
+  let filter = { q: '', person: null, tag: null, due: '', priority: '', blocked: false }; // Suche und Filter: gelten für die Ansicht und den Druck, nicht für die Daten
   const banners = new Map();
 
   // ---------- Statusleiste, Leisten ----------
@@ -128,6 +128,14 @@
       ...board.people.map(p => el('option', { value: p.id, text: p.name })),
       el('option', { value: 'none', text: t('Ohne Person') }));
     select.value = filter.person == null ? '' : String(filter.person);
+    if (typeof filter.tag === 'number' && !board.tags.some(x => x.id === filter.tag)) filter.tag = null;
+    const tagSelect = $('filterTag');
+    tagSelect.replaceChildren(
+      el('option', { value: '', text: t('Alle Tags') }),
+      ...board.tags.map(x => el('option', { value: x.id, text: x.name })),
+      el('option', { value: 'none', text: t('Ohne Tag') }));
+    tagSelect.value = filter.tag == null ? '' : String(filter.tag);
+    $('filterTagField').hidden = !board.tags.length;
     $('filterDue').value = filter.due;
     $('filterPriority').value = filter.priority;
     $('filterBlocked').checked = filter.blocked;
@@ -141,10 +149,11 @@
       if (ev.key === 'Escape' && $('searchInput').value) { ev.preventDefault(); $('searchInput').value = ''; filter.q = ''; apply(); }
     });
     $('filterPerson').addEventListener('change', () => { const v = $('filterPerson').value; filter.person = v === '' ? null : v === 'none' ? 'none' : Number(v); apply(); });
+    $('filterTag').addEventListener('change', () => { const v = $('filterTag').value; filter.tag = v === '' ? null : v === 'none' ? 'none' : Number(v); apply(); });
     $('filterDue').addEventListener('change', () => { filter.due = $('filterDue').value; apply(); });
     $('filterPriority').addEventListener('change', () => { filter.priority = $('filterPriority').value; apply(); });
     $('filterBlocked').addEventListener('change', () => { filter.blocked = $('filterBlocked').checked; apply(); });
-    $('filterResetBtn').addEventListener('click', () => { filter = { q: '', person: null, due: '', priority: '', blocked: false }; $('searchInput').value = ''; apply(); });
+    $('filterResetBtn').addEventListener('click', () => { filter = { q: '', person: null, tag: null, due: '', priority: '', blocked: false }; $('searchInput').value = ''; apply(); });
   }
 
   /** Eine Änderung am Board: ausführen, neu zeichnen, Fokus setzen. Nach einem Fehler bleibt die Eingabe im Feld
@@ -379,6 +388,7 @@
     item('reviewBtn', () => Dialogs.review(dialogCtx, board));
     item('downloadStructureBtn', () => shell.downloadStructure());
     item('peopleBtn', async () => { await Dialogs.people(dialogCtx); await refresh(); });
+    item('tagsBtn', async () => { await Dialogs.tags(dialogCtx); await refresh(); });
     item('swimlanesBtn', async () => { await Dialogs.swimlanes(dialogCtx); await refresh(); });
     item('historyBtn', () => Dialogs.history(dialogCtx));
     item('printBtn', () => global.FollowUpPrint.print(board, { filter }));

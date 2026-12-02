@@ -1077,8 +1077,8 @@ section('Drucken und Export', async () => {
   assert.equal(csv.charCodeAt(0), 0xFEFF);
   const rows = csv.slice(1).split('\r\n').filter(Boolean);
   assert.equal(rows.length, 4);
-  assert.equal(rows[0], 'Karte;Spalte;Unterstatus;Bahn;Priorität;Blockiert;Termin;Personen;Checkliste erledigt;Checkliste Punkte;Beschreibung;Angelegt;Geändert');
-  assert.ok(csv.includes(`Offerte;Zu erledigen;;;Normal;;${YESTERDAY};Anna Keller;1;2;"## Preise`), csv);
+  assert.equal(rows[0], 'Karte;Spalte;Unterstatus;Bahn;Priorität;Blockiert;Termin;Personen;Tags;Checkliste erledigt;Checkliste Punkte;Beschreibung;Angelegt;Geändert');
+  assert.ok(csv.includes(`Offerte;Zu erledigen;;;Normal;;${YESTERDAY};Anna Keller;;1;2;"## Preise`), csv);
   await s.close();
 });
 
@@ -1104,9 +1104,9 @@ section('WebMCP: der Agent des Browsers arbeitet auf dem Board, Verträge gelten
   const { page } = s;
   const agent = (name, input) => page.evaluate(([n, i]) => window.__webmcp.call(n, i), [name, input || {}]);
   await page.locator('#agentInfo').waitFor();
-  assert.equal(await page.locator('#agentInfo').textContent(), 'Agent: 16 Werkzeuge');
+  assert.equal(await page.locator('#agentInfo').textContent(), 'Agent: 17 Werkzeuge');
   const tools = await page.evaluate(() => window.__webmcp.tools.map(t => ({ name: t.name, readOnly: t.annotations.readOnlyHint, destructive: t.annotations.destructiveHint })));
-  assert.equal(tools.length, 16);
+  assert.equal(tools.length, 17);
   assert.ok(!tools.some(t => /contract|limit|split|structure/i.test(t.name)), 'kein Werkzeug ändert die Regeln des Boards');
   assert.deepEqual(tools.filter(t => t.destructive).map(t => t.name), ['delete_card']);
 
@@ -1391,6 +1391,92 @@ section('Bahnen: Regeln und Limiten je Bahn, Bahnen ausschalten', async () => {
   await s.close();
 });
 
+section('Tags: anlegen, einer Karte geben, auf der Karte sehen, filtern', async () => {
+  const s = await open();
+  const { page } = s;
+  await page.click('#emptySimpleBtn');
+  for (const t of ['eins', 'zwei', 'drei']) await addCard(page, 'Zu erledigen', t);
+  assert.equal(await page.locator('#filterTagField').isHidden(), true, 'ohne Tags kein Filter danach');
+
+  // Tags des Boards: anlegen, färben
+  let d = await manage(page, 'tagsBtn', ['Bug', 'Kunde']);
+  await d.locator('.manage-list li').nth(0).locator('button', { hasText: 'Farbe' }).click();
+  const e = page.locator('dialog[open].tag-dialog');
+  await e.locator('.swatch[data-card-color=rot] input').check({ force: true });
+  await e.locator('button[type=submit]').click();
+  await e.waitFor({ state: 'detached' });
+  await d.locator('.manage-list li').nth(0).locator('.card-tag[data-card-color=rot]').waitFor();
+  // ein Name nur einmal
+  await d.locator('input[name=newName]').fill('bug');
+  await d.locator('input[name=newName]').press('Enter');
+  await d.locator('.form-error', { hasText: 'Den Tag «bug» gibt es schon.' }).waitFor();
+  await d.locator('input[name=newName]').fill('');
+  await closeDialog(d);
+
+  // im Dialog der Karte: ankreuzen und gleich einen neuen anlegen
+  await card(page, 'eins').click();
+  d = dialog(page);
+  await d.locator('.nn-editor').waitFor();
+  await d.locator('.tag-choice', { hasText: 'Bug' }).locator('input').check();
+  await d.locator('input[name=newTag]').fill('Idee');
+  await d.locator('input[name=newTag]').press('Enter');
+  await d.locator('.tag-choice', { hasText: 'Idee' }).waitFor();
+  assert.equal(await d.locator('.tag-choice', { hasText: 'Idee' }).locator('input').isChecked(), true);
+  await d.locator('button[type=submit]').click();
+  await page.locator('dialog[open].card-dialog').waitFor({ state: 'detached' });
+  assert.deepEqual(await card(page, 'eins').locator('.card-tag').allTextContents(), ['Bug', 'Idee']);
+  assert.equal(await card(page, 'eins').locator('.card-tag').first().getAttribute('data-card-color'), 'rot');
+  assert.equal(await card(page, 'eins').locator('.card-tag').first().evaluate(n => getComputedStyle(n).backgroundColor), rgb('#fad6d6'));
+  assert.ok(await contrastOf(card(page, 'eins').locator('.card-tag').first(), '.card-tag') >= 4.5, 'der Tag ist lesbar');
+  await card(page, 'zwei').click();
+  d = dialog(page);
+  await d.locator('.nn-editor').waitFor();
+  await d.locator('.tag-choice', { hasText: 'Kunde' }).locator('input').check();
+  await d.locator('button[type=submit]').click();
+  await page.locator('dialog[open].card-dialog').waitFor({ state: 'detached' });
+
+  // Filter und Suche
+  assert.equal(await page.locator('#filterTagField').isHidden(), false);
+  assert.deepEqual(await page.locator('#filterTag option').allTextContents(), ['Alle Tags', 'Bug', 'Kunde', 'Idee', 'Ohne Tag']);
+  await page.selectOption('#filterTag', { label: 'Bug' });
+  await page.waitForFunction(() => document.querySelectorAll('.card').length === 1);
+  assert.deepEqual(await page.locator('.card-title').allTextContents(), ['eins']);
+  await page.selectOption('#filterTag', { label: 'Ohne Tag' });
+  await page.waitForFunction(() => document.querySelector('.card .card-title').textContent === 'drei');
+  await page.click('#filterResetBtn');
+  await page.fill('#searchInput', 'kunde');
+  await page.waitForFunction(() => document.querySelectorAll('.card').length === 1);
+  assert.deepEqual(await page.locator('.card-title').allTextContents(), ['zwei']);
+  await page.click('#filterResetBtn');
+  await page.waitForFunction(() => document.querySelectorAll('.card').length === 3);
+
+  // Karten nach Tag einfärben; Verlauf; einen Tag löschen
+  await page.click('#boardNameBtn');
+  d = dialog(page);
+  await d.locator('select[name=cardColors]').selectOption('tag');
+  await d.locator('button[type=submit]').click();
+  await page.locator('.card[data-card-color=rot]').waitFor();
+  assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('.card')].map(n => n.dataset.cardColor || '')), ['rot', '', '']);
+  await menu(page, 'historyBtn');
+  const texts = await dialog(page).locator('.history-what').allTextContents();
+  for (const t of ['eins: Tag dazu: Bug, Idee', 'Tag «Idee» angelegt']) assert.ok(texts.some(x => x.includes(t)), `Verlauf: ${t}\n${texts.join('\n')}`);
+  await closeDialog(dialog(page));
+  await menu(page, 'tagsBtn');
+  d = dialog(page);
+  assert.deepEqual(await d.locator('.manage-list .card-tag').allTextContents(), ['1 Karte', '1 Karte', '1 Karte']);
+  await d.locator('.manage-list li').nth(0).locator('button', { hasText: 'Löschen' }).click();
+  await dialog(page).locator('button[type=submit]').click();
+  await page.waitForFunction(() => document.querySelectorAll('dialog[open] .manage-list li').length === 2);
+  await closeDialog(d);
+  await page.waitForFunction(() => document.querySelectorAll('.card-tag').length === 2);
+  assert.deepEqual(await card(page, 'eins').locator('.card-tag').allTextContents(), ['Idee']);
+  await saved(page);
+  await page.reload();
+  await ready(page);
+  assert.deepEqual(await page.locator('.card-tag').allTextContents(), ['Idee', 'Kunde']);
+  await s.close();
+});
+
 section('Darstellung und Erweiterungen: Hell, Dunkel, Themes, ausschaltbar', async () => {
   const s = await open();
   const { page } = s;
@@ -1404,7 +1490,8 @@ section('Darstellung und Erweiterungen: Hell, Dunkel, Themes, ausschaltbar', asy
   // Dunkel: gilt sofort und bleibt nach dem Neuladen
   await menu(page, 'appearanceBtn');
   let d = dialog(page);
-  assert.equal(await d.locator('.theme-tile').count(), 25, '«Kein Theme» und 24 Themes');
+  assert.equal(await d.locator('.theme-tile').count(), 49, '«Kein Theme» und 48 Themes');
+  for (const id of ['computer', 'cyberpunk']) assert.equal(await d.locator(`.theme-tile[data-theme-id=${id}]`).count(), 1);
   await d.locator('input[name=themeMode][value=dark]').check();
   assert.deepEqual(await look(), { theme: 'dark', id: '', bg: rgb('#101216'), board: 'none', text: rgb('#e7e9ee') });
   assert.ok(await contrastOf(card(page, 'eins').locator('.card-title'), '.card') >= 4.5);
@@ -1435,7 +1522,7 @@ section('Darstellung und Erweiterungen: Hell, Dunkel, Themes, ausschaltbar', asy
   // die Erweiterung ausschalten: die Themes sind weg, das Board hat wieder die gewählte Fassung
   await menu(page, 'pluginsBtn');
   d = dialog(page);
-  assert.equal(await d.locator('.plugin-name').textContent(), 'Themes 1.0.0');
+  assert.equal(await d.locator('.plugin-name').textContent(), 'Themes 1.1.0');
   await d.locator('input[data-plugin="themes.js"]').uncheck();
   await page.waitForFunction(() => document.documentElement.dataset.themeId === '');
   now = await look();
@@ -1454,7 +1541,7 @@ section('Darstellung und Erweiterungen: Hell, Dunkel, Themes, ausschaltbar', asy
   await menu(page, 'pluginsBtn');
   d = dialog(page);
   await d.locator('input[data-plugin="themes.js"]').check();
-  await page.waitForFunction(() => FollowUpTheme.list().length === 24);
+  await page.waitForFunction(() => FollowUpTheme.list().length === 48);
   // eine Datei, die es nicht gibt, meldet sich als Fehler und stört nichts
   await d.locator('input[type=text]').fill('gibt-es-nicht.js');
   await d.locator('button', { hasText: 'Laden' }).click();

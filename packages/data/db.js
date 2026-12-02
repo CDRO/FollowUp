@@ -7,7 +7,7 @@
   const R = global.FollowUpRules;
   const fail = R.fail;
 
-  const SCHEMA = 5; // 5 (v0.6.0): Priorität, Blockiert, Farbe und Eintritt je Karte; Farbe je Spalte; Farbe, Limiten und Vertrag je Bahn; 4 (v0.4.0): Termin und Bahn je Karte, Personen, Bahnen (Swimlanes), Verlauf; 2 (v0.2.0): columns.parent_id – eine Spalte mit zwei Unterstatus; 3 (v0.3.0): columns.contract – Vertrag zum Übergang
+  const SCHEMA = 6; // 6 (v0.7.0): Tags des Boards und je Karte; 5 (v0.6.0): Priorität, Blockiert, Farbe und Eintritt je Karte; Farbe je Spalte; Farbe, Limiten und Vertrag je Bahn; 4 (v0.4.0): Termin und Bahn je Karte, Personen, Bahnen (Swimlanes), Verlauf; 2 (v0.2.0): columns.parent_id – eine Spalte mit zwei Unterstatus; 3 (v0.3.0): columns.contract – Vertrag zum Übergang
   const APP = 'followup';
 
   const DDL = [
@@ -78,6 +78,21 @@
        data       TEXT
      )`,
     'CREATE INDEX IF NOT EXISTS history_card ON history(card_id, id)',
+  ];
+  // Schema 6: Tags
+  const DDL_6 = [
+    `CREATE TABLE IF NOT EXISTS tags (
+       id         INTEGER PRIMARY KEY AUTOINCREMENT,
+       name       TEXT    NOT NULL,
+       color      TEXT,
+       position   INTEGER NOT NULL,
+       created_at TEXT    NOT NULL
+     )`,
+    `CREATE TABLE IF NOT EXISTS card_tags (
+       card_id INTEGER NOT NULL REFERENCES cards(id),
+       tag_id  INTEGER NOT NULL REFERENCES tags(id),
+       PRIMARY KEY (card_id, tag_id)
+     )`,
   ];
   const HISTORY_MAX = 5000; // ältere Zeilen des Verlaufs fallen weg
 
@@ -164,6 +179,7 @@
       for (const sql of DDL_4.slice(0, 1)) db.run(sql); // swimlanes vor cards (Fremdschlüssel)
       for (const sql of DDL) db.run(sql);
       for (const sql of DDL_4) db.run(sql);
+      for (const sql of DDL_6) db.run(sql);
       setMeta(db, 'app', APP);
       setMeta(db, 'schema', SCHEMA);
       setMeta(db, 'board_id', newId());
@@ -239,6 +255,8 @@
         add('swimlanes', 'due_warn_days', 'INTEGER');
         add('swimlanes', 'contract', 'TEXT');
       }
+      // 5 → 6: Tags
+      if (from < 6) for (const sql of DDL_6) db.run(sql);
       setMeta(db, 'schema', SCHEMA);
     });
     db.run(`PRAGMA user_version = ${SCHEMA}`);
@@ -309,10 +327,10 @@
     return out;
   }
 
-  function toCard(row, people) {
+  function toCard(row, people, tags) {
     return { id: row.id, columnId: row.column_id, position: row.position, title: row.title, description: row.description,
       checklist: R.checklist(row.description), dueDate: row.due_date || null, swimlaneId: row.swimlane_id == null ? null : row.swimlane_id,
-      people: people || [], priority: R.PRIORITIES.includes(row.priority) ? row.priority : R.PRIORITY_DEFAULT,
+      people: people || [], tags: tags || [], priority: R.PRIORITIES.includes(row.priority) ? row.priority : R.PRIORITY_DEFAULT,
       blocked: row.blocked == null ? null : row.blocked, color: row.color || null,
       enteredAt: row.entered_at || row.updated_at, createdAt: row.created_at, updatedAt: row.updated_at };
   }
@@ -327,6 +345,16 @@
   }
 
   /** Eine Karte, wie getBoard sie gibt (mit Alter und Markierung «liegt lange»). */
+  /** Die Tags jeder Karte: Map Karte → [id…], in der Reihenfolge der Tags des Boards. */
+  function tagsByCard(db) {
+    const map = new Map();
+    for (const r of selectAll(db, 'SELECT ct.card_id, ct.tag_id FROM card_tags ct JOIN tags t ON t.id = ct.tag_id ORDER BY t.position, t.id')) {
+      if (!map.has(r.card_id)) map.set(r.card_id, []);
+      map.get(r.card_id).push(r.tag_id);
+    }
+    return map;
+  }
+
   function publicCard(db, id) {
     const wanted = Number(id);
     for (const col of getBoard(db).columns) {
@@ -397,12 +425,13 @@
 
   function getBoard(db) {
     const assigned = peopleByCard(db);
+    const tagged = tagsByCard(db);
     const now = clock();
     const set = settings(db);
     const exempt = exemptSwimlanes(db);
     const work = workLaneIds(db);
     const cards = selectAll(db, 'SELECT * FROM cards ORDER BY column_id, position, id').map(r => {
-      const card = toCard(r, assigned.get(r.id) || []);
+      const card = toCard(r, assigned.get(r.id) || [], tagged.get(r.id) || []);
       card.age = R.daysBetween(card.enteredAt, now);
       card.aging = !!set.agingDays && work.has(card.columnId) && card.age >= set.agingDays;
       return card;
@@ -433,6 +462,8 @@
       structureFrom: getMeta(db, 'structure_from') || '',
       structureAt: getMeta(db, 'structure_at') || '',
       people,
+      tags: selectAll(db, 'SELECT id, name, color, position FROM tags ORDER BY position, id').map(r => ({ id: r.id, name: r.name, color: r.color || null, position: r.position,
+        count: cards.filter(c => c.tags.includes(r.id)).length })),
       swimlanes,
       columns,
     };
@@ -796,6 +827,23 @@
     return { added: added.map(id => all.get(id)), removed: removed.map(id => all.get(id)) };
   }
 
+  /** Die Tags einer Karte setzen: ids ersetzt die Zuteilung. Ergibt { added, removed } als Namen (für den Verlauf). */
+  function setCardTags(db, cardId, ids) {
+    const wanted = wantedTags(db, ids);
+    const all = new Map(selectAll(db, 'SELECT id, name FROM tags').map(r => [r.id, r.name]));
+    const have = selectAll(db, 'SELECT tag_id FROM card_tags WHERE card_id = ?', [cardId]).map(r => r.tag_id);
+    const added = wanted.filter(id => !have.includes(id));
+    const removed = have.filter(id => !wanted.includes(id));
+    for (const id of removed) db.run('DELETE FROM card_tags WHERE card_id = ? AND tag_id = ?', [cardId, id]);
+    for (const id of added) db.run('INSERT INTO card_tags (card_id, tag_id) VALUES (?, ?)', [cardId, id]);
+    return { added: added.map(id => all.get(id)), removed: removed.map(id => all.get(id)) };
+  }
+  const wantedTags = (db, ids) => {
+    const list = [...new Set((Array.isArray(ids) ? ids : []).map(Number))];
+    for (const id of list) tagRow(db, id);
+    return list;
+  };
+
   const cleanBlocked = value => (value == null || value === false ? null : R.cleanName(value === true ? '' : value));
   const wantedPeople = (db, ids) => {
     const list = [...new Set((Array.isArray(ids) ? ids : []).map(Number))];
@@ -817,6 +865,7 @@
     const color = R.cleanColor(d.color, R.CARD_COLORS);
     const blocked = cleanBlocked(d.blocked);
     const people = wantedPeople(db, d.people);
+    const tags = wantedTags(db, d.tags);
     const description = String(d.description == null ? '' : d.description);
     // ein Mensch legt Karten überall an; ein Agent käme so am Vertrag vorbei (löschen und im Ziel neu anlegen)
     if (isAgent() && contractCheck(db, null, { description, dueDate: due, people, priority }, column, lane).needed) {
@@ -831,13 +880,14 @@
         [column.id, position, title, description, due, lane, priority, blocked, color, now, now, now]);
       const id = lastId(db);
       if (people.length) setCardPeople(db, id, people);
+      if (tags.length) setCardTags(db, id, tags);
       log(db, 'card.create', { id, title }, { column: labelOf(db, column) });
       return publicCard(db, id);
     });
   }
 
   /** Ändert die genannten Felder einer Karte: title, description, dueDate ('JJJJ-MM-TT' oder null), swimlaneId (oder null),
-   *  people ([id…], ersetzt die Zuteilung), priority, blocked (Grund als Text, '' ohne Grund, null: nicht blockiert), color.
+   *  people ([id…], ersetzt die Zuteilung), tags ([id…], ersetzt die Tags), priority, blocked (Grund als Text, '' ohne Grund, null: nicht blockiert), color.
    *  Wechselt die Karte die Bahn quer, gilt deren Vertrag (confirmed: true bestätigt seine Punkte). Jede Änderung steht im Verlauf. */
   function updateCard(db, id, patch) {
     const row = cardRow(db, id);
@@ -856,6 +906,7 @@
     const blocked = 'blocked' in p ? cleanBlocked(p.blocked) : (row.blocked == null ? null : row.blocked);
     const before = viewOf(db, row);
     const people = 'people' in p ? wantedPeople(db, p.people) : before.people;
+    const tags = 'tags' in p ? wantedTags(db, p.tags) : null;
     const column = columnRow(db, row.column_id);
     if (lane !== from) {
       // die Bahn quer ist die Klasse der Karte: wer sie wechselt, entscheidet, welche Regeln für sie gelten
@@ -874,6 +925,10 @@
       if (priority !== before.priority && !(before.priority == null && priority === R.PRIORITY_DEFAULT)) { changed = true; log(db, 'card.priority', card, { from: before.priority || R.PRIORITY_DEFAULT, to: priority }); }
       if (blocked !== (row.blocked == null ? null : row.blocked)) { changed = true; log(db, blocked == null ? 'card.unblocked' : 'card.blocked', card, blocked == null ? {} : { reason: blocked }); }
       if (color !== (row.color || null)) changed = true;
+      if (tags) {
+        const delta = setCardTags(db, row.id, tags);
+        if (delta.added.length || delta.removed.length) { changed = true; log(db, 'card.tags', card, delta); }
+      }
       if ('people' in p) {
         const delta = setCardPeople(db, row.id, people);
         if (delta.added.length || delta.removed.length) { changed = true; log(db, 'card.people', card, delta); }
@@ -936,6 +991,7 @@
     const row = cardRow(db, id);
     transaction(db, () => {
       db.run('DELETE FROM card_people WHERE card_id = ?', [row.id]);
+      db.run('DELETE FROM card_tags WHERE card_id = ?', [row.id]);
       db.run('DELETE FROM cards WHERE id = ?', [row.id]);
       renumberCards(db, row.column_id, cardIds(db, row.column_id));
       log(db, 'card.delete', row, { column: labelOf(db, columnRow(db, row.column_id)) });
@@ -994,6 +1050,65 @@
       db.run('DELETE FROM card_people WHERE person_id = ?', [row.id]);
       db.run('DELETE FROM people WHERE id = ?', [row.id]);
       selectAll(db, 'SELECT id FROM people ORDER BY position, id').forEach((r, i) => db.run('UPDATE people SET position = ? WHERE id = ?', [i, r.id]));
+    });
+    return { deleted: row.id, cards };
+  }
+
+  // ---------- Tags: Stichworte des Boards mit Farbe, beliebig viele je Karte ----------
+
+  function tagRow(db, id) {
+    const row = selectOne(db, 'SELECT id, name, color, position FROM tags WHERE id = ?', [Number(id)]);
+    if (!row) throw fail('TAG_NOT_FOUND');
+    return row;
+  }
+  const publicTag = (db, id) => getBoard(db).tags.find(x => x.id === Number(id));
+  /** Ein Name kommt nur einmal vor (Gross- und Kleinschreibung zählt nicht). */
+  function tagName(db, value, exceptId) {
+    const name = R.cleanName(value);
+    if (!name) throw fail('NAME_REQUIRED');
+    if (selectAll(db, 'SELECT id, name FROM tags').some(r => r.id !== exceptId && r.name.toLowerCase() === name.toLowerCase())) throw fail('TAG_EXISTS', { tag: name });
+    return name;
+  }
+
+  function createTag(db, data) {
+    const d = data || {};
+    const name = tagName(db, d.name, null);
+    const color = R.cleanColor(d.color, R.CARD_COLORS);
+    const position = scalar(db, 'SELECT COALESCE(MAX(position), -1) + 1 AS p FROM tags');
+    db.run('INSERT INTO tags (name, color, position, created_at) VALUES (?, ?, ?, ?)', [name, color, position, clock()]);
+    const id = lastId(db);
+    log(db, 'tag.create', null, { name });
+    return publicTag(db, id);
+  }
+
+  function updateTag(db, id, patch) {
+    const row = tagRow(db, id);
+    const p = patch || {};
+    const name = 'name' in p ? tagName(db, p.name, row.id) : row.name;
+    const color = 'color' in p ? R.cleanColor(p.color, R.CARD_COLORS) : row.color || null;
+    db.run('UPDATE tags SET name = ?, color = ? WHERE id = ?', [name, color, row.id]);
+    if (name !== row.name) log(db, 'tag.rename', null, { from: row.name, to: name });
+    return publicTag(db, row.id);
+  }
+
+  /** An die Stelle index (0 = zuerst). */
+  function moveTag(db, id, index) {
+    const row = tagRow(db, id);
+    const ids = selectAll(db, 'SELECT id FROM tags ORDER BY position, id').map(r => r.id).filter(x => x !== row.id);
+    ids.splice(Math.max(0, Math.min(ids.length, Number(index) || 0)), 0, row.id);
+    transaction(db, () => ids.forEach((tagId, i) => db.run('UPDATE tags SET position = ? WHERE id = ?', [i, tagId])));
+    return publicTag(db, row.id);
+  }
+
+  /** Löscht einen Tag; seine Karten bleiben, ohne ihn. */
+  function deleteTag(db, id) {
+    const row = tagRow(db, id);
+    const cards = scalar(db, 'SELECT COUNT(*) AS n FROM card_tags WHERE tag_id = ?', [row.id]);
+    transaction(db, () => {
+      db.run('DELETE FROM card_tags WHERE tag_id = ?', [row.id]);
+      db.run('DELETE FROM tags WHERE id = ?', [row.id]);
+      selectAll(db, 'SELECT id FROM tags ORDER BY position, id').forEach((r, i) => db.run('UPDATE tags SET position = ? WHERE id = ?', [i, r.id]));
+      log(db, 'tag.delete', null, { name: row.name, cards });
     });
     return { deleted: row.id, cards };
   }
@@ -1144,7 +1259,7 @@
     getBoard, setBoardName, setWipMode, counts,
     createColumn, updateColumn, moveColumn, deleteColumn, splitColumn, unsplitColumn, setContract,
     createCard, updateCard, moveCard, deleteCard, checkMove, sortColumnByPriority, setBoardSettings,
-    createPerson, updatePerson, deletePerson, createSwimlane, updateSwimlane, setSwimlaneContract, moveSwimlane, deleteSwimlane, listHistory,
+    createPerson, updatePerson, deletePerson, createTag, updateTag, moveTag, deleteTag, createSwimlane, updateSwimlane, setSwimlaneContract, moveSwimlane, deleteSwimlane, listHistory,
     getStructure, applyStructure,
   };
 })(typeof window !== 'undefined' ? window : globalThis);

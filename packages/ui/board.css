@@ -380,3 +380,18 @@ button.primary.danger-solid { background: var(--danger); color: var(--accent-con
 .plugin-option .plugin-name { font-weight: 600; }
 .plugin-option .plugin-file { color: var(--muted); font-family: ui-monospace, monospace; }
 .manage-add input[type="text"] { flex: 1; min-width: 0; }
+
+/* ---------- Tags ---------- */
+.card-tags { display: flex; flex-wrap: wrap; gap: 4px; }
+.card-tag { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; font-weight: 600; line-height: 1.5; padding: 0 7px; border-radius: 4px;
+  color: var(--text); background: var(--hover); border: 1px solid color-mix(in srgb, var(--text) 22%, transparent); }
+.card-tag[data-card-color] { background: var(--card-fill); border-color: color-mix(in srgb, var(--text) 30%, var(--card-fill)); }
+.card[data-card-color] .card-tag:not([data-card-color]) { background: color-mix(in srgb, var(--panel) 55%, transparent); }
+.tag-choices { display: flex; flex-wrap: wrap; gap: 6px 12px; }
+.tag-choices:empty { display: none; }
+.tag-choice { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; }
+.tag-new { display: flex; gap: 8px; margin-top: 8px; }
+.tag-new input[type="text"] { flex: 1; min-width: 0; max-width: 260px; }
+.manage-list .card-tag { flex: none; }
+.tag-error { display: block; color: var(--danger); font-size: 13px; }
+.tag-error:empty { display: none; }

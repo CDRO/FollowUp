@@ -124,9 +124,13 @@ nur Kennungen (`data-color` an Spalten und Bahnen, `data-card-color` an Karten u
 dunkler gemischt. Fassung, Theme und eingeschaltete Erweiterungen gelten je Browser (`localStorage`), nicht je Board.
 
 **Erweiterungen** (`docs/PLUGINS.md`): `packages/core/plugins.js` (Kopie des Kerns) lädt Skripte aus `plugins/`; `app.js` gibt
-jeder einen kleinen Kontext (Themes, Ereignisse, `getBoard`, `notify`). Die 24 Themes sind die Erweiterung `plugins/themes.js`;
+jeder einen kleinen Kontext (Themes, Ereignisse, `getBoard`, `notify`). Die 48 Themes sind die Erweiterung `plugins/themes.js`;
 jedes Theme wird beim Anbieten geprüft (`validateTheme`: nur Hex-Farben, Hintergrund nur aus Verläufen und eingebettetem SVG,
 Lesbarkeit).
+
+**Tags** (seit v0.7.0; `tags`, `card_tags`) sind Stichworte des Boards mit Name und Farbe (eine der 16 Kartenfarben), beliebig
+viele je Karte. Die Karte zeigt sie als Marken über dem Text; Filter, Suche, Export und Verlauf kennen sie, und «Karten
+einfärben nach Tag» nimmt den ersten farbigen Tag.
 
 ## Suche und Filter
 

@@ -516,9 +516,9 @@ section('Regeln: Termine, Kürzel, Suche und Filter', () => {
   assert.equal(R.dueState('2026-11-30', today, true), 'done', 'in einer Erledigt-Spalte ist nichts überfällig');
   assert.deepEqual(['Anna Keller', 'beat', 'Zoë  de la Cruz', 'X', ''].map(R.initials), ['AK', 'BE', 'ZD', 'X', '?']);
 
-  assert.deepEqual(R.cleanFilter(null), { q: '', person: null, due: '', priority: '', blocked: false });
-  assert.deepEqual(R.cleanFilter({ q: '  zwei   Wörter ', person: '3', due: 'week' }), { q: 'zwei Wörter', person: 3, due: 'week', priority: '', blocked: false });
-  assert.deepEqual(R.cleanFilter({ person: 'none', due: 'egal' }), { q: '', person: 'none', due: '', priority: '', blocked: false });
+  assert.deepEqual(R.cleanFilter(null), { q: '', person: null, tag: null, due: '', priority: '', blocked: false });
+  assert.deepEqual(R.cleanFilter({ q: '  zwei   Wörter ', person: '3', due: 'week' }), { q: 'zwei Wörter', person: 3, tag: null, due: 'week', priority: '', blocked: false });
+  assert.deepEqual(R.cleanFilter({ person: 'none', due: 'egal' }), { q: '', person: 'none', tag: null, due: '', priority: '', blocked: false });
   assert.equal(R.filterActive({}), false);
   assert.equal(R.filterActive({ due: 'has' }), true);
   const ctx = { today, isDone: false, names: { 1: 'Anna Keller', 2: 'Beat Meier' } };
@@ -698,9 +698,9 @@ section('Export: Markdown und CSV', () => {
   const csv = X.toCsv(board);
   assert.equal(csv.charCodeAt(0), 0xFEFF, 'die Marke für UTF-8 steht davor');
   const rows = csv.slice(1).split('\r\n');
-  assert.equal(rows[0], 'Karte;Spalte;Unterstatus;Bahn;Priorität;Blockiert;Termin;Personen;Checkliste erledigt;Checkliste Punkte;Beschreibung;Angelegt;Geändert');
-  assert.ok(csv.includes('a;Offen;;Alpha;Normal;;2026-12-24;Anna Keller;1;2;"Erste Zeile\n\n- [x] eins\n- [ ] zwei; mit ""Zeichen""";'), csv);
-  assert.ok(rows.some(r => r.startsWith('c;In Arbeit;In Progress;;Normal;;;;;;;')), 'leere Felder bleiben leer');
+  assert.equal(rows[0], 'Karte;Spalte;Unterstatus;Bahn;Priorität;Blockiert;Termin;Personen;Tags;Checkliste erledigt;Checkliste Punkte;Beschreibung;Angelegt;Geändert');
+  assert.ok(csv.includes('a;Offen;;Alpha;Normal;;2026-12-24;Anna Keller;;1;2;"Erste Zeile\n\n- [x] eins\n- [ ] zwei; mit ""Zeichen""";'), csv);
+  assert.ok(rows.some(r => r.startsWith('c;In Arbeit;In Progress;;Normal;;;;;;;;')), 'leere Felder bleiben leer');
   assert.equal(csv.match(/\r\n/g).length, 5, 'eine Kopfzeile und vier Karten');
   db.close();
 });
@@ -843,7 +843,7 @@ section('Agent: Werkzeugkatalog', async () => {
   // die Werkzeuge: keines, das eine Regel des Boards ändert; Namen englisch; löschen als destruktiv markiert
   const tools = catalog.list();
   assert.deepEqual(tools.map(t => t.name), ['get_overview', 'list_cards', 'get_card', 'get_history', 'review_board', 'export_board',
-    'create_card', 'update_card', 'append_to_card', 'check_item', 'move_card', 'delete_card', 'create_column', 'rename_lane', 'create_person', 'create_swimlane']);
+    'create_card', 'update_card', 'append_to_card', 'check_item', 'move_card', 'delete_card', 'create_column', 'rename_lane', 'create_person', 'create_tag', 'create_swimlane']);
   assert.ok(!tools.some(t => /contract|limit|split|structure|template|wip/i.test(t.name)));
   assert.deepEqual(tools.filter(t => t.annotations.readOnlyHint).map(t => t.name), ['get_overview', 'list_cards', 'get_card', 'get_history', 'review_board', 'export_board']);
   assert.deepEqual(tools.filter(t => t.annotations.destructiveHint).map(t => t.name), ['delete_card']);
@@ -1003,7 +1003,7 @@ for (const [label, program] of [['Quelltext', MCP_SOURCE], ['gebauter Ordner', M
       assert.deepEqual([r.byId[0].result.serverInfo.name, r.byId[0].result.protocolVersion], ['followup', '2025-06-18']);
       assert.match(r.byId[0].result.instructions, /cannot confirm, change or bypass a contract/);
       const names = r.byId[1].result.tools.map(t => t.name);
-      assert.equal(names.length, 16);
+      assert.equal(names.length, 17);
       assert.ok(!names.some(n => /contract|limit|split|structure/i.test(n)), 'kein Werkzeug ändert die Regeln des Boards');
       assert.match(r.byId[2].result.content[0].text, /contract: all checklist items must be done; a person confirms: "Abgenommen"/);
       assert.equal(r.byId[3].result.isError, true);
@@ -1377,7 +1377,7 @@ section('Schema 4 (v0.5.0) wird beim Öffnen angehoben', () => {
   const db = DB.open(SQL, old.export());
   old.close();
   const board = DB.getBoard(db);
-  assert.deepEqual([board.schema, board.accent, board.cardColors, board.personWip, board.agingDays], [5, 'blue', 'manual', null, null]);
+  assert.deepEqual([board.schema, board.accent, board.cardColors, board.personWip, board.agingDays], [DB.SCHEMA, 'blue', 'manual', null, null]);
   assert.deepEqual(board.swimlanes.map(s => [s.name, s.color, s.wipLimit, s.ignoresWip, s.dueWarnDays, s.contract]), [['Alpha', null, null, false, null, null]]);
   const [a] = board.columns[0].cards;
   assert.deepEqual([a.title, a.priority, a.blocked, a.color, a.enteredAt, a.dueDate, a.swimlaneId, a.people], ['a', 'normal', null, null, '2026-11-20T08:00:00.000Z', '2026-12-24', 1, [1]]);
@@ -1414,7 +1414,7 @@ section('Farben: jede Kartenfarbe bleibt lesbar, in beiden Fassungen', () => {
   assert.ok(C.accentCss('teal', globalThis.NoNotesPalette).includes('--accent: #0f766e;'));
 });
 
-section('Erweiterung «Themes»: 24 geprüfte Themes; unlesbare und fremde Inhalte werden abgelehnt', () => {
+section('Erweiterung «Themes»: 48 geprüfte Themes; unlesbare und fremde Inhalte werden abgelehnt', () => {
   let def = null;
   const themes = [];
   globalThis.FollowUpPlugins = { API: 1, register: d => { def = d; } };
@@ -1424,7 +1424,8 @@ section('Erweiterung «Themes»: 24 geprüfte Themes; unlesbare und fremde Inhal
   } finally { delete globalThis.FollowUpPlugins; }
   assert.deepEqual([def.id, def.api, typeof def.activate], ['themes', 1, 'function']);
   def.activate({ themes: { add: list => { themes.push(...list); return []; } } });
-  assert.ok(themes.length >= 24, `${themes.length} Themes`);
+  assert.equal(themes.length, 48, `${themes.length} Themes`);
+  assert.deepEqual(['computer', 'cyberpunk'].map(id => (themes.find(x => x.id === id) || {}).scheme), ['dark', 'dark']);
   assert.equal(new Set(themes.map(x => x.id)).size, themes.length, 'jede Kennung einmal');
   assert.ok(themes.filter(x => x.scheme === 'light').length >= 8 && themes.filter(x => x.scheme === 'dark').length >= 8, 'helle und dunkle');
   for (const theme of themes) {
@@ -1533,6 +1534,118 @@ section('Agent: Regeln und Limiten der Bahnen gelten hart', async () => {
   const names = catalog.list().map(tool => tool.name);
   for (const n of ['set_swimlane_contract', 'update_swimlane', 'set_board_settings', 'delete_swimlane']) assert.ok(!names.includes(n), `kein Werkzeug ${n}`);
   db.close();
+});
+
+// ---------- v0.7.0: Tags ----------
+
+section('Tags: anlegen, zuteilen, filtern, löschen', async () => {
+  const { db, offen, arbeit } = sample();
+  const bug = DB.createTag(db, { name: '  Bug ', color: 'rot' });
+  const kunde = DB.createTag(db, { name: 'Kunde' });
+  assert.deepEqual([bug, kunde], [{ id: bug.id, name: 'Bug', color: 'rot', position: 0, count: 0 }, { id: kunde.id, name: 'Kunde', color: null, position: 1, count: 0 }]);
+  throwsCode(() => DB.createTag(db, { name: ' ' }), 'NAME_REQUIRED');
+  assert.deepEqual(throwsCode(() => DB.createTag(db, { name: 'bug' }), 'TAG_EXISTS').params, { tag: 'bug' });
+  throwsCode(() => DB.createTag(db, { name: 'x', color: 'teal' }), 'INVALID_COLOR');
+  throwsCode(() => DB.updateTag(db, kunde.id, { name: 'BUG' }), 'TAG_EXISTS');
+  throwsCode(() => DB.updateTag(db, 99, { name: 'x' }), 'TAG_NOT_FOUND');
+  assert.equal(DB.updateTag(db, bug.id, { name: 'bug' }).name, 'bug', 'der eigene Name in anderer Schreibweise geht');
+  DB.updateTag(db, bug.id, { name: 'Bug' });
+
+  // Karten: Tags setzen ersetzt die Liste; die Reihenfolge ist die des Boards
+  const [a, b] = DB.getBoard(db).columns[0].cards;
+  assert.deepEqual(a.tags, []);
+  assert.deepEqual(DB.updateCard(db, a.id, { tags: [kunde.id, bug.id, kunde.id] }).tags, [bug.id, kunde.id]);
+  throwsCode(() => DB.updateCard(db, b.id, { tags: [99] }), 'TAG_NOT_FOUND');
+  const e = DB.createCard(db, arbeit.id, { title: 'e', tags: [kunde.id] });
+  assert.deepEqual(e.tags, [kunde.id]);
+  DB.updateCard(db, a.id, { title: 'a neu' });
+  assert.deepEqual(DB.getBoard(db).columns[0].cards[0].tags, [bug.id, kunde.id], 'ohne Angabe bleiben die Tags');
+  assert.deepEqual(DB.getBoard(db).tags.map(x => [x.name, x.count]), [['Bug', 1], ['Kunde', 2]]);
+  DB.updateCard(db, a.id, { tags: [bug.id] });
+
+  // ordnen
+  DB.moveTag(db, kunde.id, 0);
+  assert.deepEqual(DB.getBoard(db).tags.map(x => [x.name, x.position]), [['Kunde', 0], ['Bug', 1]]);
+  DB.moveTag(db, kunde.id, 5);
+  assert.deepEqual(DB.getBoard(db).tags.map(x => x.name), ['Bug', 'Kunde']);
+
+  // Filter und Suche; Farbe der Karte nach Tag
+  const board = DB.getBoard(db);
+  const tagNames = Object.fromEntries(board.tags.map(x => [x.id, x.name]));
+  const all = board.columns.flatMap(c => c.cards);
+  const hits = filter => all.filter(c => R.matchCard(c, filter, { today: '2026-12-02', names: {}, tagNames })).map(c => c.title);
+  assert.deepEqual([hits({ tag: bug.id }), hits({ tag: kunde.id }), hits({ tag: 'none' }), hits({ q: 'kunde' }), hits({ q: 'bug neu' })], [['a neu'], ['e'], ['b', 'c', 'd'], ['e'], ['a neu']]);
+  assert.deepEqual(R.cleanFilter({ tag: '3' }).tag, 3);
+  assert.equal(R.filterActive(R.cleanFilter({ tag: 'none' })), true);
+  DB.updateCard(db, e.id, { tags: [kunde.id, bug.id] });
+  const colored = Object.assign(DB.getBoard(db), { cardColors: 'tag' });
+  assert.deepEqual(colored.columns.flatMap(c => c.cards).map(c => R.cardColor(c, colored)), ['rot', null, null, 'rot', null], 'der erste farbige Tag gibt die Farbe');
+  DB.setBoardSettings(db, { cardColors: 'tag' });
+
+  // Export und Verlauf
+  const X = globalThis.FollowUpExport;
+  assert.ok(X.toMarkdown(DB.getBoard(db)).includes('_Tags: Bug, Kunde_'), X.toMarkdown(DB.getBoard(db)));
+  assert.ok(X.toCsv(DB.getBoard(db)).includes('e;In Arbeit;;;Normal;;;;Bug, Kunde;'));
+  const history = DB.listHistory(db);
+  assert.deepEqual(history.filter(h => h.action === 'card.tags').map(h => [h.cardTitle, h.data]).reverse(), [
+    ['a', { added: ['Kunde', 'Bug'], removed: [] }], ['a neu', { added: [], removed: ['Kunde'] }], ['e', { added: ['Bug'], removed: [] }]]);
+  for (const x of ['tag.create', 'tag.rename']) assert.ok(history.some(h => h.action === x), x);
+
+  // löschen: die Karten bleiben, ohne den Tag; eine Karte löschen räumt ihre Zuteilung
+  assert.deepEqual(DB.deleteTag(db, bug.id), { deleted: bug.id, cards: 2 });
+  assert.deepEqual(DB.getBoard(db).columns.flatMap(c => c.cards).map(c => c.tags), [[], [], [], [kunde.id], []]);
+  assert.deepEqual(DB.getBoard(db).tags.map(x => [x.name, x.position, x.count]), [['Kunde', 0, 1]]);
+  DB.deleteCard(db, e.id);
+  assert.equal(DB.getBoard(db).tags[0].count, 0);
+  const again = DB.open(SQL, DB.exportBytes(db));
+  assert.deepEqual(DB.getBoard(again).tags.map(x => x.name), ['Kunde']);
+  again.close();
+
+  // Agent: sieht Tags, legt einen an, setzt und filtert sie
+  const agent = BL.create({ getDb: () => db, actor: { agent: true, name: 'Agent' } });
+  const catalog = AG.create(agent, {});
+  const made = await catalog.call('create_tag', { name: 'Idee', color: 'gelb' });
+  assert.equal(made.content[0].text, `Added [tag ${made.structuredContent.id}] Idee`);
+  assert.match((await catalog.call('create_tag', { name: 'idee' })).content[0].text, /^Error \(TAG_EXISTS\): A tag with this name already exists/);
+  const o = await catalog.call('get_overview', {});
+  assert.deepEqual(o.structuredContent.tags.map(x => [x.name, x.color, x.cards]), [['Kunde', null, 0], ['Idee', 'gelb', 0]]);
+  assert.match(o.content[0].text, /Tags: \[tag \d+\] Kunde, \[tag \d+\] Idee/);
+  const card = await catalog.call('create_card', { lane_id: offen.id, title: 'Vorschlag', tags: [made.structuredContent.id] });
+  assert.match(card.content[0].text, /#Idee/);
+  assert.deepEqual(card.structuredContent.tags, [{ id: made.structuredContent.id, name: 'Idee' }]);
+  assert.deepEqual((await catalog.call('update_card', { card_id: card.structuredContent.id, tags: [kunde.id, made.structuredContent.id] })).structuredContent.tags.map(x => x.name), ['Kunde', 'Idee']);
+  assert.deepEqual((await catalog.call('list_cards', { tag_id: kunde.id })).structuredContent.items.map(i => i.title), ['Vorschlag']);
+  assert.deepEqual((await catalog.call('list_cards', { query: 'idee' })).structuredContent.items.map(i => i.title), ['Vorschlag']);
+  assert.match((await catalog.call('update_card', { card_id: card.structuredContent.id, tags: [999] })).content[0].text, /^Error \(TAG_NOT_FOUND\)/);
+  db.close();
+});
+
+section('Schema 5 (v0.6.0) wird beim Öffnen angehoben', () => {
+  const old = new SQL.Database();
+  old.run(`CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT);
+    CREATE TABLE columns (id INTEGER PRIMARY KEY AUTOINCREMENT, parent_id INTEGER REFERENCES columns(id), name TEXT NOT NULL, position INTEGER NOT NULL, wip_limit INTEGER, is_done INTEGER NOT NULL DEFAULT 0, contract TEXT, color TEXT, created_at TEXT NOT NULL);
+    CREATE TABLE swimlanes (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, position INTEGER NOT NULL, color TEXT, wip_limit INTEGER, ignores_wip INTEGER NOT NULL DEFAULT 0, due_warn_days INTEGER, contract TEXT, created_at TEXT NOT NULL);
+    CREATE TABLE cards (id INTEGER PRIMARY KEY AUTOINCREMENT, column_id INTEGER NOT NULL REFERENCES columns(id), position INTEGER NOT NULL, title TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', due_date TEXT, swimlane_id INTEGER REFERENCES swimlanes(id), priority TEXT NOT NULL DEFAULT 'normal', blocked TEXT, color TEXT, entered_at TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+    CREATE INDEX cards_column ON cards(column_id, position);
+    CREATE TABLE people (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, position INTEGER NOT NULL, created_at TEXT NOT NULL);
+    CREATE TABLE card_people (card_id INTEGER NOT NULL REFERENCES cards(id), person_id INTEGER NOT NULL REFERENCES people(id), PRIMARY KEY (card_id, person_id));
+    CREATE TABLE history (id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL, author TEXT NOT NULL DEFAULT '', action TEXT NOT NULL, card_id INTEGER, card_title TEXT, data TEXT);
+    CREATE INDEX history_card ON history(card_id, id);
+    INSERT INTO meta VALUES ('app', 'followup'), ('schema', '5'), ('board_id', 'b5'), ('board_name', 'Alt'), ('wip_mode', 'warn'), ('accent', 'teal'), ('created_at', 'x');
+    INSERT INTO columns (name, position, color, created_at) VALUES ('Offen', 0, 'violet', 'x');
+    INSERT INTO swimlanes (name, position, color, wip_limit, contract, created_at) VALUES ('Expedite', 0, 'red', 1, '{"rules":[{"rule":"min_people","n":2}],"confirm":[]}', 'x');
+    INSERT INTO cards (column_id, position, title, swimlane_id, priority, blocked, color, entered_at, created_at, updated_at) VALUES (1, 0, 'a', 1, 'high', 'wartet', 'blau', 'x', 'x', 'x');
+    PRAGMA user_version = 5;`);
+  const db = DB.open(SQL, old.export());
+  old.close();
+  const board = DB.getBoard(db);
+  assert.deepEqual([board.schema, board.accent, board.tags, board.columns[0].color, board.swimlanes[0].wipLimit, board.swimlanes[0].contract.rules], [6, 'teal', [], 'violet', 1, [{ rule: 'min_people', n: 2 }]]);
+  assert.deepEqual(board.columns[0].cards.map(c => [c.title, c.priority, c.blocked, c.color, c.tags]), [['a', 'high', 'wartet', 'blau', []]]);
+  const tag = DB.createTag(db, { name: 'Neu', color: 'gruen' });
+  DB.updateCard(db, 1, { tags: [tag.id] });
+  const again = DB.open(SQL, DB.exportBytes(db));
+  assert.deepEqual(DB.getBoard(again).columns[0].cards[0].tags, [tag.id]);
+  again.close(); db.close();
 });
 
 // ---------- Quelltext: Schichten und Sprachpaket ----------

@@ -56,19 +56,19 @@ Namen und Beschreibungen sind Englisch, weil Agenten sie lesen. Inhalte bleiben,
 | Werkzeug | Tut |
 | --- | --- |
 | `get_overview` | Board, Bahnen (Spalten und Unterstatus) mit `lane_id`, Zahl der Karten, Limiten und Verträgen; Personen (mit Karten in Arbeit, Limite je Person) und Bahnen quer mit ihren Kennungen, Regeln und Limiten (und ob sie eingeschaltet sind); Zahl der überfälligen Karten |
-| `list_cards` | Karten, gefiltert nach Text (Titel, Beschreibung, Personen), Bahn, Person, Bahn quer, Termin (`overdue`, `today`, `week`, `has`, `none`), Priorität, «blockiert» |
+| `list_cards` | Karten, gefiltert nach Text (Titel, Beschreibung, Personen), Bahn, Person, Tag, Bahn quer, Termin (`overdue`, `today`, `week`, `has`, `none`), Priorität, «blockiert» |
 | `get_card` | eine Karte mit Beschreibung (Markdown), den Punkten der Checkliste mit Nummer, Termin, Personen, Bahn quer, `updated_at` |
 | `get_history` | der Verlauf des Boards oder einer Karte |
 | `review_board` | der Board-Check: Hinweise zum Aufbau |
 | `export_board` | das Board als Markdown oder CSV |
-| `create_card` | neue Karte zuunterst in einer Bahn, in der kein Vertrag gilt; mit Beschreibung, Termin, Personen, Bahn quer, Priorität, Farbe |
-| `update_card` | Titel, Beschreibung, Termin, Personen, Priorität, blockiert (mit Grund), Farbe, Bahn quer; `base_updated_at` gegen gleichzeitige Änderungen (`CARD_CONFLICT`) |
+| `create_card` | neue Karte zuunterst in einer Bahn, in der kein Vertrag gilt; mit Beschreibung, Termin, Personen, Tags, Bahn quer, Priorität, Farbe |
+| `update_card` | Titel, Beschreibung, Termin, Personen, Tags, Priorität, blockiert (mit Grund), Farbe, Bahn quer; `base_updated_at` gegen gleichzeitige Änderungen (`CARD_CONFLICT`) |
 | `append_to_card` | Text an die Beschreibung anhängen (der sicherste Schreibweg) |
 | `check_item` | einen Punkt der Checkliste abhaken oder wieder öffnen |
 | `move_card` | Karte in eine Bahn (und Bahn quer) schieben, ans Ende oder vor eine Karte; Limite und Vertrag gelten |
 | `delete_card` | Karte löschen (als «destruktiv» markiert: ein Browser-Agent fragt nach) |
 | `create_column`, `rename_lane` | neue Spalte ohne Limite und Vertrag; Spalte oder Unterstatus umbenennen |
-| `create_person`, `create_swimlane` | Person oder Bahn quer anlegen |
+| `create_person`, `create_tag`, `create_swimlane` | Person, Tag (mit Farbe) oder Bahn quer anlegen |
 
 Dazu zwei **Ressourcen**: `followup://overview` und `followup://card/<id>` (die Karte als Markdown).
 

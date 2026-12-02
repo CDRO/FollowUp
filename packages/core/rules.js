@@ -109,7 +109,7 @@
   /** Kartenfarben: die 16 Hervorhebungsfarben des Editors (zarte Füllung, der Text behält seine Farbe: immer lesbar). */
   const CARD_COLORS = ['rot', 'orange', 'bernstein', 'gelb', 'limette', 'gruen', 'smaragd', 'tuerkis', 'cyan', 'himmelblau', 'blau', 'indigo', 'violett', 'purpur', 'pink', 'grau'];
   /** Wonach Karten gefärbt werden: von Hand, nach Bahn, nach Priorität, nach Person. */
-  const CARD_COLOR_MODES = ['manual', 'swimlane', 'priority', 'person'];
+  const CARD_COLOR_MODES = ['manual', 'swimlane', 'priority', 'person', 'tag'];
   const ACCENT_TO_CARD = { blue: 'blau', teal: 'tuerkis', green: 'gruen', yellow: 'gelb', orange: 'orange', red: 'rot', violet: 'violett', gray: 'grau' };
   const PRIORITY_COLOR = { critical: 'rot', high: 'orange', normal: null, low: 'grau' };
 
@@ -130,6 +130,10 @@
       return lane && lane.color ? ACCENT_TO_CARD[lane.color] : null;
     }
     if (mode === 'priority') return PRIORITY_COLOR[card.priority] || null;
+    if (mode === 'tag') {
+      const first = (board.tags || []).find(x => x.color && (card.tags || []).includes(x.id)); // der erste farbige Tag in der Reihenfolge des Boards
+      return first ? first.color : null;
+    }
     if (mode === 'person') {
       const first = (board.people || []).find(p => (card.people || []).includes(p.id));
       return first ? first.color : null;
@@ -383,25 +387,29 @@
   const DUE_FILTERS = ['overdue', 'today', 'week', 'has', 'none'];
 
   /** Bereinigt einen Filter: { q: Suchtext, person: null | 'none' | <id>, due: '' | 'overdue' | 'today' | 'week' | 'has' | 'none',
-   *  priority: '' | eine Priorität, blocked: nur blockierte Karten }. */
+   *  tag: null | 'none' | <id>, priority: '' | eine Priorität, blocked: nur blockierte Karten }. */
   function cleanFilter(filter) {
     const f = filter && typeof filter === 'object' ? filter : {};
     const person = f.person === 'none' ? 'none' : f.person == null || f.person === '' || !Number.isInteger(Number(f.person)) ? null : Number(f.person);
-    return { q: cleanLine(f.q, 200), person, due: DUE_FILTERS.includes(f.due) ? f.due : '', priority: PRIORITIES.includes(f.priority) ? f.priority : '', blocked: !!f.blocked };
+    const tag = f.tag === 'none' ? 'none' : f.tag == null || f.tag === '' || !Number.isInteger(Number(f.tag)) ? null : Number(f.tag);
+    return { q: cleanLine(f.q, 200), person, tag, due: DUE_FILTERS.includes(f.due) ? f.due : '', priority: PRIORITIES.includes(f.priority) ? f.priority : '', blocked: !!f.blocked };
   }
 
   function filterActive(filter) {
     const f = cleanFilter(filter);
-    return !!(f.q || f.person != null || f.due || f.priority || f.blocked);
+    return !!(f.q || f.person != null || f.tag != null || f.due || f.priority || f.blocked);
   }
 
   /** Passt die Karte zum Filter? card: { title, description, dueDate, people: [id…] }; ctx: { today, isDone, names: { <id>: Name } }.
-   *  Der Suchtext gilt Wort für Wort (alle müssen vorkommen) in Titel, Beschreibung und den Namen der Personen. */
+   *  Der Suchtext gilt Wort für Wort (alle müssen vorkommen) in Titel, Beschreibung, den Namen der Personen und der Tags
+   *  (ctx.tagNames: { <id>: Name }). */
   function matchCard(card, filter, ctx) {
     const f = cleanFilter(filter);
     const c = ctx || {};
     const people = card.people || [];
     if (f.person === 'none' ? people.length > 0 : f.person != null && !people.includes(f.person)) return false;
+    const tags = card.tags || [];
+    if (f.tag === 'none' ? tags.length > 0 : f.tag != null && !tags.includes(f.tag)) return false;
     if (f.priority && (card.priority || PRIORITY_DEFAULT) !== f.priority) return false;
     if (f.blocked && card.blocked == null) return false;
     if (f.due) {
@@ -411,7 +419,8 @@
     }
     if (f.q) {
       const names = people.map(id => (c.names && c.names[id]) || '').join(' ');
-      const text = `${card.title}\n${card.description || ''}\n${names}\n${card.blocked || ''}`.toLowerCase();
+      const tagNames = tags.map(id => (c.tagNames && c.tagNames[id]) || '').join(' ');
+      const text = `${card.title}\n${card.description || ''}\n${names}\n${tagNames}\n${card.blocked || ''}`.toLowerCase();
       if (!f.q.toLowerCase().split(' ').every(word => text.includes(word))) return false;
     }
     return true;

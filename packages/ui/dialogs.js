@@ -329,6 +329,30 @@
       el('legend', { text: t('Personen') }),
       people.length ? el('div', { class: 'person-choices' }, people.map(([p, box]) => el('label', { class: 'person-choice' }, box, el('span', { class: 'person-badge', 'aria-hidden': 'true', text: p.initials }), el('span', { text: p.name }))))
         : el('p', { class: 'hint', text: t('Noch keine Personen. «Board ▾ › Personen…» legt sie an.') }));
+    // Tags: ankreuzen oder gleich hier einen neuen anlegen
+    const tagBoxes = [];
+    const tagList = el('div', { class: 'tag-choices' });
+    const addTagChoice = (tag, checked) => {
+      const box = el('input', { type: 'checkbox', name: 'tag', value: tag.id, checked });
+      tagBoxes.push([tag, box]);
+      tagList.append(el('label', { class: 'tag-choice' }, box, el('span', { class: 'card-tag', 'data-card-color': tag.color || null, text: tag.name })));
+    };
+    for (const tag of board.tags || []) addTagChoice(tag, (c.tags || []).includes(tag.id));
+    const chosenTags = () => tagBoxes.filter(([, box]) => box.checked).map(([tag]) => tag.id);
+    const newTag = el('input', { type: 'text', name: 'newTag', maxlength: R.NAME_MAX, autocomplete: 'off', placeholder: t('Neuer Tag…'), 'aria-label': t('Neuer Tag') });
+    const tagError = el('span', { class: 'tag-error', role: 'alert' });
+    const createTag = async () => {
+      tagError.textContent = '';
+      const name = newTag.value.trim();
+      if (!name) return;
+      const known = tagBoxes.find(([tag]) => tag.name.toLowerCase() === name.toLowerCase());
+      if (known) { known[1].checked = true; newTag.value = ''; return; }
+      try { addTagChoice(await ctx.backend.createTag({ name }), true); newTag.value = ''; }
+      catch (e) { tagError.textContent = UI.errorText(e); }
+    };
+    newTag.addEventListener('keydown', ev => { if (ev.key === 'Enter') { ev.preventDefault(); createTag(); } });
+    const tagField = el('fieldset', { class: 'dialog-fieldset card-tags-field' }, el('legend', { text: t('Tags') }), tagList,
+      el('div', { class: 'tag-new' }, newTag, el('button', { type: 'button', class: 'small', text: t('Anlegen'), on: { click: createTag } })), tagError);
     const historyBox = el('details', { class: 'card-history' }, el('summary', { text: t('Verlauf dieser Karte') }), el('ul', { class: 'history-list' }));
     historyBox.addEventListener('toggle', async () => {
       if (!historyBox.open || historyBox.dataset.loaded) return;
@@ -350,14 +374,14 @@
       title: t('Karte'),
       wide: true,
       className: 'card-dialog',
-      isDirty: () => !!ed && (ed.get() !== c.description || title.value !== c.title || (due.value || null) !== c.dueDate || !same(chosenPeople(), c.people)
+      isDirty: () => !!ed && (ed.get() !== c.description || title.value !== c.title || (due.value || null) !== c.dueDate || !same(chosenPeople(), c.people) || !same(chosenTags(), c.tags || [])
         || priority.value !== c.priority || blockedNow() !== c.blocked || color.value() !== c.color
         || (!!swimlane && (swimlane.value === '' ? null : Number(swimlane.value)) !== c.swimlaneId)),
       onClose: () => { if (ed) ed.destroy(); },
       body: [
         el('div', { class: 'card-fields' }, UI.field(t('Titel'), title), UI.field(t('Spalte'), columnSelect)),
         el('div', { class: 'card-fields card-fields-more' },
-          el('div', { class: 'card-main' }, peopleField,
+          el('div', { class: 'card-main' }, peopleField, tagField,
             el('fieldset', { class: 'dialog-fieldset blocked-field' }, el('legend', { text: t('Blockiert') }),
               el('div', { class: 'blocked-row' }, el('label', { class: 'person-choice' }, blocked, el('span', { text: t('Diese Karte ist blockiert') })), reason)),
             color.node, colorHint),
@@ -376,9 +400,9 @@
       onSubmit: async () => {
         // erst den Text sichern: der Vertrag der Zielspalte prüft die Karte, wie sie jetzt ist
         if (due.value === '' && due.validity && due.validity.badInput) throw R.fail('INVALID_DATE');
-        const patch = { title: title.value, description: ed.get(), dueDate: due.value || null, people: chosenPeople(), priority: priority.value, blocked: blockedNow(), color: color.value() };
+        const patch = { title: title.value, description: ed.get(), dueDate: due.value || null, people: chosenPeople(), tags: chosenTags(), priority: priority.value, blocked: blockedNow(), color: color.value() };
         const saved = await ctx.backend.updateCard(c.id, patch);
-        Object.assign(c, { title: saved.title, description: saved.description, dueDate: saved.dueDate, people: saved.people, priority: saved.priority, blocked: saved.blocked, color: saved.color });
+        Object.assign(c, { title: saved.title, description: saved.description, dueDate: saved.dueDate, people: saved.people, tags: saved.tags, priority: saved.priority, blocked: saved.blocked, color: saved.color });
         const target = Number(columnSelect.value);
         const lane = swimlane ? (swimlane.value === '' ? null : Number(swimlane.value)) : c.swimlaneId;
         if (target !== c.columnId || lane !== c.swimlaneId) {
@@ -421,6 +445,10 @@
     'card.description': d => (d.checklist && d.checklist.total ? t('Beschreibung geändert (Checkliste {erledigt} von {alle})', { erledigt: d.checklist.done, alle: d.checklist.total }) : t('Beschreibung geändert')),
     'card.due': d => t('Termin geändert von {von} auf {nach}', { von: dueText(d.from), nach: dueText(d.to) }),
     'card.people': d => [d.added && d.added.length ? t('zugeteilt: {namen}', { namen: d.added.join(', ') }) : '', d.removed && d.removed.length ? t('nicht mehr zugeteilt: {namen}', { namen: d.removed.join(', ') }) : ''].filter(Boolean).join('; '),
+    'card.tags': d => [d.added && d.added.length ? t('Tag dazu: {namen}', { namen: d.added.join(', ') }) : '', d.removed && d.removed.length ? t('Tag weg: {namen}', { namen: d.removed.join(', ') }) : ''].filter(Boolean).join('; '),
+    'tag.create': d => t('Tag «{tag}» angelegt', { tag: d.name }),
+    'tag.rename': d => t('Tag «{von}» umbenannt in «{nach}»', { von: d.from, nach: d.to }),
+    'tag.delete': d => t('Tag «{tag}» gelöscht', { tag: d.name }),
     'card.delete': d => t('gelöscht aus «{spalte}»', { spalte: d.column }),
     'column.create': d => t('Spalte «{spalte}» angelegt', { spalte: d.name }),
     'column.rename': d => t('Spalte «{von}» umbenannt in «{nach}»', { von: d.from, nach: d.to }),
@@ -507,7 +535,7 @@
       list.replaceChildren(...(items.length ? items.map((item, i) => {
         const input = el('input', { type: 'text', maxlength: R.NAME_MAX, value: item.name, 'aria-label': t('Name') });
         input.addEventListener('change', () => run(() => spec.rename(item.id, input.value)));
-        return el('li', { 'data-id': item.id }, input,
+        return el('li', { 'data-id': item.id }, input, spec.mark ? spec.mark(item) : null,
           spec.move ? el('button', { type: 'button', class: 'small ghost', title: t('Nach oben'), 'aria-label': t('Nach oben'), disabled: i === 0, text: '↑', on: { click: () => run(() => spec.move(item.id, i - 1)) } }) : null,
           spec.move ? el('button', { type: 'button', class: 'small ghost', title: t('Nach unten'), 'aria-label': t('Nach unten'), disabled: i === items.length - 1, text: '↓', on: { click: () => run(() => spec.move(item.id, i + 1)) } }) : null,
           spec.edit ? el('button', { type: 'button', class: 'small', text: spec.editLabel, on: { click: () => run(() => spec.edit(item)) } }) : null,
@@ -534,6 +562,26 @@
       create: n => ctx.backend.createPerson({ name: n }),
       rename: (id, n) => ctx.backend.updatePerson(id, { name: n }),
       remove: async item => { if (await UI.confirm(t('«{name}» löschen? Die Karten bleiben, ohne diese Person.', { name: item.name }), t('Löschen'), { danger: true, title: t('Person löschen') })) await ctx.backend.deletePerson(item.id); },
+    });
+  }
+
+  /** Tags des Boards: Stichworte mit Farbe, beliebig viele je Karte. */
+  async function tags(ctx) {
+    return manageList({
+      title: t('Tags'),
+      lead: t('Tags sind Stichworte für Karten, zum Beispiel «Bug», «Kunde» oder «Idee». Eine Karte kann mehrere tragen; die Leiste über dem Board filtert danach.'),
+      addLabel: t('Tag anlegen'), placeholder: t('Name des Tags'), empty: t('Noch keine Tags.'),
+      list: async () => (await ctx.backend.getBoard()).tags,
+      create: n => ctx.backend.createTag({ name: n }),
+      rename: (id, n) => ctx.backend.updateTag(id, { name: n }),
+      move: (id, index) => ctx.backend.moveTag(id, index),
+      editLabel: t('Farbe…'),
+      edit: async item => {
+        const color = swatches('tagColor', 'card', item.color, t('Farbe'));
+        await UI.dialog({ title: t('Tag «{tag}»', { tag: item.name }), className: 'tag-dialog', body: [color.node], onSubmit: () => ctx.backend.updateTag(item.id, { color: color.value() }) });
+      },
+      remove: async item => { if (await UI.confirm(tn('Den Tag «{name}» löschen? {n} Karte verliert ihn.', 'Den Tag «{name}» löschen? {n} Karten verlieren ihn.', item.count, { name: item.name }), t('Löschen'), { danger: true, title: t('Tag löschen') })) await ctx.backend.deleteTag(item.id); },
+      mark: item => el('span', { class: 'card-tag', 'data-card-color': item.color || null, text: tn('{n} Karte', '{n} Karten', item.count) }),
     });
   }
 
@@ -589,7 +637,7 @@
     const author = el('input', { type: 'text', name: 'author', maxlength: R.NAME_MAX, value: ctx.shell.author(), autocomplete: 'name' });
     const accent = swatches('accent', 'accent', board.accent, t('Hauptfarbe des Boards'));
     accent.node.querySelector('.swatch-none').hidden = true; // ein Board hat immer eine Hauptfarbe
-    const COLOR_MODES = { manual: () => t('von Hand (je Karte)'), swimlane: () => t('nach Bahn'), priority: () => t('nach Priorität'), person: () => t('nach Person') };
+    const COLOR_MODES = { manual: () => t('von Hand (je Karte)'), swimlane: () => t('nach Bahn'), priority: () => t('nach Priorität'), person: () => t('nach Person'), tag: () => t('nach Tag') };
     const cardColors = el('select', { name: 'cardColors' }, R.CARD_COLOR_MODES.map(m => el('option', { value: m, text: COLOR_MODES[m](), selected: board.cardColors === m })));
     const count = (inputName, value, max) => el('input', { type: 'number', name: inputName, min: 1, max, step: 1, inputmode: 'numeric', value: value != null ? String(value) : '' });
     const personWip = count('personWip', board.personWip, 99);
@@ -774,5 +822,5 @@
     });
   }
 
-  global.FollowUpDialogs = { simpleStructure, structureChips, laneList, contractLines, column, split, unsplit, contract, swimlane, moveCard, deleteColumn, card, history, people, swimlanes, exportBoard, settings, priorityName, PRIORITY_MARKS, ruleLabel, swatches, accentName, newBoard, pickTemplate, review, applyStructure, backups };
+  global.FollowUpDialogs = { simpleStructure, structureChips, laneList, contractLines, column, split, unsplit, contract, swimlane, moveCard, deleteColumn, card, history, people, tags, swimlanes, exportBoard, settings, priorityName, PRIORITY_MARKS, ruleLabel, swatches, accentName, newBoard, pickTemplate, review, applyStructure, backups };
 })(window);

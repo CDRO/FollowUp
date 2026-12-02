@@ -19,6 +19,8 @@
     'createCard', 'updateCard', 'moveCard', 'deleteCard', 'checkMove',
     // Personen
     'createPerson', 'updatePerson', 'deletePerson',
+    // Tags
+    'createTag', 'updateTag', 'moveTag', 'deleteTag',
     // Bahnen (Swimlanes)
     'createSwimlane', 'updateSwimlane', 'setSwimlaneContract', 'moveSwimlane', 'deleteSwimlane',
     // Verlauf
@@ -31,7 +33,7 @@
   const MUTATING = new Set([
     'setBoardName', 'setWipMode', 'createColumn', 'updateColumn', 'moveColumn', 'deleteColumn', 'splitColumn', 'unsplitColumn', 'setContract',
     'createPerson', 'updatePerson', 'deletePerson', 'createSwimlane', 'updateSwimlane', 'setSwimlaneContract', 'moveSwimlane', 'deleteSwimlane',
-    'setBoardSettings', 'sortColumnByPriority',
+    'setBoardSettings', 'sortColumnByPriority', 'createTag', 'updateTag', 'moveTag', 'deleteTag',
     'createCard', 'updateCard', 'moveCard', 'deleteCard', 'applyStructure',
   ]);
 
@@ -57,6 +59,8 @@
     CONTRACT_CONFIRM: N_('Vertrag von «{spalte}»: Die Punkte des Vertrags müssen bestätigt werden.'),
     INVALID_DATE: N_('Dieses Datum gibt es nicht. Erwartet wird Jahr-Monat-Tag, zum Beispiel 2026-12-31.'),
     PERSON_NOT_FOUND: N_('Person nicht gefunden.'),
+    TAG_NOT_FOUND: N_('Tag nicht gefunden.'),
+    TAG_EXISTS: N_('Den Tag «{tag}» gibt es schon.'),
     SWIMLANE_NOT_FOUND: N_('Bahn nicht gefunden.'),
     CONTRACT_PEOPLE: N_('Vertrag von «{spalte}»: Der Karte müssen mindestens {n} Personen zugeteilt sein.'),
     CONTRACT_DUE: N_('Vertrag von «{spalte}»: Die Karte braucht einen Termin.'),

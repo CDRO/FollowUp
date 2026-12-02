@@ -101,6 +101,8 @@
     const state = {
       container, board, ctx, grid, today, shown: 0, total: 0,
       names: Object.fromEntries(board.people.map(p => [p.id, p.name])),
+      tagNames: Object.fromEntries((board.tags || []).map(x => [x.id, x.name])),
+      tags: new Map((board.tags || []).map(x => [x.id, x])),
       people: new Map(board.people.map(p => [p.id, p])),
       filter: R.cleanFilter(v.filter),
       all: lanes(board),
@@ -198,7 +200,7 @@
   function fillHost(state, lane, row, host) {
     const { container, ctx, grid } = state;
     const mine = grid ? lane.cards.filter(c => c.swimlaneId === row.id) : lane.cards;
-    const cards = mine.filter(c => R.matchCard(c, state.filter, { today: state.today, isDone: lane.isDone, names: state.names, soonDays: state.soon.get(c.swimlaneId) }));
+    const cards = mine.filter(c => R.matchCard(c, state.filter, { today: state.today, isDone: lane.isDone, names: state.names, tagNames: state.tagNames, soonDays: state.soon.get(c.swimlaneId) }));
     state.total += mine.length;
     state.shown += cards.length;
     const where = grid && row.id != null ? t('Karten in «{spalte}», Bahn «{bahn}»', { spalte: lane.name, bahn: row.name }) : t('Karten in «{spalte}»', { spalte: lane.name });
@@ -330,6 +332,7 @@
     const due = R.dueState(card.dueDate, state.today, lane.isDone, state.soon.get(card.swimlaneId));
     const people = card.people.map(id => state.people.get(id)).filter(Boolean);
     const mark = D.PRIORITY_MARKS[card.priority];
+    const tags = (card.tags || []).map(id => state.tags.get(id)).filter(Boolean);
     const meta = [
       card.blocked != null ? el('span', { class: 'card-blocked', title: card.blocked ? t('Blockiert: {grund}', { grund: card.blocked }) : t('Blockiert'), text: card.blocked ? t('Blockiert: {grund}', { grund: card.blocked }) : t('Blockiert') }) : null,
       card.checklist.total ? el('span', { class: 'card-checklist', 'data-done': String(card.checklist.done === card.checklist.total),
@@ -345,6 +348,8 @@
       el('span', { class: 'card-head' },
         mark ? el('span', { class: 'card-priority', 'data-priority': card.priority, title: t('Priorität: {prioritaet}', { prioritaet: D.priorityName(card.priority) }), 'aria-label': t('Priorität: {prioritaet}', { prioritaet: D.priorityName(card.priority) }), text: mark }) : null,
         el('span', { class: 'card-title', text: card.title })),
+      tags.length ? el('span', { class: 'card-tags', 'aria-label': t('Tags: {namen}', { namen: tags.map(x => x.name).join(', ') }) },
+        tags.map(x => el('span', { class: 'card-tag', 'data-tag': x.id, 'data-card-color': x.color || null, text: x.name }))) : null,
       text ? el('span', { class: 'card-text', text }) : null,
       meta.length ? el('span', { class: 'card-meta' }, meta) : null);
 

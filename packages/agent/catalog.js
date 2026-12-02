@@ -31,7 +31,7 @@
     'You cannot confirm, change or bypass a contract. If move_card is refused, read the error: fix what the card lacks (update_card, check_item) and try again; if the contract needs confirmation by a person, tell the user which items and ask them to move the card in the FollowUp app. Do not delete and recreate the card elsewhere.',
     'You also cannot change WIP limits, contracts or the structure of the board (split, delete or replace columns); those belong to the people who own the board.',
     'The description of a card is Markdown. A checklist is written in it as lines "- [ ] item" / "- [x] item"; use check_item to tick one.',
-    'A card can have a due date (YYYY-MM-DD), people assigned (ids from get_overview), a priority (critical, high, normal, low), a colour and a swimlane (a row across all columns). A card can be marked as blocked with a reason; do that instead of leaving a stuck card silently in its lane.',
+    'A card can have a due date (YYYY-MM-DD), people assigned (ids from get_overview), a priority (critical, high, normal, low), tags (keywords of the board, ids from get_overview; create a missing one with create_tag), a colour and a swimlane (a row across all columns). A card can be marked as blocked with a reason; do that instead of leaving a stuck card silently in its lane.',
     'A swimlane is a class of service (for example "Expedite" or "Fixed date") and can carry its own rules in addition to the contract of the lane, each applying from a certain lane onward: a minimum number of people assigned, a due date set, a due date not in the past or some days ahead, a minimum priority, no skipping of lanes, no moving back. A swimlane can have its own WIP limit, and the board can limit the cards in progress per person; "in progress" means every lane except the first column and done columns. You cannot change these rules and limits, you cannot switch swimlanes on or off, and you cannot take a card out of a swimlane that has rules; ask the user.',
     'Prefer append_to_card and check_item over rewriting a description; when you rewrite with update_card, pass base_updated_at from get_card so concurrent edits are detected.',
   ].join(' ');
@@ -50,6 +50,8 @@
     INVALID_DATE: 'This is not a date; use YYYY-MM-DD, for example 2026-12-31.',
     COLUMN_NOT_FOUND: 'Lane not found; call get_overview for the lane ids.',
     CARD_NOT_FOUND: 'Card not found.',
+    TAG_NOT_FOUND: 'Tag not found; call get_overview for the tags and their ids.',
+    TAG_EXISTS: 'A tag with this name already exists; use its id from get_overview.',
     PERSON_NOT_FOUND: 'Person not found; call get_overview for the people and their ids.',
     SWIMLANE_NOT_FOUND: 'Swimlane not found; call get_overview for the swimlanes and their ids.',
     CHECKLIST_ITEM_NOT_FOUND: 'The card has no checklist item with this index; call get_card for the items.',
@@ -216,11 +218,12 @@
   function cardItem(board, lane, card, ctx) {
     const names = new Map(board.people.map(p => [p.id, p.name]));
     const swim = board.swimlanes.find(s => s.id === card.swimlaneId);
+    const tagNames = new Map((board.tags || []).map(x => [x.id, x.name]));
     return {
       id: card.id, title: card.title, lane_id: lane.id, lane: lane.label, position: card.position,
       due_date: card.dueDate, due: R.dueState(card.dueDate, ctx.today(), lane.isDone, swim ? swim.dueWarnDays : undefined),
       priority: card.priority, blocked: card.blocked != null, blocked_reason: card.blocked || null, color: card.color || null, days_in_lane: card.age,
-      people: card.people.map(id => ({ id, name: names.get(id) })), swimlane: swim ? { id: swim.id, name: swim.name } : null,
+      people: card.people.map(id => ({ id, name: names.get(id) })), tags: (card.tags || []).map(id => ({ id, name: tagNames.get(id) })), swimlane: swim ? { id: swim.id, name: swim.name } : null,
       checklist: card.checklist, has_description: card.description.trim() !== '', created_at: card.createdAt, updated_at: card.updatedAt,
     };
   }
@@ -231,6 +234,7 @@
     if (item.blocked) parts.push(`BLOCKED${item.blocked_reason ? ': ' + item.blocked_reason : ''}`);
     if (item.due_date) parts.push(`due ${item.due_date}${item.due === 'overdue' ? ' (overdue)' : item.due === 'today' ? ' (today)' : ''}`);
     if (item.people.length) parts.push(item.people.map(p => p.name).join(', '));
+    if (item.tags.length) parts.push(item.tags.map(x => '#' + x.name).join(' '));
     if (item.swimlane) parts.push(`swimlane ${quote(item.swimlane.name)}`);
     if (item.checklist.total) parts.push(`checklist ${item.checklist.done}/${item.checklist.total}`);
     return parts.join(' — ');
@@ -267,6 +271,7 @@
       split_columns: board.columns.filter(c => c.subs.length).map(c => ({ name: c.name, cards: c.count, wip_limit: c.wipLimit, wip_state: c.wipState, sub_status_lane_ids: c.subs.map(s => s.id) })),
       limit_per_person: board.personWip == null ? null : board.personWip, swimlanes_enabled: board.swimlanesOn !== false,
       people: board.people.map(p => ({ id: p.id, name: p.name, cards_in_progress: p.load })),
+      tags: (board.tags || []).map(x => ({ id: x.id, name: x.name, color: x.color, cards: x.count })),
       swimlanes: board.swimlanes.map(s => ({ id: s.id, name: s.name, cards_in_progress: s.count, wip_limit: s.wipLimit, wip_state: s.wipState, exempt_from_lane_limits: !!s.ignoresWip, rules: contractItem(s.contract) })),
     };
     const text = [
@@ -275,6 +280,7 @@
       ...lanes.map(l => `  [lane ${l.id}] ${l.label} — ${plural(l.count, 'card', 'cards')}${l.wipLimit == null ? '' : ` of at most ${l.wipLimit}${l.wipState === 'over' ? ' (over the limit)' : l.wipState === 'full' ? ' (full)' : ''}`}${l.isDone ? ' — done column' : ''}${l.contract ? ' — ' + contractText(l.contract) : ''}`),
       ...structured.split_columns.map(c => `  Column ${quote(c.name)} is split: ${c.cards} cards in both sub-statuses${c.wip_limit == null ? '' : ` of at most ${c.wip_limit}`}`),
       `People: ${board.people.length ? board.people.map(p => `[person ${p.id}] ${p.name}`).join(', ') : 'none'}${board.personWip == null ? '' : ` — at most ${board.personWip} cards in progress per person`}`,
+      `Tags: ${(board.tags || []).length ? board.tags.map(x => `[tag ${x.id}] ${x.name}`).join(', ') : 'none'}`,
       board.swimlanes.length ? (board.swimlanesOn === false ? 'Swimlanes (switched off by the owners of the board: their rules and limits do not apply at the moment):' : 'Swimlanes:') : 'Swimlanes: none',
       ...board.swimlanes.map(s => `  [swimlane ${s.id}] ${s.name}${s.wipLimit == null ? '' : ` — ${s.count} of at most ${s.wipLimit} cards in progress`}${s.ignoresWip ? ' — its cards do not count against lane limits' : ''}${s.contract ? ' — rules: ' + contractText(s.contract).replace(/^contract: /, '') : ''}`),
     ].join('\n');
@@ -312,11 +318,11 @@
     },
     {
       name: 'list_cards', title: 'List or search cards', readOnly: true,
-      description: 'Cards of the board, left to right and top to bottom. Filter by text (title, description, people; every word must occur), lane, person, swimlane and due date.',
+      description: 'Cards of the board, left to right and top to bottom. Filter by text (title, description, people, tags; every word must occur), lane, person, tag, swimlane, due date, priority and blocked.',
       inputSchema: schema({
         query: STR('Search text.'), lane_id: ID('Only this lane (see get_overview).'),
         person_id: ID('Only cards assigned to this person.'), unassigned: { type: 'boolean', description: 'Only cards without a person.' },
-        swimlane_id: ID('Only cards in this swimlane.'),
+        swimlane_id: ID('Only cards in this swimlane.'), tag_id: ID('Only cards with this tag.'),
         due: { type: 'string', enum: ['overdue', 'today', 'week', 'has', 'none'], description: 'overdue; today; week = overdue or due within 7 days; has = any due date; none = without.' },
         priority: PRIORITY('Only cards of this priority.'), blocked: { type: 'boolean', description: 'true: only blocked cards.' },
         limit: LIMIT,
@@ -324,13 +330,14 @@
       async run(B, input, ctx) {
         const board = await B.getBoard();
         const names = Object.fromEntries(board.people.map(p => [p.id, p.name]));
-        const filter = { q: input.query || '', person: input.unassigned ? 'none' : input.person_id == null ? null : input.person_id, due: input.due || '', priority: input.priority || '', blocked: input.blocked === true };
+        const tagNames = Object.fromEntries((board.tags || []).map(x => [x.id, x.name]));
+        const filter = { q: input.query || '', person: input.unassigned ? 'none' : input.person_id == null ? null : input.person_id, tag: input.tag_id == null ? null : input.tag_id, due: input.due || '', priority: input.priority || '', blocked: input.blocked === true };
         const items = [];
         for (const lane of lanesOf(board)) {
           if (input.lane_id != null && lane.id !== input.lane_id) continue;
           for (const card of lane.cards) {
             if (input.swimlane_id != null && card.swimlaneId !== input.swimlane_id) continue;
-            if (R.matchCard(card, filter, { today: ctx.today(), isDone: lane.isDone, names })) items.push(cardItem(board, lane, card, ctx));
+            if (R.matchCard(card, filter, { today: ctx.today(), isDone: lane.isDone, names, tagNames })) items.push(cardItem(board, lane, card, ctx));
           }
         }
         const page = items.slice(0, input.limit || 100);
@@ -388,24 +395,26 @@
         people: { type: 'array', items: ID('Person id.'), maxItems: 50, description: 'Ids of the people the card is assigned to.' },
         swimlane_id: ID('Swimlane the card belongs to; its rules apply to the new card.'),
         priority: PRIORITY('Default normal.'), color: COLOR('Colour of the card.'),
+        tags: { type: 'array', items: ID('Tag id.'), maxItems: 50, description: 'Ids of the tags of the card (replaces the list; [] removes all).' },
       }, ['lane_id', 'title']),
       async run(B, input, ctx) {
         const board = await B.getBoard();
         const lane = findLane(board, input.lane_id);
-        const card = await B.createCard(lane.id, { title: input.title, description: input.description || '', dueDate: input.due_date || null, people: input.people || [], swimlaneId: input.swimlane_id == null ? null : input.swimlane_id, priority: input.priority || R.PRIORITY_DEFAULT, color: input.color || null });
+        const card = await B.createCard(lane.id, { title: input.title, description: input.description || '', dueDate: input.due_date || null, people: input.people || [], swimlaneId: input.swimlane_id == null ? null : input.swimlane_id, priority: input.priority || R.PRIORITY_DEFAULT, color: input.color || null, tags: input.tags || [] });
         const found = await findCard(B, card.id, ctx);
         return result(`Created ${cardLine(found.item)}`, found.item);
       },
     },
     {
       name: 'update_card', title: 'Change a card', readOnly: false,
-      description: 'Changes the given fields of a card: title, description (replaces it), due date, people (replaces the assignment), priority, blocked, colour, swimlane (the rules of the new swimlane must be met; a card cannot be taken out of a swimlane that has rules). Does not move it to another lane (move_card). Pass base_updated_at from get_card when you replace the description.',
+      description: 'Changes the given fields of a card: title, description (replaces it), due date, people (replaces the assignment), tags (replaces them), priority, blocked, colour, swimlane (the rules of the new swimlane must be met; a card cannot be taken out of a swimlane that has rules). Does not move it to another lane (move_card). Pass base_updated_at from get_card when you replace the description.',
       inputSchema: schema({
         card_id: ID('The card.'), title: STR('New title.', { minLength: 1, maxLength: 300 }), description: STR('New description (Markdown), replacing the old one.'),
         due_date: DATE('YYYY-MM-DD, or null to remove the due date.'),
         people: { type: 'array', items: ID('Person id.'), maxItems: 50, description: 'The people the card is assigned to (replaces the list; [] removes all).' },
         swimlane_id: { type: ['integer', 'null'], description: 'Swimlane id, or null for no swimlane.' },
         priority: PRIORITY('New priority.'), color: COLOR('Colour of the card, or null for none.'),
+        tags: { type: 'array', items: ID('Tag id.'), maxItems: 50, description: 'Ids of the tags of the card (replaces the list; [] removes all).' },
         blocked: { type: 'boolean', description: 'true marks the card as blocked, false clears it.' }, blocked_reason: STR('Why the card is blocked (with blocked: true).', { maxLength: 300 }),
         base_updated_at: STR('updated_at of the card as you read it; the change is refused if the card changed since.'),
       }, ['card_id']),
@@ -418,6 +427,7 @@
         if (input.due_date !== undefined) patch.dueDate = input.due_date;
         if (input.people !== undefined) patch.people = input.people;
         if (input.swimlane_id !== undefined) patch.swimlaneId = input.swimlane_id;
+        if (input.tags !== undefined) patch.tags = input.tags;
         if (input.priority !== undefined) patch.priority = input.priority;
         if (input.color !== undefined) patch.color = input.color;
         if (input.blocked !== undefined) patch.blocked = input.blocked ? (input.blocked_reason || '') : null;
@@ -515,6 +525,15 @@
       async run(B, input) {
         const p = await B.createPerson({ name: input.name });
         return result(`Added [person ${p.id}] ${p.name}`, { id: p.id, name: p.name });
+      },
+    },
+    {
+      name: 'create_tag', title: 'Add a tag', readOnly: false,
+      description: 'Adds a tag (a keyword of the board) so cards can carry it. Tag names are unique; check get_overview first.',
+      inputSchema: schema({ name: STR('Name of the tag.', { minLength: 1, maxLength: 80 }), color: COLOR('Colour of the tag.') }, ['name']),
+      async run(B, input) {
+        const x = await B.createTag({ name: input.name, color: input.color || null });
+        return result(`Added [tag ${x.id}] ${x.name}`, { id: x.id, name: x.name, color: x.color });
       },
     },
     {

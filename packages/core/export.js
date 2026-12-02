@@ -15,16 +15,17 @@
   }
 
   /** Alle Karten des Boards von links nach rechts, je Spalte von oben nach unten:
-   *  [{ card, column, sub, lane (Bezeichnung «Spalte › Unterstatus»), isDone, swimlane (Name oder ''), people: [Name…] }]. */
+   *  [{ card, column, sub, lane (Bezeichnung «Spalte › Unterstatus»), isDone, swimlane (Name oder ''), people: [Name…], tags: [Name…] }]. */
   function cards(board) {
     const names = new Map(board.people.map(p => [p.id, p.name]));
+    const tagNames = new Map((board.tags || []).map(x => [x.id, x.name]));
     const lanes = new Map(board.swimlanesOn === false ? [] : board.swimlanes.map(s => [s.id, s.name])); // ausgeschaltete Bahnen stehen nicht im Export
     const out = [];
     for (const col of board.columns) {
       for (const lane of (col.subs.length ? col.subs : [col])) {
         for (const card of lane.cards) {
           out.push({ card, column: col.name, sub: lane === col ? '' : lane.name, lane: lane === col ? col.name : R.leafLabel(col.name, lane.name), isDone: col.isDone,
-            swimlane: card.swimlaneId == null ? '' : lanes.get(card.swimlaneId) || '', people: card.people.map(id => names.get(id)).filter(Boolean) });
+            swimlane: card.swimlaneId == null ? '' : lanes.get(card.swimlaneId) || '', people: card.people.map(id => names.get(id)).filter(Boolean), tags: (card.tags || []).map(id => tagNames.get(id)).filter(Boolean) });
         }
       }
     }
@@ -45,6 +46,7 @@
     if (entry.card.blocked != null) parts.push(entry.card.blocked ? t('Blockiert: {grund}', { grund: entry.card.blocked }) : t('Blockiert'));
     if (entry.card.dueDate) parts.push(t('Termin {datum}', { datum: formatDate(entry.card.dueDate) }));
     if (entry.people.length) parts.push(t('Personen: {namen}', { namen: entry.people.join(', ') }));
+    if (entry.tags.length) parts.push(t('Tags: {namen}', { namen: entry.tags.join(', ') }));
     if (entry.swimlane) parts.push(t('Bahn: {bahn}', { bahn: entry.swimlane }));
     if (entry.card.checklist.total) parts.push(t('Checkliste: {erledigt} von {alle} erledigt', { erledigt: entry.card.checklist.done, alle: entry.card.checklist.total }));
     return parts.join(' · ');
@@ -88,9 +90,9 @@
    *  direkt), Datumsangaben als JJJJ-MM-TT, davor die Marke für UTF-8. */
   function toCsv(board) {
     const t = I18n.t;
-    const head = [t('Karte'), t('Spalte'), t('Unterstatus'), t('Bahn'), t('Priorität'), t('Blockiert'), t('Termin'), t('Personen'), t('Checkliste erledigt'), t('Checkliste Punkte'),
+    const head = [t('Karte'), t('Spalte'), t('Unterstatus'), t('Bahn'), t('Priorität'), t('Blockiert'), t('Termin'), t('Personen'), t('Tags'), t('Checkliste erledigt'), t('Checkliste Punkte'),
       t('Beschreibung'), t('Angelegt'), t('Geändert')];
-    const rows = cards(board).map(e => [e.card.title, e.column, e.sub, e.swimlane, priorityName(e.card.priority), e.card.blocked == null ? '' : (e.card.blocked || t('Ja')), e.card.dueDate || '', e.people.join(', '),
+    const rows = cards(board).map(e => [e.card.title, e.column, e.sub, e.swimlane, priorityName(e.card.priority), e.card.blocked == null ? '' : (e.card.blocked || t('Ja')), e.card.dueDate || '', e.people.join(', '), e.tags.join(', '),
       e.card.checklist.total ? e.card.checklist.done : '', e.card.checklist.total || '', e.card.description, e.card.createdAt, e.card.updatedAt]);
     return '﻿' + [head].concat(rows).map(r => r.map(csvField).join(';')).join('\r\n') + '\r\n';
   }

@@ -36,7 +36,7 @@ unterteilte Spalte trägt selbst keine Karten; ihre Limite gilt für beide Unter
 
 ### Board
 
-- `getBoard()` → `{ id, name, schema, wipMode, accent, cardColors, personWip, agingDays, swimlanesOn, structureFrom, structureAt, people: [{ id, name, position, initials, color, load, overloaded }], swimlanes: [{ id, name, position, color, wipLimit, ignoresWip, dueWarnDays, contract, count, wipState }], columns: [{ id, parentId, name, position, wipLimit, isDone, color, count, counted, wipState, contract, cards: [{ id, columnId, position, title, description, checklist: { total, done }, dueDate, swimlaneId, people: [id…], priority, blocked, color, enteredAt, age, aging, createdAt, updatedAt }], subs: [] }] }`.
+- `getBoard()` → `{ id, name, schema, wipMode, accent, cardColors, personWip, agingDays, swimlanesOn, structureFrom, structureAt, people: [{ id, name, position, initials, color, load, overloaded }], tags: [{ id, name, color, position, count }], swimlanes: [{ id, name, position, color, wipLimit, ignoresWip, dueWarnDays, contract, count, wipState }], columns: [{ id, parentId, name, position, wipLimit, isDone, color, count, counted, wipState, contract, cards: [{ id, columnId, position, title, description, checklist: { total, done }, dueDate, swimlaneId, people: [id…], tags: [id…], priority, blocked, color, enteredAt, age, aging, createdAt, updatedAt }], subs: [] }] }`.
   `priority` ist `critical`, `high`, `normal` oder `low`; `blocked` ist `null` (nicht blockiert) oder der Grund (auch leer); `color` einer Karte eine der 16 Farben (`FollowUpRules.CARD_COLORS`) oder `null`, die einer Spalte oder Bahn eine der acht Hauptfarben (`FollowUpRules.ACCENTS`) oder `null`; welche Farbe eine Karte zeigt, gibt `FollowUpRules.cardColor(card, board)` nach `cardColors`. `age` sind die Tage seit `enteredAt` (dem Wechsel in ihre Spalte), `aging` ist `true` ab `agingDays`, für Karten in Arbeit. `counted` einer Spalte sind ihre Karten ohne die der Bahnen mit `ignoresWip`; dagegen rechnet `wipState`. `count` einer Bahn und `load` einer Person zählen die Karten **in Arbeit**: in allen Spalten ausser der ersten und den Erledigt-Spalten; `overloaded` heisst über `personWip`.
   `contract` ist `{ rules, confirm }` oder `null`; `checklist` zählt die Punkte `- [ ] …` der Beschreibung (`FollowUpRules.checklist`).
   `subs` ist leer oder nennt die zwei Unterstatus in derselben Form (mit `parentId`, eigenen `cards`, `isDone` der Spalte); eine
@@ -45,7 +45,7 @@ unterteilte Spalte trägt selbst keine Karten; ihre Limite gilt für beide Unter
 - `setBoardName(name)` → der bereinigte Name (leer ist erlaubt: «Unbenanntes Board»).
 - `setWipMode(mode)` – `warn` (hinweisen: eine überfüllte Spalte wird rot) oder `block` (durchsetzen: in eine volle Spalte kommt
   keine Karte). Sonst `INVALID_WIP_MODE`.
-- `setBoardSettings({ accent, cardColors, personWip, agingDays, swimlanesOn })` → `{ accent, cardColors, personWip, agingDays, swimlanesOn }`; nur die genannten Felder. `swimlanesOn: false` schaltet die Bahnen quer aus: Zuteilung, Regeln und Limiten der Bahnen bleiben gespeichert, gelten aber nicht (kein Vertrag einer Bahn, kein `SWIMLANE_WIP`, `ignoresWip` wirkt nicht), bis sie wieder eingeschaltet sind; `getBoard` nennt `swimlanesOn`. `accent`: Hauptfarbe des Boards (eine der `ACCENTS`), `cardColors`: wonach Karten eingefärbt werden (`manual`, `swimlane`, `priority`, `person`), `personWip`: höchstens so viele Karten in Arbeit je Person (oder `null`), `agingDays`: ab so vielen Tagen in einer Spalte gilt eine Karte als liegengeblieben (oder `null`). `INVALID_COLOR`, `INVALID_NUMBER`.
+- `setBoardSettings({ accent, cardColors, personWip, agingDays, swimlanesOn })` → `{ accent, cardColors, personWip, agingDays, swimlanesOn }`; nur die genannten Felder. `swimlanesOn: false` schaltet die Bahnen quer aus: Zuteilung, Regeln und Limiten der Bahnen bleiben gespeichert, gelten aber nicht (kein Vertrag einer Bahn, kein `SWIMLANE_WIP`, `ignoresWip` wirkt nicht), bis sie wieder eingeschaltet sind; `getBoard` nennt `swimlanesOn`. `accent`: Hauptfarbe des Boards (eine der `ACCENTS`), `cardColors`: wonach Karten eingefärbt werden (`manual`, `swimlane`, `priority`, `person`, `tag`: der erste farbige Tag), `personWip`: höchstens so viele Karten in Arbeit je Person (oder `null`), `agingDays`: ab so vielen Tagen in einer Spalte gilt eine Karte als liegengeblieben (oder `null`). `INVALID_COLOR`, `INVALID_NUMBER`.
 - `counts()` → `{ columns, cards }` (`columns` ohne Unterstatus).
 
 ### Spalten
@@ -75,11 +75,11 @@ unterteilte Spalte trägt selbst keine Karten; ihre Limite gilt für beide Unter
 
 ### Karten
 
-- `createCard(columnId, { title, description, dueDate, swimlaneId, people, priority, color, blocked })` → die Karte, zuunterst; `columnId` ist eine Bahn (sonst `COLUMN_IS_SPLIT`).
+- `createCard(columnId, { title, description, dueDate, swimlaneId, people, tags, priority, color, blocked })` → die Karte, zuunterst; `columnId` ist eine Bahn (sonst `COLUMN_IS_SPLIT`).
   `TITLE_REQUIRED`, `COLUMN_NOT_FOUND`; im Modus `block` `WIP_LIMIT`, wenn die Bahn voll ist oder, bei einem Unterstatus, seine
   Spalte über beide zusammen; ebenso `SWIMLANE_WIP` und `PERSON_WIP`. `INVALID_PRIORITY`, `INVALID_COLOR`. Ein Vertrag gilt
   beim Anlegen nicht (für einen Agenten schon, siehe unten).
-- `updateCard(id, { title, description, dueDate, swimlaneId, people, priority, color, blocked })` – nur die genannten Felder: `blocked` ist der Grund (Text, auch leer, oder `true`) oder `null`/`false`; `dueDate` ist `JJJJ-MM-TT`
+- `updateCard(id, { title, description, dueDate, swimlaneId, people, tags, priority, color, blocked })` – nur die genannten Felder: `tags` ersetzt die Tags der Karte (`TAG_NOT_FOUND`); `blocked` ist der Grund (Text, auch leer, oder `true`) oder `null`/`false`; `dueDate` ist `JJJJ-MM-TT`
   oder `null` (`INVALID_DATE`), `swimlaneId` eine Bahn oder `null` (`SWIMLANE_NOT_FOUND`), `people` ersetzt die Zuteilung
   (`PERSON_NOT_FOUND`). `CARD_NOT_FOUND`, `TITLE_REQUIRED`, `INVALID_PRIORITY`, `INVALID_COLOR`. Wechselt die Karte die Bahn quer,
   muss sie deren Vertrag erfüllen (`CONTRACT_…`, mit `confirmed: true` für Punkte zum Bestätigen); im Modus `block` gelten
@@ -103,6 +103,17 @@ unterteilte Spalte trägt selbst keine Karten; ihre Limite gilt für beide Unter
 - `updatePerson(id, { name })` → die Person. `PERSON_NOT_FOUND`, `NAME_REQUIRED`.
 - `deletePerson(id)` → `{ deleted, cards }`. Ihre Karten bleiben, ohne sie.
 
+### Tags
+
+Tags sind Stichworte des Boards mit Name und Farbe; eine Karte trägt beliebig viele. Ein Name kommt nur einmal vor (Gross- und
+Kleinschreibung zählt nicht). Tags gehören nicht zur Struktur.
+
+- `createTag({ name, color })` → `{ id, name, color, position, count }`, zuletzt. `color` ist eine der 16 Kartenfarben oder `null`.
+  `NAME_REQUIRED`, `TAG_EXISTS`, `INVALID_COLOR`.
+- `updateTag(id, { name, color })` → der Tag; nur die genannten Felder. `TAG_NOT_FOUND`, `NAME_REQUIRED`, `TAG_EXISTS`, `INVALID_COLOR`.
+- `moveTag(id, index)` → der Tag, an der Stelle `index` (0 = zuerst).
+- `deleteTag(id)` → `{ deleted, cards }`. Seine Karten bleiben, ohne ihn.
+
 ### Bahnen (Swimlanes)
 
 Bahnen sind Zeilen quer über alle Spalten; jede Karte liegt in einer Bahn oder in keiner. Limiten der Spalten zählen je Spalte über alle Bahnen (ausser denen mit `ignoresWip`). Eine Bahn ist eine Serviceklasse: Sie kann eine Farbe, eine eigene Limite und einen eigenen Vertrag tragen.
@@ -121,7 +132,7 @@ Bahnen gehören nicht zur Struktur (`getStructure` nennt sie nicht).
 
 Jede ändernde Methode schreibt, was sie geändert hat. `action` und `data`: `card.create` `{ column }`, `card.move` `{ from, to }`,
 `card.swimlane` `{ from, to }`, `card.title` `{ from, to }`, `card.description` `{ checklist }`, `card.due` `{ from, to }`,
-`card.people` `{ added, removed }`, `card.delete` `{ column }`, `column.create` `{ name }`, `column.rename` `{ from, to }`,
+`card.people` `{ added, removed }`, `card.tags` `{ added, removed }`, `tag.create` `{ name }`, `tag.rename` `{ from, to }`, `tag.delete` `{ name, cards }`, `card.delete` `{ column }`, `column.create` `{ name }`, `column.rename` `{ from, to }`,
 `column.wip` `{ name, from, to }`, `column.split` `{ name, subs }`, `column.unsplit` `{ name }`, `column.delete` `{ name, moved, to }`,
 `column.contract` / `column.contract.remove` `{ name }`, `structure.apply` `{ from, columns, moved }`, `swimlane.create` /
 `swimlane.delete` `{ name }`, `card.priority` `{ from, to }`, `card.blocked` `{ reason }`, `card.unblocked`, `column.sort` `{ name }`,
@@ -191,6 +202,8 @@ Karten kommen nicht mit. Vorschlag, Prüfung und Vorschau der Zuordnung sind rei
 | `INVALID_NUMBER` | Erwartet ist eine ganze Zahl ab 1 oder nichts. |
 | `INVALID_DATE` | Der Termin ist kein Datum `JJJJ-MM-TT`. |
 | `PERSON_NOT_FOUND` | Die Person gibt es nicht (mehr). |
+| `TAG_NOT_FOUND` | Den Tag gibt es nicht (mehr). |
+| `TAG_EXISTS` | Ein Tag mit diesem Namen besteht schon (`params.tag`). |
 | `SWIMLANE_NOT_FOUND` | Die Bahn gibt es nicht (mehr). |
 | `CONTRACT_AGENT` | Vertrag der Zielspalte hat Punkte zum Bestätigen: die bestätigt ein Mensch, kein Agent (`params.spalte`, `params.punkte`). |
 | `CONTRACT_AGENT_CREATE` | Ein Agent legt keine Karte in einer Spalte mit Vertrag an (`params.spalte`). |

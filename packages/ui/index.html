@@ -34,6 +34,7 @@
           <button type="button" id="reviewBtn" role="menuitem"><svg class="mi" viewBox="0 0 16 16" aria-hidden="true"><path d="M7 12A5 5 0 1 0 7 2a5 5 0 0 0 0 10z M10.6 10.6l3 3 M5 7l1.5 1.5L9.2 5.6"/></svg>Board prüfen…</button>
           <button type="button" id="settingsBtn" role="menuitem"><svg class="mi" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 4.5h11 M2.5 8h11 M2.5 11.5h11 M5.5 3v3 M10.5 6.5v3 M7 10v3"/></svg>Board-Einstellungen…</button>
           <button type="button" id="peopleBtn" role="menuitem"><svg class="mi" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 7.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z M1.5 13.5c0-2.5 2-4 4.5-4s4.5 1.5 4.5 4 M11 7.2a2.2 2.2 0 1 0-.6-4.3 M12 9.8c1.6.4 2.5 1.7 2.5 3.7"/></svg>Personen…</button>
+          <button type="button" id="tagsBtn" role="menuitem"><svg class="mi" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 2.5h5l6 6-5 5-6-6z M5.2 5.2v.1"/></svg>Tags…</button>
           <button type="button" id="swimlanesBtn" role="menuitem"><svg class="mi" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 3.5h11v3.5h-11z M2.5 9h11v3.5h-11z"/></svg>Bahnen…</button>
           <button type="button" id="historyBtn" role="menuitem"><svg class="mi" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 14.5A6.5 6.5 0 1 0 8 1.5a6.5 6.5 0 0 0 0 13z M8 4.5V8l2.5 1.5"/></svg>Verlauf…</button>
           <div class="sep" role="separator"></div>
@@ -64,6 +65,7 @@
     <div class="filterbar" id="filterbar" role="search" hidden>
       <input type="search" id="searchInput" placeholder="Karten suchen…" aria-label="Karten suchen" autocomplete="off">
       <label class="filter-field"><span>Person</span><select id="filterPerson" data-i18n-skip></select></label>
+      <label class="filter-field" id="filterTagField" hidden><span>Tag</span><select id="filterTag" data-i18n-skip></select></label>
       <label class="filter-field"><span>Termin</span>
         <select id="filterDue">
           <option value="">Alle Termine</option>
@@ -158,8 +160,11 @@
       <p>Das Board hat eine Hauptfarbe; Spalten und Bahnen können eine eigene Farbe tragen, Karten eine von sechzehn. In den Board-Einstellungen wählst du, ob Karten von Hand, nach Bahn, nach Priorität oder nach Person eingefärbt werden. Die Schrift behält ihre Farbe, so bleibt jede Karte lesbar.</p>
       <p>«Board ▾ › Darstellung…» schaltet zwischen Hell, Dunkel und der Einstellung des Systems und bietet Themes: Farbwelten mit einem Hintergrund für das Board. Die Themes kommen aus einer Erweiterung, die sich unter «Board ▾ › Erweiterungen…» ausschalten lässt. Darstellung und Erweiterungen gelten für diesen Browser, die Farben des Boards stehen in seiner Datei.</p>
 
+      <h3>Tags</h3>
+      <p>Tags sind Stichworte für Karten, zum Beispiel «Bug», «Kunde» oder «Idee». «Board ▾ › Tags…» legt sie an, benennt, ordnet und färbt sie; im Dialog einer Karte kreuzt du sie an oder legst gleich einen neuen an. Die Karte zeigt ihre Tags über dem Text, die Leiste über dem Board filtert danach, und die Suche findet sie. In den Board-Einstellungen lassen sich Karten auch nach ihrem ersten farbigen Tag einfärben.</p>
+
       <h3>Suchen und filtern</h3>
-      <p>Die Leiste über dem Board sucht in Titel, Beschreibung und Personen (<kbd>/</kbd> setzt den Cursor hinein) und filtert nach Person, Termin, Priorität und «blockiert». Der Filter blendet Karten nur aus; Zähler und Limiten rechnen weiter mit allen Karten.</p>
+      <p>Die Leiste über dem Board sucht in Titel, Beschreibung und Personen (<kbd>/</kbd> setzt den Cursor hinein) und filtert nach Person, Tag, Termin, Priorität und «blockiert». Der Filter blendet Karten nur aus; Zähler und Limiten rechnen weiter mit allen Karten.</p>
 
       <h3>Verlauf, Drucken, Export</h3>
       <p>«Board ▾ › Verlauf…» zeigt, was sich auf dem Board geändert hat; der Verlauf einer einzelnen Karte steht in ihrem Dialog. «Dein Name» in den Board-Einstellungen steht neben deinen Änderungen. «Drucken…» druckt die Karten nach Spalten, wahlweise mit Beschreibungen, so wie der Filter sie zeigt. «Exportieren…» gibt das Board als Markdown-Dokument oder als Tabelle (CSV).</p>

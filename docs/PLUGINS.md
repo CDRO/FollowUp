@@ -1,7 +1,7 @@
 # Erweiterungen (Plugins) und Themes
 
 Eine **Erweiterung** ist eine Skriptdatei im Ordner `plugins/` neben der App. FollowUp bringt eine mit: `plugins/themes.js`,
-24 Themes für das Board. Erweiterungen schaltet man unter **Board ▾ › Erweiterungen…** ein und aus; die Wahl merkt sich der
+48 Themes für das Board. Erweiterungen schaltet man unter **Board ▾ › Erweiterungen…** ein und aus; die Wahl merkt sich der
 Browser (`localStorage`, Schlüssel `followup.plugins`), sie gehört nicht zum Board. Ohne eigene Wahl ist `themes.js` eingeschaltet.
 
 > Eine Erweiterung läuft mit allen Rechten der Seite: Sie kann das Board lesen und ändern. Die Board-Datei liefert nie
@@ -83,6 +83,8 @@ ctx.themes.add([{
 - Ein Theme setzt die Hauptfarbe, wenn es `accent` nennt; sonst gilt die des Boards.
 - Wer ein Theme wählt, wählt seine Fassung: «Hell / Dunkel» gilt wieder ohne Theme.
 
-Die 24 mitgelieferten Themes (`plugins/themes.js`): hell Papier, Sand, Nebel, Morgenrot, Minze, Lavendel, Himmel, Zitrone,
-Rosenquarz, Raster, Kork, Wiese; dunkel Mitternacht, Wald, Aubergine, Ozean, Vulkan, Kosmos, Graphit, Terminal, Blaupause,
-Nordlicht, Kaffee, Wabe. Die Datei ist zugleich das Beispiel für eigene Themes. `test/core.cjs` prüft jedes.
+Die 48 mitgelieferten Themes (`plugins/themes.js`): hell Papier, Sand, Nebel, Morgenrot, Minze, Lavendel, Himmel, Zitrone,
+Rosenquarz, Raster, Kork, Wiese, Solar, Pfirsich, Lagune, Zeitung, Notizblock, Kirschblüte, Gletscher, Herbst, Bonbon, Marmor,
+Terrakotta, Retro-Desktop; dunkel Mitternacht, Wald, Aubergine, Ozean, Vulkan, Kosmos, Graphit, Terminal, Blaupause, Nordlicht,
+Kaffee, Wabe, Computer (grün auf schwarz), Cyberpunk, Synthwave, Bernstein-Monitor, Vampir, Tiefsee, Kupfer, Polarnacht, Neon,
+Galaxie, Schiefer, Mondschein. Die Datei ist zugleich das Beispiel für eigene Themes. `test/core.cjs` prüft jedes.

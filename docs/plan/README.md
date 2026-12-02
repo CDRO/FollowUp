@@ -25,7 +25,10 @@ program `agent/followup-mcp.cjs` on the board file; contracts, limits and struct
 **v0.6.0** (2026-12-02): priorities (four fixed levels), blocked with a reason, card age; rules and limits per swimlane (classes
 of service, each rule from a chosen column), limit per person, swimlanes that can be switched off; colours (board accent, column,
 swimlane, sixteen card colours, colouring by swimlane, priority or person); light/dark/system; the plugin host with the plugin
-«Themes» (24 themes); schema 5.
+«Themes» (24 themes, 48 since v0.7.0); schema 5.
+
+**v0.7.0** (2026-12-02): tags – keywords of the board with a colour, any number per card; in the card dialog, on the card, in
+filter, search, export, history and the agent tools (`create_tag`); 24 more themes (48); schema 6.
 
 ## Next packages (from the project description, in the proposed order)
 
@@ -35,7 +38,7 @@ swimlane, sixteen card colours, colouring by swimlane, priority or person); ligh
 | ~~K2 Transition contracts~~ | built in v0.3.0 |
 | ~~K3 Builder tools~~ | built in v0.3.0 |
 | ~~K4 Project management~~ | built in v0.4.0 |
-| Ideas, not ordered | Swimlanes with their rules in the structure and in templates; a contract rule «not blocked»; switching single swimlanes off; Images on cards; `@person` in the text; a calendar file (.ics) of the due dates; undo from the history; swimlanes in the structure; archive for done cards; cycle-time figures from the history; French and Italian. |
+| Ideas, not ordered | Swimlanes with their rules in the structure and in templates; a contract rule «not blocked» or «has tag»; tags in the structure; switching single swimlanes off; Images on cards; `@person` in the text; a calendar file (.ics) of the due dates; undo from the history; swimlanes in the structure; archive for done cards; cycle-time figures from the history; French and Italian. |
 | OPS | Tests in CI (the release workflow runs none, by the owner's wish); release notes per version as in SteeringBoard; the i18n tool of the core (`tools/i18n.cjs`) once there are more languages. |
 
 ## Decisions
@@ -154,6 +157,16 @@ Answers and choices of v0.6.0:
 - **D60** No change of the structure format: swimlanes (and so their rules) are still not part of a structure; a column's colour is.
 - **D61** In a board with swimlanes a row is as tall as its fullest cell (`max-content`); before, rows were squeezed when the
   board grew taller than the window.
+
+Choices of v0.7.0 (tags, more themes):
+
+- **D62** Tags belong to the board (a table, not free text per card): a name once per board (case-insensitive), a colour from the
+  sixteen card colours or none, an order. A card carries any number. Deleting a tag keeps its cards.
+- **D63** A new tag can be created right in the card dialog; it exists from then on, also if the card dialog is cancelled.
+- **D64** Tags carry no rules, so agents may create and assign them (`create_tag`); renaming, colouring, ordering and deleting are
+  not offered as tools. «Colour cards by tag» takes the first coloured tag in the order of the board.
+- **D65** Tags are not part of a structure (like people and swimlanes).
+- **D66** (owner) 24 more themes in the plugin «Themes», among them «Computer» (green on black) and «Cyberpunk»; 48 in all.
 
 ## Not verified by tests
 
