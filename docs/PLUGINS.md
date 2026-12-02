@@ -1,7 +1,7 @@
 # Erweiterungen (Plugins) und Themes
 
-Eine **Erweiterung** ist eine Skriptdatei im Ordner `plugins/` neben der App. FollowUp bringt eine mit: `plugins/themes.js`,
-52 Themes für das Board. Erweiterungen schaltet man unter **Board ▾ › Erweiterungen…** ein und aus; die Wahl merkt sich der
+Eine **Erweiterung** ist eine Skriptdatei im Ordner `plugins/` neben der App. FollowUp bringt zwei mit: `plugins/themes.js`,
+52 Themes für das Board, und `plugins/theme-wechsler.js`, der in einem Intervall zwischen Themes wechselt (braucht «Themes»). Erweiterungen schaltet man unter **Ansicht ▾ › Erweiterungen…** ein und aus; die Wahl merkt sich der
 Browser (`localStorage`, Schlüssel `followup.plugins`), sie gehört nicht zum Board. Ohne eigene Wahl ist `themes.js` eingeschaltet.
 
 > Eine Erweiterung läuft mit allen Rechten der Seite: Sie kann das Board lesen und ändern. Die Board-Datei liefert nie
@@ -30,6 +30,7 @@ Ereignisse und ihre Themes; hat sie kein `deactivate`, ist sie erst nach dem Neu
     names: { en: 'My plugin' },   // optional, je Sprache
     version: '1.0.0',
     api: 1,                       // Schnittstellenversion; innerhalb von 1 kommt nur Neues dazu
+    requires: ['themes'],         // optional: Kennungen der Erweiterungen, die diese braucht
     description: 'Was es tut.',
     descriptions: { en: 'What it does.' },
     activate(ctx) {
@@ -48,16 +49,34 @@ Ereignisse und ihre Themes; hat sie kein `deactivate`, ist sie erst nach dem Neu
 | `ctx.language()` | Sprache der Oberfläche (`de`, `en`). |
 | `ctx.themes.add([theme, …])` → `[{ id, error }]` | Bietet Themes an; zurück kommen die abgelehnten mit dem Grund (Englisch). |
 | `ctx.themes.remove()` | Nimmt die Themes dieser Erweiterung wieder weg. |
+| `ctx.themes.list()` → `[{ id, label, scheme }]` | Alle Themes, die gerade angeboten werden (auch die anderer Erweiterungen). |
+| `ctx.themes.active()` → Kennung oder `null` | Das gewählte Theme. |
+| `ctx.themes.choose(id, { transition })` | Wählt ein Theme (`null`: keines). `transition` in Millisekunden blendet weich über (Farben und Hintergrund; die Seite bleibt dabei bedienbar); mit «Bewegung reduzieren» im System wechselt es hart. |
+| `ctx.themes.onChange(fn)` | Ruft `fn`, wenn sich Fassung, Theme oder Hauptfarbe ändern. |
+| `ctx.storage.get(key)` / `ctx.storage.set(key, wert)` | Eigene Einstellungen der Erweiterung in diesem Browser (JSON; `null` löscht). |
+| `ctx.settings(fn)` | Meldet die Einstellungen an: der Dialog «Erweiterungen» zeigt dann «Einstellungen…» und ruft `fn`. |
+| `ctx.ui` | Bausteine für einen eigenen Dialog: `el(tag, eigenschaften, …kinder)`, `dialog({ title, lead, body, submitLabel, onSubmit, extra })`, `field`, `option`, `confirm`. |
 | `ctx.on(ereignis, fn)` → Funktion zum Abmelden | `ready` (`{ board }`, einmal nach dem Start), `board:rendered` (`{ board }`, nach jedem Zeichnen), `board:replaced` (`{ board }`, ein anderes Board wurde geöffnet oder neu geladen). |
 | `await ctx.getBoard()` | Das Board wie `getBoard()` in `docs/BACKEND.md`. |
 | `ctx.notify(text)` | Kurze Meldung in der Statusleiste. |
 
+**Abhängigkeiten.** `requires` nennt die Kennungen der Erweiterungen, die eine Erweiterung braucht. Wer sie einschaltet,
+schaltet diese mit ein (und lädt sie zuerst); wird eine davon ausgeschaltet, geht auch die abhängige aus. Der Build schreibt
+`requires` ins Verzeichnis, so kennt der Dialog die Abhängigkeit, ohne die Datei zu laden. Beispiel: `plugins/theme-wechsler.js`.
+
 Ein Fehler in einer Erweiterung trifft nur sie: Er steht im Dialog «Erweiterungen» und in der Konsole.
+
+## Der Theme-Wechsler
+
+`plugins/theme-wechsler.js` wechselt in einem Intervall zum nächsten Theme und blendet in zwei Sekunden weich über. Einschalten
+unter **Ansicht ▾ › Erweiterungen…** («Themes» kommt mit), dann «Einstellungen…»: Intervall (30 Sekunden bis eine Stunde),
+Reihenfolge (der Reihe nach oder zufällig) und welche Themes mitmachen (Schnellwahl: alle, nur helle, nur dunkle). Solange ein
+Dialog offen ist, wartet der Wechsel. Die Einstellungen gelten für diesen Browser.
 
 ## Themes
 
 Ein Theme überschreibt die Farben der Oberfläche und legt einen Hintergrund hinter das Board. Gewählt wird es unter
-**Board ▾ › Darstellung…** (gilt für diesen Browser). Die Farben der Karten, Spalten und Bahnen und die Regeln der Lesbarkeit
+**Ansicht ▾ › Darstellung…** (gilt für diesen Browser). Die Farben der Karten, Spalten und Bahnen und die Regeln der Lesbarkeit
 bleiben.
 
 ```js

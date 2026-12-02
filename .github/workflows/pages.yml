@@ -36,6 +36,7 @@ jobs:
         uses: actions/setup-node@v5
         with:
           node-version: 22
+          cache: npm # die heruntergeladenen Pakete bleiben zwischen den Läufen (Schlüssel: package-lock.json)
 
       - name: Pakete installieren (nonotes-editor)
         run: npm ci --no-audit --no-fund

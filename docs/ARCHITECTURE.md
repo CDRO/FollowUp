@@ -168,6 +168,57 @@ Limiten und Struktur (`humansOnly` → `AGENT_NOT_ALLOWED`). Der Katalog bietet 
 Bestätigen und erklärt jede Ablehnung so, dass der Agent weiss, was fehlt. Weil die Prüfung nicht im Katalog steht, kann kein
 Werkzeug sie vergessen und kein Weg sie auslassen.
 
+## Mehrere Boards
+
+Eine Datei ist weiterhin genau ein Board; die Hülle führt aber mehrere Boards nebeneinander, nach dem Muster der Bereiche von
+NoNotes. Jedes Board ist ein Bereich des Browser-Speichers (`storage.js`): eigene Kopie, eigene gemerkte Datei, eigener
+Abgleich-Eintrag, eigene Sicherungen. Das erste Board (`main`) behält die bisherigen Schlüssel, weitere liegen unter
+`area:<kennung>:…`; das Verzeichnis (`areas`: `{ list: [{ id, name, createdAt }], last }`) nennt sie in ihrer Reihenfolge und
+wird erst geschrieben, wenn es ein zweites gibt.
+
+- **Welches Board ein Tab zeigt:** die Adresse (`#b=<kennung>`, auch der Name als Kennung oder die Stelle 1 … 9), sonst der
+  Sitzungsspeicher des Tabs, sonst das zuletzt benutzte. Nach einem Wechsel steht die Kennung in der Adresse (`replaceState`);
+  `hashchange` wechselt ohne Neuladen. Mit einem einzigen Board bleibt die Adresse leer.
+- **Wechsel** (`switchBoard`): das offene Board sichern, das andere lesen (`readArea`, ändert nichts), dann erst tauschen
+  (`enter`): Datenbank, Datei, Prüfsummen, Leisten. Was sich nicht öffnen lässt, ersetzt das offene nie. Das Backend bleibt
+  dasselbe Objekt (`getDb()`), so arbeiten Oberfläche, Erweiterungen und der Agent des Browsers immer auf dem offenen Board.
+- **Neu und Öffnen** legen ein weiteres Board an; eine Datei, die schon ein Board ist (`isSameEntry`), wird angewählt.
+- **Tabs:** Nachrichten auf dem Kanal `followup` tragen das Board (`{ type: 'saved', area }`); andere Boards ignorieren sie.
+  `{ type: 'boards' }` meldet eine Änderung am Verzeichnis; gibt es das eigene Board nicht mehr, öffnet der Tab das erste.
+- **Start:** lässt sich das gewünschte Board nicht öffnen, öffnet sich das nächste, mit einer Leiste, die das nennt.
+- **Oberfläche:** der Name des Boards oben ist die Auswahl (alle Boards, «Neues Board…», «Board-Datei öffnen…», «Boards
+  verwalten…»). Daneben die Menüleiste: «Board ▾» (das offene Board), «Datei ▾», «Ansicht ▾» und «?».
+
+Das MCP-Programm für den eigenen Rechner dient weiterhin einer Board-Datei je Eintrag.
+
+## Verbindungsstabilität
+
+Eine Board-Datei liegt oft auf einem Netzlaufwerk oder in einem synchronisierten Ordner. Was NoNotes (4.4.0, 4.6.0) und
+SteeringBoard (NW2) dafür tun, gilt auch hier:
+
+- **Zeitgrenze auf jedem Aufruf an einer Datei** (`storage.js`: `timed`, 8 s; `FILE_TIMEOUT`). Nach einem Netzwechsel hängt eine
+  Verbindung ohne Fehler; ohne Grenze stünden Start und Speichern still. Eine Datei hat höchstens einen Schreibvorgang (`FILE_BUSY`).
+- **Die Kopie im Browser zuerst.** Jede Änderung liegt nach 600 ms in der Kopie, erst dann geht sie in die Datei. Antwortet die
+  Datei nicht, arbeitet man in der Kopie weiter.
+- **Stilles Wiederholen** (`saveFailed`): ein gescheitertes Speichern wird nach 0.5, 1, 2, 4 und 8 s wiederholt, ohne Leiste;
+  danach sagt eine ruhige Leiste, dass es noch nicht in der Datei steht, und es geht alle 30 s weiter («Jetzt erneut versuchen»,
+  «Kopie herunterladen»). Auch das Ereignis `online` löst einen Versuch aus.
+- **Von selbst wieder verbinden** (`autoReconnect`): eine freigegebene Datei, die beim Start nicht antwortet, hält den Start nicht
+  auf; das Board öffnet sich aus der Kopie, und alle 15 s sowie bei Fokus und `online` wird wieder gefragt. Gelingt es, wird
+  abgeglichen wie beim Start: ist nur die Kopie voraus, kommt sie in die Datei; wurde auch die Datei geändert, wird gefragt.
+- **Nie blind überschreiben:** vor jedem Schreiben wird die Datei gelesen und verglichen; lässt sie sich nicht lesen, wird nicht
+  geschrieben.
+- **Ein Ergebnis gilt nur dem Board, für das es begonnen wurde.** Lesen und Schreiben dauern; wechselt inzwischen das Board,
+  wird das späte Ergebnis verworfen (`stale` in `checkExternal`, `reloadFromCopy`, `writeFile`, `tryReconnect`).
+- **Rollende Sicherung** (`rollingBackup`): der gespeicherte Stand vor dem ersten Überschreiben nach dem Öffnen und danach
+  höchstens alle 30 Minuten, je Board höchstens fünf.
+- **Halt bei Massenverlust** (`massLoss`): wären von mindestens drei gespeicherten Karten weniger als ein Viertel übrig, wird
+  erst nach einer Entscheidung gespeichert («Gespeicherten Stand laden», «Trotzdem speichern»).
+
+Nicht übernommen: das Zusammenführen zweier Fassungen (NoNotes führt Notizen, SteeringBoard Zeilen und Texte zusammen); bei
+einem Konflikt wählt man hier eine der beiden Fassungen, die andere bleibt als Sicherung. Ebenso nicht der Stoppschirm mit
+mehreren Auswegen und der schnelle Nur-Lesen-Start mit Ladeanzeige.
+
 ## Hülle: Speichern und Datensicherheit
 
 Die Hülle (`FollowUpLocalShell`) sichert 600 ms nach der letzten Änderung:

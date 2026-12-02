@@ -234,11 +234,19 @@ Karten kommen nicht mit. Vorschlag, Prüfung und Vorschau der Zuordnung sind rei
 ## Die Hülle
 
 `FollowUpEdition.createShell(host)` gibt die Hülle der Ausprägung. Die Oberfläche ruft: `start()` → Backend, `state()`
-(`fileSupported`, `connected`, `fileName`, `pending`, `store`, `hasStore`, `saving`, `unsaved`, `conflict`, `error`), `flush()`,
+(`fileSupported`, `connected`, `fileName`, `pending`, `store`, `hasStore`, `saving`, `unsaved`, `conflict`, `error`, `retrying`, `held`,
+`boardId`, `boardCount`), `flush()`,
 `agentBackend()` (das Backend für den Agenten des Browsers),
 `createFile()`, `openFile()`, `newBoard(name, structure?)`, `disconnect()`, `reconnect()`, `downloadCopy()`,
 `downloadStructure()` (das Board ohne Karten als Datei), `downloadText(fileName, text, type)` (Export), `author()` /
 `setAuthor(name)` («Dein Name» dieses Browsers für den Verlauf),
 `readStructureFile()` → `{ fileName, structure, sameBoard }` oder `null`, `listBackups()`, `downloadBackup(id)`.
+
+Mehrere Boards: `boards()` → `[{ id, name, current, fileName }]` in der Reihenfolge der Auswahl, `switchBoard(id)` (sichert
+das offene, öffnet das andere; lässt es sich nicht öffnen, bleibt das offene), `removeBoard(id)` (Kopie, gemerkte Datei und
+Sicherungen dieses Browsers; die Datei auf der Platte bleibt; das letzte Board bleibt), `moveBoard(id, index)`,
+`downloadBoard(id)`. `newBoard` und `openFile` legen ein **weiteres** Board an und wechseln dorthin; nur ein leeres, unbenanntes
+Board ohne Datei wird dabei ersetzt. `openFile` wechselt zu dem Board, wenn die Datei schon eines ist. Backend und
+`agentBackend()` bleiben dieselben Objekte und arbeiten immer auf dem offenen Board.
 Die Hülle ruft über `host`: `onState()`, `renderAll()`, `showBanner(id, text, actions, kind)`, `hideBanner(id)`,
 `confirm(text, okLabel)`, `notify(text)`.

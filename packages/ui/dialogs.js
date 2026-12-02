@@ -696,7 +696,7 @@
     return UI.dialog({
       title: t('Neues Board'),
       wide: true,
-      lead: t('Ein Board ist eine Datei. Das neue Board ersetzt das offene in dieser Seite; dessen Datei bleibt, wie sie ist.'),
+      lead: t('Das neue Board kommt zu den bestehenden dazu; das offene bleibt und ist über den Namen oben wieder zu erreichen. Es liegt zuerst nur in diesem Browser.'),
       submitLabel: t('Board anlegen'),
       body: [
         UI.field(t('Name des Boards'), name),
@@ -801,6 +801,8 @@
   // ---------- Sicherungen ----------
 
   const REASONS = {
+    opened: () => t('gespeicherter Stand beim Öffnen'),
+    periodic: () => t('gespeicherter Stand, alle 30 Minuten'),
     'opened-other': () => t('vor dem Öffnen eines anderen Boards'),
     'new-board': () => t('vor einem neuen Board'),
     'replaced-by-file': () => t('vor dem Laden der geänderten Datei'),

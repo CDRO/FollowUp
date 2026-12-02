@@ -88,10 +88,11 @@ function pluginEntry(abs, file) {
   const str = v => (typeof v === 'string' ? v.trim() : '');
   const map = m => (m && typeof m === 'object' && !Array.isArray(m) ? Object.fromEntries(Object.entries(m).filter(([, v]) => typeof v === 'string' && v.trim()).map(([k, v]) => [k.toLowerCase(), v.trim()])) : null);
   const names = map(def.names), descriptions = map(def.descriptions);
+  const requires = (Array.isArray(def.requires) ? def.requires : []).filter(x => typeof x === 'string' && /^[a-z0-9][a-z0-9-]{1,40}$/.test(x)); // Kennungen der Erweiterungen, die diese braucht
   return Object.assign({
     file, id: str(def.id), name: str(def.name) || str(def.id) || file, version: str(def.version),
     api: Number.isInteger(def.api) ? def.api : null, description: str(def.description),
-  }, names && Object.keys(names).length ? { names } : {}, descriptions && Object.keys(descriptions).length ? { descriptions } : {});
+  }, requires.length ? { requires } : {}, names && Object.keys(names).length ? { names } : {}, descriptions && Object.keys(descriptions).length ? { descriptions } : {});
 }
 
 /** Verzeichnis aller .js im Zielordner plugins/ (ausser plugins.js), das vor die Liste in plugins/plugins.js kommt. */

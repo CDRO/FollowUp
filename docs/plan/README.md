@@ -35,6 +35,16 @@ Synthwave) and four new ones (Sonnensystem, Unterwasser, Meeresgrund, Outrun): 5
 
 **v0.7.2** (2026-12-02): Tiefsee and Mondschein reworked after the second round of the review.
 
+**v0.8.0** (2026-12-02): plugin dependencies (`requires`), plugin settings and storage, soft theme transition; the plugin
+«Theme-Wechsler» (rotates themes at an interval).
+
+**v0.9.0** (2026-12-02): several boards side by side (switcher at the board name, one board per tab via `#b=…`, manage and
+remove), the menu bar («Board ▾», «Datei ▾», «Ansicht ▾», «?») instead of one long menu.
+
+**v0.9.1** (2026-12-02): connection stability after NoNotes and SteeringBoard (time limits, silent retries, working in the
+browser copy, automatic reconnect, rolling backup, hold on mass loss), Alt+1…9 for boards, and the fix for a new board that
+took over the content of the open one.
+
 ## Next packages (from the project description, in the proposed order)
 
 | Package | Content |
@@ -183,11 +193,51 @@ Choices of v0.7.0 (tags, more themes):
   (sunset and grid) differ in motif and colour. Second round: Tiefsee is the real deep sea (black smokers), Mondschein a huge moon from the top right, its details
   blurred, with its glow (v0.7.2). For the blur a theme's embedded SVG may reference its own elements (`url(#name)`).
 
+Answers and choices of v0.8.0 (theme rotation):
+
+- **D69** (owner) A plugin «Theme-Wechsler» that depends on «Themes»: own selection of themes (default all; quick picks light or
+  dark only), interval from a list (30 s to 1 h, default 5 min), order in sequence or random, a cross-fade of two seconds.
+- **D70** (owner) Dependency: switching the dependent plugin on switches what it needs on first; switching a needed plugin off
+  switches its dependents off. `requires` is in the build's catalog; at start a chosen plugin loads after what it needs.
+- **D71** The cross-fade: the colour variables are registered as colours (`@property`) and glide; the board's old background
+  lies on a layer above the new one and fades out. Not the browser's View Transition: it swallows clicks while it runs.
+  «Reduce motion» gets a hard switch. The rotation waits while a dialog is
+  open. New in the plugin context (API 1, additive): `themes.list/active/choose/onChange`, `storage`, `settings`, `ui`.
+
+Answers and choices of v0.9.0 (several boards, menu bar):
+
+- **D72** (owner) Several boards like the areas of NoNotes; the board's name at the top is the switcher. One file is still one board.
+- **D73** (owner) «Neues Board…» and «Board-Datei öffnen…» add a board and switch to it; nothing is replaced and nobody is asked.
+  Only a pristine board (empty, unnamed, no file) is reused, so the first start leaves no empty board behind. A file that already
+  is a board is not opened twice.
+- **D74** (owner) Each tab has its own open board, named in the address (`#b=<id>`, also by name or position), else the tab's
+  session storage, else the last used. With one board the address stays empty.
+- **D75** (owner) A menu bar with three short menus and «?» replaces the single menu of 21 entries.
+- **D76** Removing a board deletes its copy, remembered file and backups in this browser; a file on disk stays. The dialog says
+  what is lost (a browser-only board is gone) and offers «Kopie herunterladen» for every board. The last board cannot be removed.
+- **D77** A board is renamed in its settings (the name lives in its file); the directory keeps a copy of the name for the switcher.
+- **D78** File handles are also kept for the session per board, so switching works where the browser cannot store a handle.
+- **D79** The local MCP program still serves one board file per entry; WebMCP works on the board that is open in the tab.
+
+Choices of v0.9.1:
+
+- **D80** (owner) Alt+1 … 9 switches to the board at that position, Alt+0 opens the switcher (as in NoNotes; by `code`, so
+  independent of the keyboard layout). Not while a dialog is open. Chrome on Linux uses Alt+1 … 8 for its own tabs.
+- **D81** (owner) Connection stability as in NoNotes 4.4.0/4.6.0 and SteeringBoard NW2: 8 s time limit per file call, one write per
+  file, silent retries (0.5/1/2/4/8 s, then a calm bar and every 30 s), the browser copy first, automatic reconnect every 15 s
+  and on focus/online, rolling backup, hold on mass loss (at least 3 saved cards, fewer than a quarter left).
+- **D82** Not taken over: merging two versions (needs stable ids per card across files; today a conflict asks which version to
+  keep and backs up the other), the stop screen with several ways out, the fast read-only start with a progress bar.
+- **D83** Bug of v0.9.0: a look into the file of the open board that was still running when a new board was created wrote that
+  file's content into the new board. Every late result is now checked against the board it was started for; a test reproduces it.
+
 ## Not verified by tests
 
 WebMCP is tested against a stand-in for `document.modelContext`, not against a real browser agent; the names of that interface
 are still a draft (the core's `webmcp.js` encapsulates them). The MCP program is tested over stdio with JSON-RPC messages, not
 with a real agent client.
+
+The cross-fade itself (how it looks) is not checked, only that the theme changes, the duration is set and the page stays usable.
 
 The printed page itself (paper size, page breaks) is not checked, only the print document and that the page shows nothing else in
 print media.
@@ -197,6 +247,12 @@ The workflow «Veröffentlichen (GitHub Pages)» has not run yet; it needs the P
 The workflow «Paketieren» has not run on GitHub yet (it needs to be on the default branch for a manual start, or a tag); its
 script `tools/package.cjs` is run and the ZIP unpacked and compared locally.
 
+
+Several boards with real files (the browser's permission prompt per file after a restart) are tested with the in-memory file
+stub only. Two tabs on different boards are tested; two tabs removing or reordering boards at the same time are not.
+
+A real network drive or a real network change (WLAN to LAN) is not tested; the time limit, the retries and the reconnect are
+tested with a file stub that hangs, fails and recovers.
 
 Reconnecting a remembered file after a restart (the browser's permission prompt for a real file handle) cannot be automated; the
 tests replace the File System Access API with in-memory files, whose handles the page keeps for the session only.

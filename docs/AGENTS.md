@@ -88,7 +88,7 @@ zeigt die Einträge für Claude Code, VS Code, Claude Desktop und Copilot CLI zu
 node agent/followup-mcp.cjs --file <Board-Datei> [--author <Name>] [--read-only] [--create] [--verbose]
 ```
 
-- `--file`: die Board-Datei («Board ▾ › Board-Datei anlegen…»). Ein Board ist eine Datei; für ein weiteres Board ein weiterer
+- `--file`: die Board-Datei («Datei ▾ › Board-Datei anlegen…»). Ein Board ist eine Datei; für ein weiteres Board ein weiterer
   Eintrag beim Agenten.
 - `--author`: dein Name; im Verlauf steht dann «<Name> (Agent)».
 - `--read-only`: nur die lesenden Werkzeuge. `--create`: legt ein leeres Board an, wenn die Datei fehlt.

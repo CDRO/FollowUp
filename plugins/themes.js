@@ -1,5 +1,5 @@
 /* FollowUp – Erweiterung «Themes»: 52 Farbwelten für das Board, je mit einem Hintergrund hinter den Spalten.
-   Ein- und ausschalten unter Board ▾ › Erweiterungen…; die Auswahl steht unter Board ▾ › Darstellung….
+   Ein- und ausschalten unter Ansicht ▾ › Erweiterungen…; die Auswahl steht unter Ansicht ▾ › Darstellung….
 
    Ein Theme setzt die Farben der Seite (colors) und den Hintergrund des Boards (background). Es hat eine feste Fassung
    (scheme: hell oder dunkel). FollowUp nimmt ein Theme nur an, wenn es lesbar bleibt: Text auf Fläche, Spalten und allen
@@ -276,8 +276,8 @@
     names: { de: 'Themes', en: 'Themes' },
     version: '1.3.0',
     api: 1,
-    description: '52 Farbwelten mit Hintergrund für das Board. Auswahl unter Board ▾ › Darstellung….',
-    descriptions: { en: '52 colour worlds with a background for the board. Choose one under Board ▾ › Appearance….' },
+    description: '52 Farbwelten mit Hintergrund für das Board. Auswahl unter Ansicht ▾ › Darstellung….',
+    descriptions: { en: '52 colour worlds with a background for the board. Choose one under View ▾ › Appearance….' },
     activate(ctx) { ctx.themes.add(THEMES); },
     deactivate() { /* die Seite nimmt die Themes dieser Erweiterung selbst wieder weg */ },
   });

@@ -59,7 +59,44 @@
 
   function setMode(next) { write(KEY_MODE, MODES.includes(next) && next !== 'system' ? next : null); apply(); }
   function setAccent(id) { if (id !== accent) { accent = id; apply(); } }
-  function choose(id) { write(KEY_THEME, id && themes.has(id) ? id : null); apply(); }
+  /** Wählt ein Theme (null: keines). options.transition (Millisekunden): weich überblenden statt hart wechseln. Die Farben
+   *  gleiten, weil board.css die Farbvariablen als Farben anmeldet (@property) und die Klasse theme-fading ihnen einen Übergang
+   *  gibt; der Hintergrund des Boards blendet über eine Ebene mit dem alten Hintergrund, die verschwindet. Die Seite bleibt
+   *  dabei bedienbar (anders als mit der View Transition des Browsers, die Klicks schluckt). Wer im System «Bewegung
+   *  reduzieren» gesetzt hat, bekommt den harten Wechsel. */
+  let fadeTimer = null;
+  function endFade() {
+    if (fadeTimer != null) global.clearTimeout(fadeTimer);
+    fadeTimer = null;
+    document.documentElement.classList.remove('theme-fading');
+    for (const old of document.querySelectorAll('.theme-fade-layer')) old.remove();
+  }
+  function choose(id, options) {
+    const run = () => { write(KEY_THEME, id && themes.has(id) ? id : null); apply(); };
+    const ms = Math.max(0, Math.min(10000, Number(options && options.transition) || 0));
+    const calm = global.matchMedia && global.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    endFade();
+    if (!ms || calm) { run(); return; }
+    const root = document.documentElement;
+    root.style.setProperty('--theme-fade', ms + 'ms');
+    const board = document.querySelector('.board');
+    let layer = null;
+    if (board) {
+      const cs = global.getComputedStyle(board);
+      const box = board.getBoundingClientRect();
+      layer = document.createElement('div');
+      layer.className = 'theme-fade-layer';
+      layer.setAttribute('aria-hidden', 'true');
+      for (const key of ['backgroundColor', 'backgroundImage', 'backgroundSize', 'backgroundPosition', 'backgroundRepeat']) layer.style[key] = cs[key];
+      Object.assign(layer.style, { left: box.left + 'px', top: box.top + 'px', width: box.width + 'px', height: box.height + 'px' });
+      board.prepend(layer);
+    }
+    root.classList.add('theme-fading');
+    void root.offsetWidth; // der Übergang gilt ab jetzt, vor dem Wechsel
+    run();
+    if (layer) global.requestAnimationFrame(() => { layer.style.opacity = '0'; });
+    fadeTimer = global.setTimeout(endFade, ms + 80);
+  }
 
   /** Eine Erweiterung bietet Themes an. Jedes wird geprüft (Form, Lesbarkeit); ein abgelehntes kommt nicht in die Auswahl.
    *  Ergibt [{ id, error }] der abgelehnten. */

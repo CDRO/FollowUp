@@ -17,6 +17,7 @@
   let board = null;
   let noteTimer = null;
   let pluginsReady = false;
+  const pluginSettings = new Map(); // Kennung → Funktion, die die Einstellungen der Erweiterung öffnet (ctx.settings)
   let filter = { q: '', person: null, tag: null, due: '', priority: '', blocked: false }; // Suche und Filter: gelten für die Ansicht und den Druck, nicht für die Daten
   const banners = new Map();
 
@@ -39,10 +40,12 @@
     storage.classList.toggle('connected', s.connected);
     storage.classList.toggle('pending', !s.connected);
     storage.title = s.connected ? t('Das Board wird in diese Datei geschrieben und liegt zusätzlich als Kopie im Browser ({speicher}).', { speicher: s.store })
-      : t('Das Board liegt als Kopie im Browser ({speicher}). Mit «Board ▾ › Board-Datei anlegen…» kommt es in eine Datei.', { speicher: s.store });
-    if (noteTimer && (s.error || s.conflict)) { clearTimeout(noteTimer); noteTimer = null; } // das Wichtige verdrängt die kurze Meldung
+      : t('Das Board liegt als Kopie im Browser ({speicher}). Mit «Datei ▾ › Board-Datei anlegen…» kommt es in eine Datei.', { speicher: s.store });
+    if (noteTimer && (s.error || s.conflict || s.held)) { clearTimeout(noteTimer); noteTimer = null; } // das Wichtige verdrängt die kurze Meldung
     if (!noteTimer) {
-      if (s.error) setStatus(t('Nicht gespeichert'), 'error');
+      if (s.held) setStatus(t('Nicht gespeichert: bitte entscheiden (Leiste oben)'), 'error');
+      else if (s.retrying) setStatus(s.connected ? t('Im Browser gespeichert, noch nicht in der Datei – wird weiter versucht') : t('Noch nicht gespeichert – wird weiter versucht'), 'dirty');
+      else if (s.error) setStatus(t('Nicht gespeichert'), 'error');
       else if (s.saving) setStatus(t('Speichert …'), 'saving');
       else if (s.conflict) setStatus(t('Wartet auf deine Wahl'), 'error');
       else if (s.unsaved) setStatus(s.pending ? t('Im Browser gespeichert, noch nicht in der Datei') : t('Ungespeichert'), 'dirty');
@@ -50,7 +53,7 @@
     }
     $('disconnectBtn').hidden = !(s.connected || s.pending);
     $('createFileBtn').hidden = !s.fileSupported;
-    document.body.dataset.saved = String(!s.saving && !s.unsaved && !s.error);
+    document.body.dataset.saved = String(!s.saving && !s.unsaved && !s.error && !s.retrying && !s.held);
     drawFileHint(s);
   }
 
@@ -249,7 +252,17 @@
       themes: {
         add: list => Theme.add(entry.id, list),
         remove: () => Theme.removeOwner(entry.id),
+        list: () => Theme.list().map(x => ({ id: x.id, label: x.label, scheme: x.scheme })),
+        active: () => (Theme.active() ? Theme.active().id : null),
+        choose: (id, options) => Theme.choose(id, options),
+        onChange: fn => Theme.onChange(fn),
       },
+      storage: {
+        get: key => { try { const raw = global.localStorage.getItem(`followup.plugin.${entry.id}.${key}`); return raw == null ? null : JSON.parse(raw); } catch (e) { return null; } },
+        set: (key, value) => { try { if (value == null) global.localStorage.removeItem(`followup.plugin.${entry.id}.${key}`); else global.localStorage.setItem(`followup.plugin.${entry.id}.${key}`, JSON.stringify(value)); } catch (e) { /* gilt dann für die Sitzung */ } },
+      },
+      settings: fn => { if (typeof fn === 'function') pluginSettings.set(entry.id, fn); else pluginSettings.delete(entry.id); },
+      ui: { el, dialog: UI.dialog, field: UI.field, option: UI.option, confirm: UI.confirm },
       on: (event, fn) => Plugins.on(entry.id, event, fn),
       getBoard: () => backend.getBoard(),
       notify: text => notify(String(text)),
@@ -260,14 +273,48 @@
     if (pluginsReady) Plugins.emit(event, data).catch(e => global.console.warn(e));
   }
 
+  /** Die Datei im Ordner plugins/, die die Erweiterung mit dieser Kennung bringt (aus dem Verzeichnis oder schon geladen). */
+  function pluginFile(id) {
+    const known = Plugins.available().find(a => a.id === id) || Plugins.all().find(p => p.id === id);
+    return known ? known.file : null;
+  }
+  /** Kennungen, die die Erweiterung in dieser Datei braucht (requires). */
+  function pluginNeeds(file) {
+    const loaded = Plugins.all().find(p => p.file === file);
+    if (loaded && loaded.def) return Plugins.requiresOf(loaded.def);
+    const listed = Plugins.available().find(a => a.file === file);
+    return listed ? listed.requires || [] : [];
+  }
+  /** Die gewählten Dateien so, dass jede nach dem kommt, was sie braucht; was fehlt, kommt dazu. */
+  function withNeeds(files) {
+    const out = [];
+    const add = (file, seen) => {
+      if (out.includes(file) || seen.includes(file)) return;
+      for (const id of pluginNeeds(file)) { const dep = pluginFile(id); if (dep) add(dep, seen.concat([file])); }
+      out.push(file);
+    };
+    for (const f of files) add(f, []);
+    return out;
+  }
+
   async function startPlugins() {
-    await Plugins.loadAll(chosenPlugins());
+    const chosen = withNeeds(chosenPlugins());
+    await Plugins.loadAll(chosen);
     await Plugins.activateAll(pluginContext);
     pluginsReady = true;
     emit('ready', { board });
   }
 
+  /** Schaltet eine Erweiterung ein oder aus. Ein: was sie braucht (requires), kommt zuerst mit. Aus: was sie braucht hat,
+   *  geht mit aus. Ergibt ihren Eintrag. */
   async function setPlugin(file, on) {
+    if (on) {
+      for (const id of pluginNeeds(file)) { const dep = pluginFile(id); if (dep && dep !== file && !pluginOn(dep)) await setPlugin(dep, true); }
+    } else {
+      const entry = Plugins.all().find(p => p.file === file);
+      const id = entry && entry.id ? entry.id : (Plugins.available().find(a => a.file === file) || {}).id;
+      if (id) for (const other of chosenPlugins()) if (other !== file && pluginNeeds(other).includes(id)) await setPlugin(other, false);
+    }
     const list = chosenPlugins().filter(f => f !== file);
     if (on) list.push(file);
     storePlugins(list);
@@ -277,10 +324,11 @@
       else await Plugins.activate(entry, pluginContext);
     } else if (entry) {
       Plugins.disable(entry);
-      if (entry.id) Theme.removeOwner(entry.id);
+      if (entry.id) { Theme.removeOwner(entry.id); pluginSettings.delete(entry.id); }
     }
     return Plugins.all().find(p => p.file === file) || null;
   }
+  const pluginOn = file => { const e = Plugins.all().find(p => p.file === file); return !!e && (e.status === 'active' || e.status === 'loaded' || e.fixed); };
 
   function pluginState(entry) {
     if (!entry) return '';
@@ -303,11 +351,16 @@
         const box = el('input', { type: 'checkbox', checked: fixed || chosen.includes(k.file), disabled: fixed, 'data-plugin': k.file });
         box.addEventListener('change', () => guard(async () => { await setPlugin(k.file, box.checked); draw(); }));
         const state = pluginState(entry);
-        return el('label', { class: 'option plugin-option' }, box, el('span', null,
+        const names = id => { const a = known.find(x => x.id === id); return a ? a.name : id; };
+        const needs = (k.requires && k.requires.length ? k.requires : (entry && entry.def ? Plugins.requiresOf(entry.def) : []));
+        const opener = entry && entry.id && entry.status === 'active' ? pluginSettings.get(entry.id) : null;
+        return el('div', { class: 'plugin-row' }, el('label', { class: 'option plugin-option' }, box, el('span', null,
           el('span', { class: 'plugin-name', text: (entry && entry.valid ? entry.name : k.name) + (k.version ? ' ' + k.version : '') }),
           (entry && entry.valid ? entry.description : k.description) ? el('small', { text: entry && entry.valid ? entry.description : k.description }) : null,
           el('small', { class: 'plugin-file', text: fixed ? t('{datei} (fest eingebaut)', { datei: k.file }) : k.file }),
-          state ? el('small', { class: 'form-error', text: state }) : null));
+          needs.length ? el('small', { class: 'plugin-needs', text: t('Braucht: {namen}. Wird mit eingeschaltet; ohne sie geht auch diese aus.', { namen: needs.map(names).join(', ') }) }) : null,
+          state ? el('small', { class: 'form-error', text: state }) : null)),
+          opener ? el('button', { type: 'button', class: 'small', 'data-settings': entry.id, text: t('Einstellungen…'), on: { click: () => guard(async () => { await opener(); }) } }) : null);
       }) : [el('p', { class: 'hint', text: t('Im Ordner «plugins» liegt keine Erweiterung.') })]));
     };
     draw();
@@ -357,7 +410,7 @@
       hint.textContent = active
         ? (active.scheme === 'dark' ? t('Dieses Theme ist dunkel; «Hell / Dunkel» gilt wieder, wenn kein Theme gewählt ist.') : t('Dieses Theme ist hell; «Hell / Dunkel» gilt wieder, wenn kein Theme gewählt ist.'))
         : (Theme.list().length ? t('Ein Theme setzt die Farben und den Hintergrund des Boards. Die Farben der Karten, Spalten und Bahnen bleiben.')
-          : t('Themes kommen aus der Erweiterung «Themes»: «Board ▾ › Erweiterungen…».'));
+          : t('Themes kommen aus der Erweiterung «Themes»: «Ansicht ▾ › Erweiterungen…».'));
       for (const m of modes) m.querySelector('input').disabled = !!active;
     }
     const themes = Theme.list();
@@ -378,11 +431,15 @@
   // ---------- Menü, Tasten, Sprache ----------
 
   function setupMenu() {
-    const menuBtn = $('menuBtn');
-    const menu = $('menu');
-    menuBtn.addEventListener('click', () => UI.toggleMenu(menuBtn, menu));
+    // die Menüleiste: jedes Menü ist ein Knopf mit seinem Feld
+    for (const node of document.querySelectorAll('.menubar .menu')) {
+      const button = node.querySelector('button[aria-haspopup]');
+      const panel = node.querySelector('.menu-panel');
+      button.addEventListener('click', () => UI.toggleMenu(button, panel));
+    }
+    $('boardNameBtn').addEventListener('click', () => guard(boardMenu));
     const item = (id, fn) => $(id).addEventListener('click', () => { UI.closeMenus(); guard(fn); });
-    item('newBoardBtn', async () => { if (await Dialogs.newBoard(dialogCtx)) notify(t('Neues Board angelegt.')); });
+    item('newBoardBtn', newBoard);
     item('structureBtn', pickStructure);
     item('templateBtn', pickTemplate);
     item('reviewBtn', () => Dialogs.review(dialogCtx, board));
@@ -395,16 +452,76 @@
     item('exportBtn', () => Dialogs.exportBoard(dialogCtx, board));
     item('settingsBtn', async () => { if (await Dialogs.settings(dialogCtx, board)) await refresh(); });
     item('createFileBtn', async () => { if (await shell.createFile()) notify(t('Das Board liegt jetzt in der Datei «{datei}».', { datei: shell.state().fileName })); });
-    item('openFileBtn', async () => { if (await shell.openFile()) notify(t('Board geöffnet.')); });
+    item('openFileBtn', openBoardFile);
     item('disconnectBtn', async () => { await shell.disconnect(); notify(t('Dateiverbindung getrennt. Das Board liegt weiter im Browser.')); });
     item('downloadBtn', () => shell.downloadCopy());
     item('backupsBtn', () => Dialogs.backups(dialogCtx));
     item('appearanceBtn', appearanceDialog);
     item('pluginsBtn', pluginsDialog);
-    item('helpBtn', openHelp);
+    $('helpBtn').addEventListener('click', openHelp);
     $('addColumnBtn').addEventListener('click', viewCtx.addColumn);
-    $('boardNameBtn').addEventListener('click', () => guard(async () => { if (await Dialogs.settings(dialogCtx, board)) await refresh(); }));
     $('helpCloseBtn').addEventListener('click', () => $('helpDialog').close());
+  }
+
+  // ---------- Mehrere Boards: Auswahl am Namen, verwalten ----------
+
+  const newBoard = async () => { if (await Dialogs.newBoard(dialogCtx)) notify(t('Neues Board angelegt.')); };
+  const openBoardFile = async () => { if (await shell.openFile()) notify(t('Board geöffnet.')); };
+  const boardLabel = b => b.name || t('Unbenanntes Board');
+
+  /** Die Auswahl am Namen des Boards: alle Boards dieses Browsers, dazu neu anlegen, öffnen, verwalten. */
+  async function boardMenu() {
+    const button = $('boardNameBtn');
+    if (button.getAttribute('aria-expanded') === 'true') { UI.closeMenus(); return; }
+    const list = await shell.boards();
+    const panel = el('div', { class: 'menu-panel board-list', role: 'menu', id: 'boardList' },
+      list.map((b, index) => el('button', { type: 'button', role: 'menuitemradio', 'aria-checked': String(b.current), class: 'board-item' + (b.current ? ' current' : ''), 'data-board': b.id,
+        on: { click: () => { UI.closeMenus(); guard(async () => { if (!b.current) await shell.switchBoard(b.id); }); } } },
+        el('span', { class: 'board-check', 'aria-hidden': 'true', text: b.current ? '✓' : '' }),
+        el('span', { class: 'board-item-name', text: boardLabel(b) }),
+        index < 9 ? el('span', { class: 'key', text: `Alt+${index + 1}` }) : null,
+        b.fileName ? el('span', { class: 'board-item-file', text: b.fileName }) : null)),
+      el('div', { class: 'sep', role: 'separator' }),
+      el('button', { type: 'button', role: 'menuitem', id: 'switchNewBtn', text: t('Neues Board…'), on: { click: () => { UI.closeMenus(); guard(newBoard); } } }),
+      el('button', { type: 'button', role: 'menuitem', id: 'switchOpenBtn', text: t('Board-Datei öffnen…'), on: { click: () => { UI.closeMenus(); guard(openBoardFile); } } }),
+      el('button', { type: 'button', role: 'menuitem', id: 'manageBoardsBtn', text: t('Boards verwalten…'), on: { click: () => { UI.closeMenus(); guard(manageBoards); } } }));
+    button.parentNode.append(panel);
+    UI.toggleMenu(button, panel, true);
+  }
+
+  /** «Boards verwalten»: ordnen, eine Kopie herunterladen, aus diesem Browser entfernen. */
+  async function manageBoards() {
+    const list = el('ul', { class: 'manage-list board-manage' });
+    const error = el('p', { class: 'hint form-error', role: 'alert' });
+    const run = async fn => {
+      error.textContent = '';
+      try { await fn(); } catch (e) { error.textContent = UI.errorText(e); }
+      await draw();
+    };
+    const remove = async b => {
+      const text = b.fileName
+        ? t('Das Board «{board}» aus diesem Browser entfernen? Seine Datei «{datei}» bleibt, wo sie ist; mit «Board-Datei öffnen…» kommt es zurück.', { board: boardLabel(b), datei: b.fileName })
+        : t('Das Board «{board}» entfernen? Es liegt nur in diesem Browser und in keiner Datei: Es ist danach weg, mit seinen Sicherungen. Lade vorher eine Kopie herunter, wenn du es behalten willst.', { board: boardLabel(b) });
+      if (await UI.confirm(text, t('Entfernen'), { danger: true, title: t('Board entfernen') })) await shell.removeBoard(b.id);
+    };
+    const draw = async () => {
+      const items = await shell.boards();
+      list.replaceChildren(...items.map((b, i) => el('li', { 'data-board': b.id },
+        el('span', { class: 'board-manage-name' }, el('strong', { text: boardLabel(b) }),
+          el('small', { text: b.current ? (b.fileName ? t('offen · Datei: {datei}', { datei: b.fileName }) : t('offen · nur in diesem Browser')) : (b.fileName ? t('Datei: {datei}', { datei: b.fileName }) : t('Nur in diesem Browser')) })),
+        el('button', { type: 'button', class: 'small ghost', title: t('Nach oben'), 'aria-label': t('Nach oben'), disabled: i === 0, text: '↑', on: { click: () => run(() => shell.moveBoard(b.id, i - 1)) } }),
+        el('button', { type: 'button', class: 'small ghost', title: t('Nach unten'), 'aria-label': t('Nach unten'), disabled: i === items.length - 1, text: '↓', on: { click: () => run(() => shell.moveBoard(b.id, i + 1)) } }),
+        el('button', { type: 'button', class: 'small', text: t('Kopie herunterladen'), on: { click: () => run(() => shell.downloadBoard(b.id)) } }),
+        el('button', { type: 'button', class: 'small danger', text: t('Entfernen'), disabled: items.length < 2, title: items.length < 2 ? t('Das letzte Board bleibt.') : null, on: { click: () => run(() => remove(b)) } }))));
+    };
+    await draw();
+    await UI.dialog({
+      title: t('Boards verwalten'),
+      lead: t('Die Boards dieses Browsers. Jedes hat seine eigene Kopie im Browser, seine eigene Datei und seine eigenen Sicherungen. Umbenannt wird ein Board in seinen Einstellungen.'),
+      cancelLabel: t('Schliessen'), onSubmit: null, wide: true,
+      body: [list, error],
+    });
+    await refresh();
   }
 
   function openHelp() {
@@ -419,6 +536,20 @@
         ev.preventDefault(); // Ctrl+P druckt das Board als Dokument, nicht die Seite, wie sie ist
         guard(() => global.FollowUpPrint.print(board, { filter }));
         return;
+      }
+      // Alt+1 … 9: das Board an dieser Stelle der Auswahl; Alt+0: die Auswahl öffnen (über ev.code, unabhängig vom Tastaturlayout)
+      if (ev.altKey && !ev.ctrlKey && !ev.metaKey && !ev.shiftKey && !document.querySelector('dialog[open]')) {
+        const digit = /^(?:Digit|Numpad)([0-9])$/.exec(ev.code || '');
+        if (digit) {
+          ev.preventDefault();
+          UI.closeMenus();
+          guard(async () => {
+            if (digit[1] === '0') { await boardMenu(); return; }
+            const target = (await shell.boards())[Number(digit[1]) - 1];
+            if (target && !target.current) await shell.switchBoard(target.id);
+          });
+          return;
+        }
       }
       const typing = ev.target instanceof HTMLElement && ev.target.closest('input, textarea, select, dialog');
       if (typing || ev.ctrlKey || ev.metaKey || ev.altKey) return;

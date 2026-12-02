@@ -1,5 +1,5 @@
 /* FollowUp – Erweiterungen (Plugins). Kopie von vendor/nonotes/packages/core/plugins.js (NoNotes v4.8.0), angepasst: global
-   FollowUpPlugins, eigene Ereignisse (ready, board:replaced, board:rendered). Liste aller Kopien: tools/SYNC.md.
+   FollowUpPlugins, eigene Ereignisse (ready, board:replaced, board:rendered), requires (Abhängigkeiten, requiresOf). Liste aller Kopien: tools/SYNC.md.
    Verzeichnis, Lader und Ereignisse; die Anbindung an die Oberfläche steht in packages/ui/app.js. Beschreibung für Autoren: docs/PLUGINS.md
 
    Eine Erweiterung ist eine Skriptdatei im Ordner plugins/ neben der App. Die Datenbankdatei liefert nie Programmtext:
@@ -74,8 +74,14 @@
       available.push({
         file, id: str(e.id), name: localized(e.names, str(e.name) || file), version: str(e.version),
         api: Number.isInteger(e.api) ? e.api : null, description: localized(e.descriptions, str(e.description)), theme: !!e.theme,
+        requires: requiresOf(e), // FollowUp: Kennungen der Erweiterungen, die diese braucht
       });
     }
+  }
+
+  /** FollowUp: requires einer Erweiterung (register() oder Verzeichnis) als Liste gültiger Kennungen. */
+  function requiresOf(def) {
+    return (def && Array.isArray(def.requires) ? def.requires : []).filter(x => typeof x === 'string' && ID_RE.test(x));
   }
 
   function entryFor(file, fixed) {
@@ -301,7 +307,7 @@
 
   global.FollowUpPlugins = {
     API, EVENTS, THEME_VARS,
-    list, catalog, register, loadAll, load, activateAll, activate, disable, on, emit, themeCss, cleanFile,
+    list, catalog, register, requiresOf, loadAll, load, activateAll, activate, disable, on, emit, themeCss, cleanFile,
     all: () => plugins.slice(),
     available: () => available.map(a => Object.assign({}, a)),
     /** Hilfetexte der eingeschalteten Erweiterungen in der Sprache lang: [{ id, name, text }] */

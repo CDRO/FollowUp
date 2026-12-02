@@ -7,7 +7,7 @@ Gerät. Kein Server, keine Installation, nichts verlässt das Gerät.
 Technisch steht FollowUp auf derselben Grundlage wie SteeringBoard und NoNotes: reines HTML, CSS und JavaScript ohne Framework
 und ohne Bündler, SQLite über sql.js, der NoNotes-Kern als Git-Submodul.
 
-## Stand: v0.7.2
+## Stand: v0.9.1
 
 - **Board, Spalten, Karten:** Spalten anlegen, benennen, ordnen (Menü oder ziehen), löschen; Karten im Feld unten in der Spalte
   anlegen (Titel, Enter), öffnen, beschreiben, mit der Maus ziehen oder mit `Alt` + Pfeilen verschieben.
@@ -31,7 +31,8 @@ und ohne Bündler, SQLite über sql.js, der NoNotes-Kern als Git-Submodul.
 - **Farben:** Hauptfarbe des Boards (die acht Farben von NoNotes), Farbe je Spalte und Bahn, sechzehn Kartenfarben – von Hand
   oder nach Bahn, Priorität, Person. Die Schrift behält ihre Farbe; der Kontrast jeder Farbe ist geprüft.
 - **Darstellung und Themes:** Hell, Dunkel oder wie das System; 52 Themes mit Hintergrund für das Board. Die Themes sind eine
-  **Erweiterung**, die sich ausschalten lässt; eigene Erweiterungen und Themes beschreibt [docs/PLUGINS.md](docs/PLUGINS.md).
+  **Erweiterung**, die sich ausschalten lässt; eigene Erweiterungen und Themes beschreibt [docs/PLUGINS.md](docs/PLUGINS.md). Die Erweiterung
+  «Theme-Wechsler» wechselt in einem Intervall zwischen Themes und blendet weich über.
 - **Tags:** Stichworte des Boards mit Farbe, beliebig viele je Karte; im Dialog der Karte ankreuzen oder gleich neu anlegen,
   auf der Karte sichtbar, im Filter, in Suche, Export und Verlauf; Karten lassen sich nach Tag einfärben.
 - **Suche und Filter:** die Leiste über dem Board sucht in Titel, Beschreibung, Personen und Tags und filtert nach Person, Tag,
@@ -50,13 +51,19 @@ und ohne Bündler, SQLite über sql.js, der NoNotes-Kern als Git-Submodul.
   Limiten und Verträgen; «Board prüfen…» mit Hinweisen zum Aufbau; «Struktur ohne Karten herunterladen» als Vorlage zum Weitergeben.
 - **WIP-Limiten** je Spalte: der Spaltenkopf zeigt Stand und Limite, eine überfüllte Spalte wird rot. Je Board wählbar:
   *hinweisen* oder *durchsetzen* (in eine volle Spalte kommt keine Karte).
-- **Ein Board je Datei:** «Board ▾ › Board-Datei anlegen…» legt die `.sqlite`-Datei an; danach schreibt FollowUp jede Änderung
+- **Mehrere Boards:** der Name des Boards oben ist die Auswahl: zwischen Boards wechseln, ein neues anlegen, eine Board-Datei
+  dazu öffnen, die Liste verwalten. Jedes Board hat seine eigene Datei und seine eigenen Sicherungen; jeder Tab zeigt sein
+  eigenes Board (`#b=…` in der Adresse). Die Menüleiste teilt die Befehle in «Board ▾», «Datei ▾» und «Ansicht ▾».
+- **Stabil auch auf dem Netzlaufwerk:** antwortet die Datei nicht, arbeitet man in der Kopie im Browser weiter; das Speichern
+  wird still wiederholt und die Datei von selbst wieder verbunden. Dazu eine rollende Sicherung und ein Halt, bevor fast alle
+  Karten auf einmal verschwinden. `Alt` + `1` … `9` wechselt das Board.
+- **Ein Board je Datei:** «Datei ▾ › Board-Datei anlegen…» legt die `.sqlite`-Datei an; danach schreibt FollowUp jede Änderung
   hinein (Chrome, Edge). Zusätzlich liegt das offene Board als Kopie im Browser. Ändert ein anderes Programm die Datei, wird neu
   geladen; bei gleichzeitigen eigenen Änderungen wird gefragt, nie ungefragt überschrieben.
 - **Struktur eines anderen Boards übernehmen:** Spalten samt Unterstatus, Limiten, Verträge und der Umgang mit Limiten kommen aus einer anderen Board-Datei,
   **ohne deren Karten**. Hat das eigene Board schon Spalten, wird jede bestehende Spalte (und jeder Unterstatus) einer neuen zugeordnet; dorthin kommen
   ihre Karten. Ohne vollständige Zuordnung wird nichts übernommen, keine Karte geht verloren. Auch ein neues Board kann so
-  beginnen («Board ▾ › Neues Board…»).
+  beginnen («Datei ▾ › Neues Board…»).
 - Deutsch (Schweiz) und Englisch, hell und dunkel, Hilfe mit `F1`.
 
 Was als Nächstes kommen kann, steht in `docs/plan/README.md`.

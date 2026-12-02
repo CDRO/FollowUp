@@ -1,6 +1,6 @@
 /* FollowUp – Erweiterungen, die immer geladen werden.
    Normalerweise braucht es diese Datei nicht: Die Erweiterungen im Ordner plugins/ stehen im Dialog
-   «Board ▾ › Erweiterungen…» und werden dort ein- und ausgeschaltet; die Wahl merkt sich der Browser. Eigene Dateien
+   «Ansicht ▾ › Erweiterungen…» und werden dort ein- und ausgeschaltet; die Wahl merkt sich der Browser. Eigene Dateien
    legst du in diesen Ordner und gibst im Dialog ihren Namen ein («Weitere Datei laden»).
 
    Wer eine Erweiterung fest einbauen will (immer geladen, ohne Schalter), trägt sie hier ein, relativ zu diesem Ordner

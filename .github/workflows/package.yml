@@ -39,6 +39,7 @@ jobs:
         uses: actions/setup-node@v5
         with:
           node-version: 22
+          cache: npm # die heruntergeladenen Pakete bleiben zwischen den Läufen (Schlüssel: package-lock.json)
 
       # Der Build kopiert die Dateien des Pakets nonotes-editor (devDependency); mehr braucht er nicht (Playwright lädt dabei
       # keinen Browser).
