@@ -431,9 +431,10 @@ button.primary.danger-solid { background: var(--danger); color: var(--accent-con
 .topbar { flex-wrap: wrap; row-gap: 6px; }
 .topbar .menu { position: relative; }
 .menubar { display: flex; align-items: center; gap: 2px; margin-left: auto; }
-.menubar > .menu > button, .help-btn { background: transparent; border-color: transparent; padding: 6px 10px; }
-.menubar > .menu > button:hover, .menubar > .menu > button[aria-expanded="true"], .help-btn:hover { background: var(--hover); }
-.help-btn { font-weight: 700; min-width: 34px; }
+.menubar > .menu > button { background: transparent; border-color: transparent; padding: 6px 10px; }
+.menubar > .menu > button:hover, .menubar > .menu > button[aria-expanded="true"] { background: var(--hover); }
+.help-btn { background: transparent; border-color: transparent; font-weight: 700; padding: 0; width: 28px; min-width: 28px; height: 28px; line-height: 1; display: grid; place-items: center; }
+.help-btn:hover { background: var(--hover); }
 .topbar #addColumnBtn { margin-left: 8px; }
 .board-switch .board-name { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--border); }
 .board-switch .menu-panel { left: 0; right: auto; min-width: 280px; max-width: min(92vw, 460px); max-height: 70vh; overflow-y: auto; }
