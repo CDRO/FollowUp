@@ -1,0 +1,16 @@
+{
+  "id": "local",
+  "description": "Alles im Browser, ein Board je SQLite-Datei auf dem eigenen Gerät.",
+  "scripts": [
+    "@nonotes/vendor/sql.js/sql-asm.js",
+    "@core/packages/data/db.js",
+    "@core/packages/store-local/storage.js",
+    "@core/packages/store-local/backend-local.js",
+    "@core/packages/store-local/local-shell.js",
+    "edition.js"
+  ],
+  "helpStorage": "help-storage.html",
+  "files": ["agent/followup-mcp.cjs"],
+  "copy": { "js/nonotes/protocol.js": "@nonotes/packages/agent/protocol.js" },
+  "include": ["README.md", "NOTICE", "LICENSE", "docs", "plugins", "vendor/sql.js"]
+}

@@ -1,0 +1,185 @@
+# Plan
+
+## Where the product stands
+
+**v0.1.0 «Fundament»** (2026-12-01): a board per SQLite file; columns (create, edit, order, delete), cards (create, edit, drag,
+keyboard), WIP limits (warn or enforce), saving to the file with comparison before every write, backups, taking over the
+structure of another board with a mapping of the existing columns; German and English; tests without and with a browser.
+
+**v0.2.0** (2026-12-01): a column can be split into two sub-statuses («Doing» into «In Progress» and «Ready»), drawn under one
+head with a dashed vertical line between them, each with its own WIP limit or none (schema 2, files of schema 1 are upgraded on
+opening); the release process: `tools/package.cjs` and the workflow «Paketieren» build `FollowUp-<version>.zip` and the GitHub
+release on a tag `v*` or by hand, without tests.
+
+**v0.3.0** (2026-12-01): the card description is Markdown in the editor of the package `nonotes-editor`, with the checklist as
+tasks in the text and its progress on the card; transition contracts per lane (rules FollowUp checks, items the person confirms),
+enforced on moving (schema 3); builder tools: five shipped structures, the board check, the structure without cards as a file;
+the split column redrawn (straight divider, calmer sub-heads).
+
+**v0.4.0** (2026-12-01): due dates and people on cards, swimlanes (the board as a grid), search and filters, the history of
+the board and of each card, printing and export as Markdown and CSV (schema 4).
+
+**v0.5.0** (2026-12-01): AI agents – the tool catalog (16 tools), WebMCP in the page for the browser's agent, the local MCP
+program `agent/followup-mcp.cjs` on the board file; contracts, limits and structure are enforced for agents in the data layer.
+
+**v0.6.0** (2026-12-02): priorities (four fixed levels), blocked with a reason, card age; rules and limits per swimlane (classes
+of service, each rule from a chosen column), limit per person, swimlanes that can be switched off; colours (board accent, column,
+swimlane, sixteen card colours, colouring by swimlane, priority or person); light/dark/system; the plugin host with the plugin
+«Themes» (24 themes, 48 since v0.7.0); schema 5.
+
+**v0.7.0** (2026-12-02): tags – keywords of the board with a colour, any number per card; in the card dialog, on the card, in
+filter, search, export, history and the agent tools (`create_tag`); 24 more themes (48); schema 6.
+
+## Next packages (from the project description, in the proposed order)
+
+| Package | Content |
+| --- | --- |
+| ~~K1 Card content~~ | built in v0.3.0 |
+| ~~K2 Transition contracts~~ | built in v0.3.0 |
+| ~~K3 Builder tools~~ | built in v0.3.0 |
+| ~~K4 Project management~~ | built in v0.4.0 |
+| Ideas, not ordered | Swimlanes with their rules in the structure and in templates; a contract rule «not blocked» or «has tag»; tags in the structure; switching single swimlanes off; Images on cards; `@person` in the text; a calendar file (.ics) of the due dates; undo from the history; swimlanes in the structure; archive for done cards; cycle-time figures from the history; French and Italian. |
+| OPS | Tests in CI (the release workflow runs none, by the owner's wish); release notes per version as in SteeringBoard; the i18n tool of the core (`tools/i18n.cjs`) once there are more languages. |
+
+## Decisions
+
+Answers of the owner (2026-12-01):
+
+- **D1** Build like SteeringBoard: NoNotes as a submodule, same package structure, no frameworks.
+- **D2** Delivery is a folder (`index.html` plus `js/`, `css/`), not one self-contained file.
+- **D3** v0.1.0 is the foundation only; checklists, Markdown, contracts and builder tools follow as packages.
+- **D4** Taking over a structure **replaces** the columns; every existing column is mapped to a new one, no import without a
+  complete mapping; boards without columns take over without a mapping.
+- **D5** The submodule is pinned to NoNotes **v4.8.0** (the newest tag), not to the v4.0.0 that SteeringBoard pins.
+
+Chosen where the request was silent (smallest sensible option):
+
+- **D6** The page has exactly one board open. Another board is another file; «Neues Board…» and «Board-Datei öffnen…» replace
+  the open one (its file stays; a board that lives only in the browser asks first and leaves a backup). No «Bereiche».
+- **D7** WIP limits: per board «hinweisen» (default) or «durchsetzen». The mode belongs to the structure and is taken over with
+  it. Taking over a structure and deleting a column never fail on a limit; the overfull column is shown.
+- **D8** The mapping asks for every existing column, also empty ones, preselected by equal name, else same position.
+- **D9** The structure carries the name of its board only as origin (`structure_from`); the target keeps its own name.
+- **D10** A column can be marked as «Erledigt-Spalte» (`is_done`); nothing depends on it yet (K4 will).
+- **D11** Languages: German (source) and English. The core's other packs are not loaded, so the page is never half translated.
+- **D12** No three-way merge on a conflict with the file (SteeringBoard has one): the user chooses a version, the other stays as
+  a backup. Two tabs: the version saved last wins.
+- **D13** `nonotes-editor` is not a dependency yet; it comes with K1.
+- **D14** The other board's file is read through a plain file input, so taking over a structure works in every browser.
+
+Answers and choices of v0.2.0:
+
+- **D15** (owner) The release process is the one of SteeringBoard without the tests: a ZIP one can unpack.
+- **D16** (owner) A split column is two columns shown under one column, separated by a dashed vertical line; each can have a WIP
+  limit or not.
+- **D17** Exactly two sub-statuses, one level deep. Stored as rows of `columns` with `parent_id`, so everything that works on a
+  column (cards, limits, mapping) works on a sub-status.
+- **D18** The limit of the split column itself stays and counts both sub-statuses together; moving a card between its two
+  sub-statuses is never refused by it.
+- **D19** Splitting puts the column's cards into the left sub-status; removing the split puts the cards of both back into the
+  column (left first). A single sub-status cannot be deleted. «Erledigt-Spalte» is a property of the column, not of a sub-status.
+- **D20** Taking over a structure maps lanes (plain columns and sub-statuses) to lanes; a sub-status is named «Spalte › Unterstatus».
+- **D21** (owner, corrected 2026-12-01) The ZIP has the files at its root, without a folder `FollowUp` around them, as
+  SteeringBoard's does. The ZIP is written by `tools/package.cjs` itself, so `npm run package` gives the same file on every system without a `zip` program.
+- **D22** The workflow only runs on a tag `v*` or by hand, not on every push; release notes come from the commits.
+
+Answers and choices of v0.3.0:
+
+- **D23** (owner) The description uses NoNotes-editor; the checklist lives in the text, not in a field of its own.
+- **D24** The editor does not save by itself in the card dialog (no `onChange`): «Speichern» writes, Esc with changes asks first.
+  It opens in «Bearbeiten» without text and in «Vorschau» with text (ticking is the common action); the choice is not remembered.
+- **D25** Off in the card editor: people `@…`, questions and decisions, images (no attachment store yet), references `[[…]]`
+  (button hidden), embedded videos.
+- **D26** Checklist items inside code blocks do not count (the package's `NoNotesTasks.parse` counts them, its preview shows no
+  box there).
+- **D27** A contract belongs to a lane and governs entering it. Three checked rules (`description`, `checklist`,
+  `checklist_done`) plus up to 20 free items to confirm. Always enforced (unlike WIP limits there is no «hinweisen»): a contract
+  one can ignore is a note. It applies to moving, not to creating a card, deleting a column, splitting or taking over a structure.
+- **D28** `checklist_done` is met by a card without a checklist; «has a checklist» is its own rule, so both can be combined.
+- **D29** Splitting a column hands its contract to the left sub-status (the entry), removing the split brings that one back.
+- **D30** Builder tools are: shipped structures (also in «Neues Board» and on the empty board), the board check (hints only, it
+  changes nothing), the structure without cards as a file. No step-by-step wizard.
+- **D31** The release workflow runs `npm ci` because the build copies the editor package; `package-lock.json` is committed.
+
+Answers and choices of v0.4.0 (the owner named the eight features, nothing more):
+
+- **D32** A due date is a date without a time, one per card. «Overdue» is red except in a done column; «soon» means within seven days.
+- **D33** People are a list of names per board (no accounts, no handles); a card can have several. Deleting a person keeps the cards.
+- **D34** Swimlanes are rows across all columns; a card is in one swimlane or in none («Ohne Bahn», always the last row). WIP limits
+  count per column across all swimlanes. Swimlanes are not part of the structure and are not taken over with it.
+- **D35** With swimlanes the board is a CSS grid with `subgrid` (Chrome 117, Firefox 71, Safari 16 and newer); without swimlanes the
+  layout is unchanged.
+- **D36** Search and filter live in the page only (not in the file, not in the address). They hide cards; counters and limits keep
+  counting all cards. Printing follows the filter, export does not.
+- **D37** The history records what changed, not the old texts: a changed description is one line with the checklist's state. No undo.
+  Reordering inside a column is not recorded. The last 5000 lines are kept.
+- **D38** «Dein Name» is stored per browser (`localStorage`), as in SteeringBoard, and written into each history line.
+- **D39** Printing is a document by columns (one line per card, optionally with descriptions), not a picture of the board.
+- **D40** Export formats: Markdown and CSV with semicolons and a UTF-8 mark (opens directly in Excel in Switzerland and Germany).
+
+Answers and choices of v0.5.0:
+
+- **D41** (owner) Contract items a person confirms are blocked for agents by the API, with an error an agent understands.
+- **D42** (owner) An agent's changes are marked in the history («<Dein Name> (Agent)»).
+- **D43** (owner) WebMCP and the local MCP program, both on one catalog; neither can get around a contract.
+- **D44** The enforcement lives in `db.js` (actor of the call), not in the catalog: every way to the data goes through it.
+- **D45** «Not getting around a contract» also means for an agent: no card created in a lane with a contract (delete and recreate
+  would bypass it), no change to contracts, WIP limits or the WIP mode, no split, no removing a split, no deleting a column, no
+  taking over a structure (cards would move unchecked). Rules FollowUp checks itself (description, checklist) an agent may fulfil.
+- **D46** Not offered to agents: files, a new board, backups, printing, deleting people and swimlanes. Deleting a card is offered
+  and marked destructive.
+- **D47** The local program serves one board file per server (one board is one file); several boards are several entries.
+- **D48** A refused tool call writes nothing; the local program rereads the file after a refusal.
+
+Answers and choices of v0.6.0:
+
+- **D49** (owner) Priorities are four fixed levels: critical, high, normal, low. Shown by a mark and a bar, not by colour alone.
+- **D50** (owner) A swimlane carries its own contract in addition to the column's; every rule has «applies from column».
+- **D51** (owner) All proposed rules and limits are built: min people, due date set / not past / N days ahead, min priority, no
+  skipping, no moving back; WIP limit per swimlane, swimlane exempt from column limits, limit per person; aging mark, blocked
+  with a reason, earlier due warning per swimlane.
+- **D52** (owner) Colours: board accent (the eight NoNotes colours, stored in the file), colour per column and swimlane, sixteen
+  card colours, «colour cards by»; mode system/light/dark. Themes are a plugin that can be switched off, with 24 themes.
+- **D53** (owner) Swimlanes can be deactivated. Built as one switch for the board («Bahnen verwenden» in the swimlane dialog),
+  not per swimlane: off shows one row, and assignment, rules and limits stay stored but do not apply. Only a person switches it.
+- **D54** «In progress» for the swimlane limit, the limit per person and the aging mark means every column except the first and
+  the done columns. These limits are enforced only in the mode «durchsetzen», like column limits; in «hinweisen» they are shown.
+- **D55** A contract applies to a transition, so a person may create a card anywhere (as before); an agent may not create one
+  where a contract applies, including a swimlane's rules at that column, and may not take a card out of a swimlane with rules
+  (the swimlane is the class of the card; whoever changes it chooses the rules). This holds also while swimlanes are off.
+- **D56** The limit is checked before the contract (as in v0.3.0); a rule with an invalid number or priority is dropped.
+- **D57** Card text keeps the text colour; card fills are the highlight colours of nonotes-editor. Every fill, every accent tint
+  and every theme is tested for WCAG contrast (4.5 text, 3 faint). A theme that fails is refused when it is offered.
+- **D58** A theme gives hex colours and a background made of gradients and embedded SVG only: no network address, no CSS of its
+  own. Mode, theme and enabled plugins are per browser (`localStorage`); the accent and all colours on the board are in the file.
+- **D59** The plugin host is the core's (`packages/core/plugins.js`, a copy named `FollowUpPlugins`); the context given to a
+  plugin is FollowUp's own and small: themes, events, `getBoard`, `notify`. A person's colour is derived from their position.
+- **D60** No change of the structure format: swimlanes (and so their rules) are still not part of a structure; a column's colour is.
+- **D61** In a board with swimlanes a row is as tall as its fullest cell (`max-content`); before, rows were squeezed when the
+  board grew taller than the window.
+
+Choices of v0.7.0 (tags, more themes):
+
+- **D62** Tags belong to the board (a table, not free text per card): a name once per board (case-insensitive), a colour from the
+  sixteen card colours or none, an order. A card carries any number. Deleting a tag keeps its cards.
+- **D63** A new tag can be created right in the card dialog; it exists from then on, also if the card dialog is cancelled.
+- **D64** Tags carry no rules, so agents may create and assign them (`create_tag`); renaming, colouring, ordering and deleting are
+  not offered as tools. «Colour cards by tag» takes the first coloured tag in the order of the board.
+- **D65** Tags are not part of a structure (like people and swimlanes).
+- **D66** (owner) 24 more themes in the plugin «Themes», among them «Computer» (green on black) and «Cyberpunk»; 48 in all.
+
+## Not verified by tests
+
+WebMCP is tested against a stand-in for `document.modelContext`, not against a real browser agent; the names of that interface
+are still a draft (the core's `webmcp.js` encapsulates them). The MCP program is tested over stdio with JSON-RPC messages, not
+with a real agent client.
+
+The printed page itself (paper size, page breaks) is not checked, only the print document and that the page shows nothing else in
+print media.
+
+The workflow «Paketieren» has not run on GitHub yet (it needs to be on the default branch for a manual start, or a tag); its
+script `tools/package.cjs` is run and the ZIP unpacked and compared locally.
+
+
+Reconnecting a remembered file after a restart (the browser's permission prompt for a real file handle) cannot be automated; the
+tests replace the File System Access API with in-memory files, whose handles the page keeps for the session only.
