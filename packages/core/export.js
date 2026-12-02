@@ -48,6 +48,7 @@
     if (entry.people.length) parts.push(t('Personen: {namen}', { namen: entry.people.join(', ') }));
     if (entry.tags.length) parts.push(t('Tags: {namen}', { namen: entry.tags.join(', ') }));
     if (entry.swimlane) parts.push(t('Bahn: {bahn}', { bahn: entry.swimlane }));
+    if (entry.card.estimate != null || entry.card.spent) parts.push(entry.card.estimate != null ? t('Erfasst {erfasst} von {schaetzung}', { erfasst: R.formatDuration(entry.card.spent || 0), schaetzung: R.formatDuration(entry.card.estimate) }) : t('Erfasst {erfasst}', { erfasst: R.formatDuration(entry.card.spent || 0) }));
     if (entry.card.checklist.total) parts.push(t('Checkliste: {erledigt} von {alle} erledigt', { erledigt: entry.card.checklist.done, alle: entry.card.checklist.total }));
     return parts.join(' · ');
   }
@@ -91,9 +92,9 @@
   function toCsv(board) {
     const t = I18n.t;
     const head = [t('Karte'), t('Spalte'), t('Unterstatus'), t('Bahn'), t('Priorität'), t('Blockiert'), t('Termin'), t('Personen'), t('Tags'), t('Checkliste erledigt'), t('Checkliste Punkte'),
-      t('Beschreibung'), t('Angelegt'), t('Geändert')];
+      t('Beschreibung'), t('Angelegt'), t('Geändert'), t('Begonnen'), t('Abgeschlossen'), t('Schätzung (Minuten)'), t('Erfasst (Minuten)')];
     const rows = cards(board).map(e => [e.card.title, e.column, e.sub, e.swimlane, priorityName(e.card.priority), e.card.blocked == null ? '' : (e.card.blocked || t('Ja')), e.card.dueDate || '', e.people.join(', '), e.tags.join(', '),
-      e.card.checklist.total ? e.card.checklist.done : '', e.card.checklist.total || '', e.card.description, e.card.createdAt, e.card.updatedAt]);
+      e.card.checklist.total ? e.card.checklist.done : '', e.card.checklist.total || '', e.card.description, e.card.createdAt, e.card.updatedAt, e.card.startedAt || '', e.card.finishedAt || '', e.card.estimate != null ? e.card.estimate : '', e.card.spent || '']);
     return '﻿' + [head].concat(rows).map(r => r.map(csvField).join(';')).join('\r\n') + '\r\n';
   }
 

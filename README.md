@@ -7,7 +7,7 @@ Gerät. Kein Server, keine Installation, nichts verlässt das Gerät.
 Technisch steht FollowUp auf derselben Grundlage wie SteeringBoard und NoNotes: reines HTML, CSS und JavaScript ohne Framework
 und ohne Bündler, SQLite über sql.js, der NoNotes-Kern als Git-Submodul.
 
-## Stand: v0.9.1
+## Stand: v0.10.0
 
 - **Board, Spalten, Karten:** Spalten anlegen, benennen, ordnen (Menü oder ziehen), löschen; Karten im Feld unten in der Spalte
   anlegen (Titel, Enter), öffnen, beschreiben, mit der Maus ziehen oder mit `Alt` + Pfeilen verschieben.
@@ -33,6 +33,11 @@ und ohne Bündler, SQLite über sql.js, der NoNotes-Kern als Git-Submodul.
 - **Darstellung und Themes:** Hell, Dunkel oder wie das System; 52 Themes mit Hintergrund für das Board. Die Themes sind eine
   **Erweiterung**, die sich ausschalten lässt; eigene Erweiterungen und Themes beschreibt [docs/PLUGINS.md](docs/PLUGINS.md). Die Erweiterung
   «Theme-Wechsler» wechselt in einem Intervall zwischen Themes und blendet weich über.
+- **Ideensammlung, Kommentare, Arbeit:** eine Spalte ist der Backlog; jede Karte hält fest, wann sie daraus gezogen und wann sie
+  abgeschlossen wurde. Begonnene Karten lassen sich kommentieren; je Board einschaltbar sind Zeiterfassung («Arbeit
+  protokollieren», auch `/protocol 1h 30m` im Kommentar wie bei GitLab) und Zeitschätzungen. Eine Karte lässt sich in 2 oder N
+  Karten teilen, die Schätzung wird verteilt.
+- **Erinnerungen:** an fällige Karten, je Browser und Person, wie viele Tage im Voraus; als Mitteilung des Systems oder Leiste.
 - **Tags:** Stichworte des Boards mit Farbe, beliebig viele je Karte; im Dialog der Karte ankreuzen oder gleich neu anlegen,
   auf der Karte sichtbar, im Filter, in Suche, Export und Verlauf; Karten lassen sich nach Tag einfärben.
 - **Suche und Filter:** die Leiste über dem Board sucht in Titel, Beschreibung, Personen und Tags und filtert nach Person, Tag,
@@ -91,6 +96,11 @@ npm run build                 # dist/FollowUp
 npm run package               # dist/FollowUp-v<Version>.zip (der Inhalt von dist/FollowUp, entpackbar)
 npm test                      # Build, dann test/core.cjs (ohne Browser) und test/app.cjs (Playwright, Chromium, file://)
 ```
+
+## Automatisch mergen
+
+Ein Pull Request aus einer Branch `claude/…` dieses Repositorys wird nach `main` gemergt, sobald GitHub ihn als mergebar
+meldet (`.github/workflows/automerge.yml`); danach wird die Seite veröffentlicht. Andere PRs, Forks und Entwürfe bleiben unberührt.
 
 ## Release
 

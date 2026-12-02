@@ -759,6 +759,28 @@
       noteAddress();
     }
 
+    /** Karten mit Termin aus allen Boards dieses Browsers (das offene, wie es jetzt ist; die übrigen aus ihrer Kopie):
+     *  [{ boardId, boardName, cardId, title, dueDate, done, people: [Name…] }]. Ein Board, das sich nicht lesen lässt, fehlt. */
+    async function dueCards() {
+      const out = [];
+      for (const a of areas()) {
+        let other = null;
+        try {
+          const source = a.id === area ? db : (other = DB.open(SQL, await store.loadDb(a.id)));
+          if (!source) continue;
+          const board = DB.getBoard(source);
+          const names = new Map(board.people.map(p => [p.id, p.name]));
+          for (const col of board.columns) {
+            for (const lane of (col.subs.length ? col.subs : [col])) {
+              for (const c of lane.cards) if (c.dueDate) out.push({ boardId: a.id, boardName: board.name, cardId: c.id, title: c.title, dueDate: c.dueDate, done: col.isDone, people: c.people.map(id => names.get(id)).filter(Boolean) });
+            }
+          }
+        } catch (e) { /* dieses Board fehlt dann */ }
+        finally { if (other) { try { other.close(); } catch (e) { /* schon zu */ } } }
+      }
+      return out;
+    }
+
     /** Entfernt ein Board aus diesem Browser: Kopie, gemerkte Datei und Sicherungen. Eine Datei auf der Platte bleibt.
      *  Das letzte Board lässt sich nicht entfernen. War es das offene, wird das erste andere geöffnet. */
     async function removeBoard(id) {
@@ -914,7 +936,7 @@
       start, backend, agentBackend, state, flush, reconnect,
       createFile, openFile, newBoard, disconnect, downloadCopy, downloadStructure, downloadText, author, setAuthor,
       readStructureFile, listBackups, downloadBackup,
-      boards, switchBoard, removeBoard, moveBoard, downloadBoard,
+      boards, switchBoard, removeBoard, moveBoard, downloadBoard, dueCards,
     };
   }
 

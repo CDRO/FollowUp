@@ -45,6 +45,10 @@ remove), the menu bar («Board ▾», «Datei ▾», «Ansicht ▾», «?») ins
 browser copy, automatic reconnect, rolling backup, hold on mass loss), Alt+1…9 for boards, and the fix for a new board that
 took over the content of the open one.
 
+**v0.10.0** (2026-12-02): the backlog column per board with start and finish of every card; comments once a card has left the
+backlog; logging work with time and estimates as in GitLab (`/protocol`, `/spend`, `/estimate`), each switchable per board;
+splitting a card in 2 or N; reminders of due cards per browser; key figures prepared (`docs/plan/metrics.md`); schema 7.
+
 ## Next packages (from the project description, in the proposed order)
 
 | Package | Content |
@@ -53,6 +57,7 @@ took over the content of the open one.
 | ~~K2 Transition contracts~~ | built in v0.3.0 |
 | ~~K3 Builder tools~~ | built in v0.3.0 |
 | ~~K4 Project management~~ | built in v0.4.0 |
+| K5 Key figures | prepared in v0.10.0, not built: proposals and open questions in `docs/plan/metrics.md` (cycle time, throughput, aging WIP, CFD, burnup, burndown …). |
 | Ideas, not ordered | Swimlanes with their rules in the structure and in templates; a contract rule «not blocked» or «has tag»; tags in the structure; switching single swimlanes off; Images on cards; `@person` in the text; a calendar file (.ics) of the due dates; undo from the history; swimlanes in the structure; archive for done cards; cycle-time figures from the history; French and Italian. |
 | OPS | Tests in CI (the release workflow runs none, by the owner's wish); release notes per version as in SteeringBoard; the i18n tool of the core (`tools/i18n.cjs`) once there are more languages. |
 
@@ -231,6 +236,36 @@ Choices of v0.9.1:
 - **D83** Bug of v0.9.0: a look into the file of the open board that was still running when a new board was created wrote that
   file's content into the new board. Every late result is now checked against the board it was started for; a test reproduces it.
 
+Answers and choices of v0.10.0:
+
+- **D84** (owner) One column per board is the backlog («Ideensammlung»). Migration: a column named «Backlog» becomes it; otherwise
+  the app asks when the board is opened («Später» asks again next time). A new board gets it from its first column or from the
+  structure (format 4, `isBacklog`; older structures: the first column). Deleting it makes the first remaining column the backlog.
+- **D85** «Started» is when a card first leaves the backlog (or anything left of it); moving back keeps it. «Finished» is entering a
+  done column; leaving it clears it. Old cards get both from the history where possible, else from entering their column.
+  «In progress» (limits per swimlane and person, aging) now means right of the backlog instead of «not the first column».
+- **D86** (owner) No start date field: the start is when the card is pulled from the backlog.
+- **D87** (owner) Comments only once a card has started (`started_at`), so also after it was moved back. Plain text, no Markdown
+  (smallest option; the description stays the place for formatted text). Deleting a comment removes its logged time; only a
+  person deletes, an agent may comment and log time.
+- **D88** (owner) Work logging as in GitLab: `/protocol` (ours) and `/spend`, `/spend_time`, `/estimate`, `/estimate_time`,
+  `/remove_estimate`, `/remove_time_spent`; units mo/w/d/h/m with 1mo = 4w, 1w = 5d, 1d = 8h; optional date (not in the future),
+  the rest of the line is the description; a minus subtracts, never below zero. Command lines are removed from the comment text.
+  The button «Arbeit protokollieren» records time and date with the comment. Logging and estimates are switched per board;
+  commands on a board without them are refused with a message, not kept as text.
+- **D89** (owner) Splitting copies everything incl. the description, shares the estimate evenly (remainder on the first card) and
+  leaves logged time and comments on the first card, which keeps its id. «Teilen» = 2, «Aufteilen…» asks for N (2–20). Limits
+  apply as for new cards; an agent cannot split where a contract applies.
+- **D90** (owner) Reminders per browser and person: «my cards» (assigned to a person named like «Dein Name») from all boards of
+  this browser, N days ahead (0–30), overdue always; a system notification where the browser allows it, otherwise a bar in the
+  page. Each card at most once a day. Checked at start, every 30 minutes and when the tab becomes visible.
+- **D92** (owner) A workflow merges pull requests made by Claude into main automatically (`automerge.yml`). They are recognised by
+  their branch `claude/…` in this repository (they appear under the owner's account); forks, other branches and drafts are left
+  alone. No tests there, like the release workflow: Claude runs `npm test` before every push. A merge with the GITHUB_TOKEN starts
+  no further workflows, so the workflow then starts the Pages deploy itself (workflow_dispatch).
+- **D91** Key figures are prepared, not built: the data is recorded from now on (`card.move` with column ids), the proposals and
+  questions are in `docs/plan/metrics.md`.
+
 ## Not verified by tests
 
 WebMCP is tested against a stand-in for `document.modelContext`, not against a real browser agent; the names of that interface
@@ -253,6 +288,9 @@ stub only. Two tabs on different boards are tested; two tabs removing or reorder
 
 A real network drive or a real network change (WLAN to LAN) is not tested; the time limit, the retries and the reconnect are
 tested with a file stub that hangs, fails and recovers.
+
+Real system notifications are tested with a stub; whether Chrome shows them for a page opened from `file://` is not checked
+(on GitHub Pages they work like on any https page).
 
 Reconnecting a remembered file after a restart (the browser's permission prompt for a real file handle) cannot be automated; the
 tests replace the File System Access API with in-memory files, whose handles the page keeps for the session only.

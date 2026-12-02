@@ -353,6 +353,71 @@
     newTag.addEventListener('keydown', ev => { if (ev.key === 'Enter') { ev.preventDefault(); createTag(); } });
     const tagField = el('fieldset', { class: 'dialog-fieldset card-tags-field' }, el('legend', { text: t('Tags') }), tagList,
       el('div', { class: 'tag-new' }, newTag, el('button', { type: 'button', class: 'small', text: t('Anlegen'), on: { click: createTag } })), tagError);
+    // Schätzung (wenn das Board sie hat) und Beginn, Abschluss
+    const estimate = board.estimates ? el('input', { type: 'text', name: 'estimate', value: c.estimate != null ? R.formatDuration(c.estimate) : '', placeholder: t('zum Beispiel 1d 4h'), autocomplete: 'off' }) : null;
+    const dateTime = iso => (iso ? new Intl.DateTimeFormat(global.NoNotesI18n.locale(), { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(iso)) : '');
+    const flow = el('dl', { class: 'card-flow' },
+      el('dt', { text: t('Begonnen') }), el('dd', { 'data-flow': 'started', text: c.startedAt ? dateTime(c.startedAt) : t('noch in der Ideensammlung') }),
+      c.finishedAt ? el('dt', { text: t('Abgeschlossen') }) : null, c.finishedAt ? el('dd', { 'data-flow': 'finished', text: dateTime(c.finishedAt) }) : null);
+    // Kommentare und Arbeit: erst wenn die Karte aus der Ideensammlung gezogen wurde
+    const commentList = el('ol', { class: 'comment-list' });
+    const timeSum = el('p', { class: 'time-sum', hidden: !(board.timeTracking || board.estimates) });
+    const drawSum = () => {
+      const est = c.estimate != null ? R.formatDuration(c.estimate) : null;
+      timeSum.textContent = est ? t('Erfasst {erfasst} von {schaetzung}', { erfasst: R.formatDuration(c.spent || 0), schaetzung: est }) : t('Erfasst {erfasst}', { erfasst: R.formatDuration(c.spent || 0) });
+      timeSum.dataset.over = String(c.estimate != null && (c.spent || 0) > c.estimate);
+    };
+    const commentText = el('textarea', { name: 'comment', rows: 3, placeholder: board.timeTracking ? t('Kommentar … (eine Zeile «/protocol 1h 30m Testlauf» erfasst Arbeit)') : t('Kommentar …') });
+    const spent = el('input', { type: 'text', name: 'spent', placeholder: t('zum Beispiel 1h 30m'), autocomplete: 'off', 'aria-label': t('Zeit') });
+    const spentOn = el('input', { type: 'date', name: 'spentOn', value: R.isoDate(), max: R.isoDate(), 'aria-label': t('Datum') });
+    const workRow = el('div', { class: 'work-row', hidden: true }, UI.field(t('Zeit'), spent), UI.field(t('Datum'), spentOn));
+    const commentError = el('p', { class: 'comment-error', role: 'alert' });
+    let working = false;
+    const workBtn = board.timeTracking ? el('button', { type: 'button', class: 'small', name: 'workToggle', text: t('Arbeit protokollieren'), on: { click: () => {
+      working = !working;
+      workRow.hidden = !working;
+      workBtn.setAttribute('aria-pressed', String(working));
+      postBtn.textContent = working ? t('Arbeit speichern') : t('Kommentieren');
+      if (working) spent.focus();
+    } } }) : null;
+    async function drawComments() {
+      const list = await ctx.backend.listComments(c.id);
+      commentList.replaceChildren(...(list.length ? list.map(x => el('li', { class: 'comment', 'data-comment': x.id },
+        el('div', { class: 'comment-head' }, el('strong', { text: x.author || t('Ohne Namen') }), el('span', { text: dateTime(x.at) }),
+          el('button', { type: 'button', class: 'ghost small comment-delete', title: t('Kommentar löschen'), 'aria-label': t('Kommentar löschen'), text: '×', on: { click: () => removeComment(x) } })),
+        x.body ? el('p', { class: 'comment-body', text: x.body }) : null,
+        x.time.length ? el('ul', { class: 'comment-time' }, x.time.map(e => el('li', { 'data-minutes': e.minutes },
+          el('span', { class: 'time-chip', text: (e.minutes < 0 ? '−' : '') + R.formatDuration(Math.abs(e.minutes)) }),
+          el('span', { text: global.FollowUpExport.formatDate(e.spentOn) }), e.note ? el('span', { text: e.note }) : null))) : null))
+        : [el('li', { class: 'hint', text: t('Noch keine Kommentare.') })]));
+      drawSum();
+    }
+    async function removeComment(x) {
+      if (!(await UI.confirm(x.time.length ? t('Diesen Kommentar löschen? Die mit ihm erfasste Arbeit fällt weg.') : t('Diesen Kommentar löschen?'), t('Löschen'), { danger: true, title: t('Kommentar löschen') }))) return;
+      try { const r = await ctx.backend.deleteComment(x.id); c.spent = r.spent; await drawComments(); }
+      catch (e) { commentError.textContent = UI.errorText(e); }
+    }
+    const postBtn = el('button', { type: 'button', class: 'primary small', name: 'postComment', text: t('Kommentieren'), on: { click: async () => {
+      commentError.textContent = '';
+      try {
+        const r = await ctx.backend.addComment(c.id, commentText.value, working ? { spent: spent.value, spentOn: spentOn.value || null } : {});
+        c.spent = r.spent;
+        // eine Zeile /estimate hat die Schätzung gesetzt: das Feld zeigt sie; sonst bleibt, was im Feld steht
+        if (r.estimate !== c.estimate && estimate) estimate.value = r.estimate != null ? R.formatDuration(r.estimate) : '';
+        c.estimate = r.estimate;
+        commentText.value = '';
+        spent.value = '';
+        if (working) workBtn.click();
+        await drawComments();
+      } catch (e) { commentError.textContent = UI.errorText(e); }
+    } } });
+    commentText.addEventListener('keydown', ev => { if (ev.key === 'Enter' && (ev.ctrlKey || ev.metaKey)) { ev.preventDefault(); postBtn.click(); } });
+    const commentsBox = el('section', { class: 'card-comments', 'aria-label': t('Kommentare') },
+      el('h3', { text: t('Kommentare') }), timeSum,
+      c.startedAt ? [commentList, commentText, workRow, el('div', { class: 'comment-actions' }, workBtn, postBtn, el('span', { class: 'hint', text: t('Ctrl+Enter') })), commentError]
+        : el('p', { class: 'hint', text: t('Kommentare gibt es, sobald die Karte aus der Ideensammlung gezogen ist.') }));
+    if (c.startedAt) drawComments().catch(e => { commentError.textContent = UI.errorText(e); });
+    else drawSum();
     const historyBox = el('details', { class: 'card-history' }, el('summary', { text: t('Verlauf dieser Karte') }), el('ul', { class: 'history-list' }));
     historyBox.addEventListener('toggle', async () => {
       if (!historyBox.open || historyBox.dataset.loaded) return;
@@ -370,26 +435,57 @@
     };
     drawProgress(c.description);
     let ed = null;
+    /** Teilen aus dem Dialog: zuerst speichern, dann die Teile wählen; danach schliesst sich der Dialog. */
+    async function splitFromDialog(n) {
+      const saved = await saveCard();
+      if (!saved) return undefined;
+      const done = await splitCard(ctx, Object.assign({}, c, saved), n);
+      return done ? { split: done.cards.map(x => x.id) } : undefined;
+    }
+    /** Speichert die Karte, wie sie im Dialog steht (auch vor dem Teilen). Ergibt die Karte oder undefined (Vertrag nicht bestätigt). */
+    async function saveCard() {
+      // erst den Text sichern: der Vertrag der Zielspalte prüft die Karte, wie sie jetzt ist
+      if (due.value === '' && due.validity && due.validity.badInput) throw R.fail('INVALID_DATE');
+      const patch = { title: title.value, description: ed.get(), dueDate: due.value || null, people: chosenPeople(), tags: chosenTags(), priority: priority.value, blocked: blockedNow(), color: color.value() };
+      if (estimate) patch.estimate = estimate.value.trim() || null;
+      const saved = await ctx.backend.updateCard(c.id, patch);
+      Object.assign(c, { title: saved.title, description: saved.description, dueDate: saved.dueDate, people: saved.people, tags: saved.tags, priority: saved.priority, blocked: saved.blocked, color: saved.color, estimate: saved.estimate });
+      const target = Number(columnSelect.value);
+      const lane = swimlane ? (swimlane.value === '' ? null : Number(swimlane.value)) : c.swimlaneId;
+      if (target !== c.columnId || lane !== c.swimlaneId) {
+        // Spalte oder Bahn wechseln: über das Verschieben, damit die Verträge gelten und ihre Punkte bestätigt werden können
+        const moved = await moveCard(ctx, c.id, target, lane !== c.swimlaneId ? { swimlaneId: lane } : {});
+        if (!moved) return undefined; // Vertrag nicht bestätigt: der Dialog bleibt offen
+        Object.assign(c, { columnId: moved.columnId, swimlaneId: moved.swimlaneId });
+      }
+      return saved;
+    }
     const dialogDone = UI.dialog({
       title: t('Karte'),
       wide: true,
       className: 'card-dialog',
       isDirty: () => !!ed && (ed.get() !== c.description || title.value !== c.title || (due.value || null) !== c.dueDate || !same(chosenPeople(), c.people) || !same(chosenTags(), c.tags || [])
         || priority.value !== c.priority || blockedNow() !== c.blocked || color.value() !== c.color
+        || (!!estimate && estimate.value.trim() !== (c.estimate != null ? R.formatDuration(c.estimate) : ''))
         || (!!swimlane && (swimlane.value === '' ? null : Number(swimlane.value)) !== c.swimlaneId)),
       onClose: () => { if (ed) ed.destroy(); },
       body: [
         el('div', { class: 'card-fields' }, UI.field(t('Titel'), title), UI.field(t('Spalte'), columnSelect)),
-        el('div', { class: 'card-fields card-fields-more' },
-          el('div', { class: 'card-main' }, peopleField, tagField,
+        cardGrid(
+          [peopleField, tagField,
             el('fieldset', { class: 'dialog-fieldset blocked-field' }, el('legend', { text: t('Blockiert') }),
               el('div', { class: 'blocked-row' }, el('label', { class: 'person-choice' }, blocked, el('span', { text: t('Diese Karte ist blockiert') })), reason)),
-            color.node, colorHint),
-          el('div', { class: 'card-side' }, UI.field(t('Priorität'), priority), UI.field(t('Termin'), due), swimlane ? UI.field(t('Bahn'), swimlane) : null)),
+            el('div', { class: 'color-field' }, color.node, colorHint)],
+          [UI.field(t('Priorität'), priority), UI.field(t('Termin'), due), estimate ? UI.field(t('Schätzung'), estimate) : null, swimlane ? UI.field(t('Bahn'), swimlane) : null, flow]),
         el('div', { class: 'dialog-field' }, el('span', { text: t('Beschreibung') }), host, progress),
+        commentsBox,
         historyBox,
       ],
       extra: [{
+        label: t('Teilen'), run: () => splitFromDialog(2),
+      }, {
+        label: t('Aufteilen…'), run: () => splitFromDialog(null),
+      }, {
         label: t('Löschen…'), danger: true,
         run: async () => {
           if (!(await UI.confirm(t('Die Karte «{karte}» löschen?', { karte: c.title }), t('Löschen'), { danger: true, title: t('Karte löschen') }))) return undefined;
@@ -397,22 +493,7 @@
           return { deleted: c.id };
         },
       }],
-      onSubmit: async () => {
-        // erst den Text sichern: der Vertrag der Zielspalte prüft die Karte, wie sie jetzt ist
-        if (due.value === '' && due.validity && due.validity.badInput) throw R.fail('INVALID_DATE');
-        const patch = { title: title.value, description: ed.get(), dueDate: due.value || null, people: chosenPeople(), tags: chosenTags(), priority: priority.value, blocked: blockedNow(), color: color.value() };
-        const saved = await ctx.backend.updateCard(c.id, patch);
-        Object.assign(c, { title: saved.title, description: saved.description, dueDate: saved.dueDate, people: saved.people, tags: saved.tags, priority: saved.priority, blocked: saved.blocked, color: saved.color });
-        const target = Number(columnSelect.value);
-        const lane = swimlane ? (swimlane.value === '' ? null : Number(swimlane.value)) : c.swimlaneId;
-        if (target !== c.columnId || lane !== c.swimlaneId) {
-          // Spalte oder Bahn wechseln: über das Verschieben, damit die Verträge gelten und ihre Punkte bestätigt werden können
-          const moved = await moveCard(ctx, c.id, target, lane !== c.swimlaneId ? { swimlaneId: lane } : {});
-          if (!moved) return undefined; // Vertrag nicht bestätigt: der Dialog bleibt offen
-          Object.assign(c, { columnId: moved.columnId, swimlaneId: moved.swimlaneId });
-        }
-        return saved;
-      },
+      onSubmit: saveCard,
     });
     // der Editor braucht sein Element in der Seite: der Dialog steht jetzt
     ed = global.NoNotesEditor.create(host, {
@@ -431,6 +512,66 @@
     return dialogDone;
   }
 
+  /** Die Felder des Kartendialogs in Zeilen: je Zeile links ein Feld, rechts eines, beide unten bündig – so stehen etwa der Grund
+   *  für «Blockiert» und die Schätzung auf einer Linie. left und right: Felder (null fällt weg); fehlt rechts eines, bleibt die
+   *  Stelle leer. */
+  function cardGrid(left, right) {
+    const l = left.filter(Boolean);
+    const r = right.filter(Boolean);
+    const cells = [];
+    for (let i = 0; i < Math.max(l.length, r.length); i++) {
+      cells.push(l[i] || el('div', { class: 'card-grid-gap', 'aria-hidden': 'true' }));
+      cells.push(r[i] || el('div', { class: 'card-grid-gap', 'aria-hidden': 'true' }));
+    }
+    return el('div', { class: 'card-grid' }, cells);
+  }
+
+  /** Teilen einer Karte: n = 2 («Teilen») oder null («Aufteilen…»: die Zahl wird gefragt). Die Titel lassen sich anpassen; die
+   *  Vorschau zeigt, wie sich eine Schätzung verteilt. Ergibt { cards } oder null. */
+  async function splitCard(ctx, c, n) {
+    const count = el('input', { type: 'number', name: 'parts', min: 2, max: 20, step: 1, value: String(n || 3), inputmode: 'numeric' });
+    const list = el('ol', { class: 'split-titles' });
+    const share = el('p', { class: 'hint split-share' });
+    const base = c.title.replace(/\s*\(\d+\/\d+\)$/, '');
+    let inputs = [];
+    const draw = () => {
+      const k = Math.max(2, Math.min(20, Number(count.value) || 2));
+      const old = inputs.map(x => x.value);
+      inputs = Array.from({ length: k }, (_, i) => el('input', { type: 'text', name: 'part', maxlength: R.TITLE_MAX, value: old[i] != null && old[i] !== `${base} (${i + 1}/${old.length})` ? old[i] : `${base} (${i + 1}/${k})`, 'aria-label': t('Titel von Teil {n}', { n: i + 1 }) }));
+      list.replaceChildren(...inputs.map(x => el('li', null, x)));
+      if (c.estimate != null) {
+        const each = Math.floor(c.estimate / k);
+        share.textContent = t('Die Schätzung {schaetzung} wird verteilt: {erste} für die erste Karte, {andere} für jede weitere. Erfasste Arbeit und Kommentare bleiben bei der ersten.', { schaetzung: R.formatDuration(c.estimate), erste: R.formatDuration(c.estimate - each * (k - 1)), andere: R.formatDuration(each) });
+      } else share.textContent = t('Jede Karte bekommt Beschreibung, Termin, Priorität, Personen und Tags. Erfasste Arbeit und Kommentare bleiben bei der ersten.');
+    };
+    count.addEventListener('input', draw);
+    draw();
+    return UI.dialog({
+      title: n ? t('Karte teilen') : t('Karte aufteilen'),
+      lead: t('Aus «{karte}» werden mehrere Karten in derselben Spalte.', { karte: c.title }),
+      submitLabel: n ? t('Teilen') : t('Aufteilen'),
+      className: 'split-dialog',
+      body: [n ? null : UI.field(t('In wie viele Karten?'), count), list, share],
+      onSubmit: () => ctx.backend.splitCard(c.id, inputs.map(x => x.value)),
+    });
+  }
+
+  /** Eine Datei aus der Zeit vor v0.10.0 ohne Spalte «Backlog»: welche Spalte ist die Ideensammlung? Ergibt true, wenn gewählt. */
+  async function askBacklog(ctx, board) {
+    const open = board.columns.filter(col => !col.isDone);
+    if (!open.length) return false;
+    const choice = el('select', { name: 'backlog' }, open.map((col, i) => el('option', { value: col.id, text: col.name, selected: i === 0 })));
+    return UI.dialog({
+      title: t('Welche Spalte ist die Ideensammlung?'),
+      lead: t('Seit dieser Version hält FollowUp fest, wann eine Karte begonnen und wann sie abgeschlossen wurde. Begonnen ist sie, sobald sie aus der Ideensammlung (dem Backlog) kommt. Welche Spalte ist das auf diesem Board? Ändern lässt es sich später in den Einstellungen des Boards.'),
+      submitLabel: t('Festlegen'),
+      cancelLabel: t('Später'),
+      className: 'backlog-dialog',
+      body: [UI.field(t('Ideensammlung (Backlog)'), choice)],
+      onSubmit: async () => { await ctx.backend.setBacklogColumn(Number(choice.value)); return true; },
+    });
+  }
+
   // ---------- Verlauf ----------
 
   const dueText = iso => (iso ? global.FollowUpExport.formatDate(iso) : t('kein Termin'));
@@ -438,7 +579,7 @@
 
   /** Der Satz zu einer Zeile des Verlaufs, in der Sprache der Oberfläche. */
   const HISTORY_TEXT = {
-    'card.create': d => t('angelegt in «{spalte}»', { spalte: d.column }),
+    'card.create': d => (d.splitFrom ? t('angelegt in «{spalte}», geteilt aus «{karte}»', { spalte: d.column, karte: d.splitFrom }) : t('angelegt in «{spalte}»', { spalte: d.column })),
     'card.move': d => t('verschoben von «{von}» nach «{nach}»', { von: d.from, nach: d.to }),
     'card.swimlane': d => t('Bahn gewechselt von «{von}» nach «{nach}»', { von: laneText(d.from), nach: laneText(d.to) }),
     'card.title': d => t('umbenannt von «{von}» in «{nach}»', { von: d.from, nach: d.to }),
@@ -449,6 +590,12 @@
     'tag.create': d => t('Tag «{tag}» angelegt', { tag: d.name }),
     'tag.rename': d => t('Tag «{von}» umbenannt in «{nach}»', { von: d.from, nach: d.to }),
     'tag.delete': d => t('Tag «{tag}» gelöscht', { tag: d.name }),
+    'card.comment': () => t('kommentiert'),
+    'card.comment.delete': d => (d.minutes ? t('Kommentar gelöscht (mit {zeit} Arbeit)', { zeit: R.formatDuration(d.minutes) }) : t('Kommentar gelöscht')),
+    'card.time': d => (d.minutes < 0 ? t('Arbeit abgezogen: {zeit}', { zeit: R.formatDuration(-d.minutes) }) : t('Arbeit erfasst: {zeit}', { zeit: R.formatDuration(d.minutes) })) + (d.note ? ' – ' + d.note : ''),
+    'card.estimate': d => t('Schätzung geändert von {von} auf {nach}', { von: d.from != null ? R.formatDuration(d.from) : t('keine'), nach: d.to != null ? R.formatDuration(d.to) : t('keine') }),
+    'card.split': d => tn('geteilt in {n} Karte', 'geteilt in {n} Karten', (d.parts || []).length),
+    'board.backlog': d => t('Ideensammlung ist jetzt «{spalte}»', { spalte: d.name }),
     'card.delete': d => t('gelöscht aus «{spalte}»', { spalte: d.column }),
     'column.create': d => t('Spalte «{spalte}» angelegt', { spalte: d.name }),
     'column.rename': d => t('Spalte «{von}» umbenannt in «{nach}»', { von: d.from, nach: d.to }),
@@ -640,6 +787,9 @@
     const COLOR_MODES = { manual: () => t('von Hand (je Karte)'), swimlane: () => t('nach Bahn'), priority: () => t('nach Priorität'), person: () => t('nach Person'), tag: () => t('nach Tag') };
     const cardColors = el('select', { name: 'cardColors' }, R.CARD_COLOR_MODES.map(m => el('option', { value: m, text: COLOR_MODES[m](), selected: board.cardColors === m })));
     const count = (inputName, value, max) => el('input', { type: 'number', name: inputName, min: 1, max, step: 1, inputmode: 'numeric', value: value != null ? String(value) : '' });
+    const backlog = el('select', { name: 'backlog' }, board.columns.filter(col => !col.isDone).map(col => el('option', { value: col.id, text: col.name, selected: col.id === board.backlogColumn })));
+    const timeTracking = el('input', { type: 'checkbox', name: 'timeTracking', checked: !!board.timeTracking });
+    const estimates = el('input', { type: 'checkbox', name: 'estimates', checked: !!board.estimates });
     const personWip = count('personWip', board.personWip, 99);
     const agingDays = count('agingDays', board.agingDays, 365);
     return UI.dialog({
@@ -652,6 +802,10 @@
         el('div', { class: 'limit-row' },
           UI.field(t('Limite je Person'), personWip, t('Höchstens so viele Karten je Person gleichzeitig in Arbeit. Leer: keine.')),
           UI.field(t('Karte liegt lange'), agingDays, t('Ab so vielen Tagen in derselben Spalte wird eine Karte in Arbeit markiert. Leer: aus.'))),
+        board.columns.length ? UI.field(t('Ideensammlung (Backlog)'), backlog, t('Was hier und links davon liegt, ist noch nicht begonnen. Kommt eine Karte heraus, gilt sie als begonnen; in einer Erledigt-Spalte als abgeschlossen.')) : null,
+        el('fieldset', { class: 'dialog-fieldset' }, el('legend', { text: t('Arbeit und Zeit') }),
+          UI.option(timeTracking, t('Arbeit protokollieren'), t('Kommentare können Arbeit mit Zeit erfassen: die Schaltfläche «Arbeit protokollieren» oder eine Zeile «/protocol 1h 30m Testlauf».')),
+          UI.option(estimates, t('Zeitschätzungen'), t('Jede Karte kann eine Schätzung tragen, zum Beispiel 1d 4h (ein Tag hat 8 Stunden, eine Woche 5 Tage).'))),
         el('fieldset', { class: 'dialog-fieldset' },
           el('legend', { text: t('WIP-Limiten') }),
           UI.option(warn, t('Hinweisen'), t('Eine überfüllte Spalte wird rot. Karten lassen sich trotzdem hineinlegen.')),
@@ -661,7 +815,8 @@
         ctx.shell.setAuthor(author.value);
         await ctx.backend.setBoardName(name.value);
         await ctx.backend.setWipMode(block.checked ? 'block' : 'warn');
-        await ctx.backend.setBoardSettings({ accent: accent.value() || board.accent, cardColors: cardColors.value, personWip: personWip.value.trim() === '' ? null : personWip.value.trim(), agingDays: agingDays.value.trim() === '' ? null : agingDays.value.trim() });
+        if (board.columns.length && Number(backlog.value) !== board.backlogColumn) await ctx.backend.setBacklogColumn(Number(backlog.value));
+        await ctx.backend.setBoardSettings({ accent: accent.value() || board.accent, cardColors: cardColors.value, personWip: personWip.value.trim() === '' ? null : personWip.value.trim(), agingDays: agingDays.value.trim() === '' ? null : agingDays.value.trim(), timeTracking: timeTracking.checked, estimates: estimates.checked });
         return true;
       },
     });
@@ -824,5 +979,5 @@
     });
   }
 
-  global.FollowUpDialogs = { simpleStructure, structureChips, laneList, contractLines, column, split, unsplit, contract, swimlane, moveCard, deleteColumn, card, history, people, tags, swimlanes, exportBoard, settings, priorityName, PRIORITY_MARKS, ruleLabel, swatches, accentName, newBoard, pickTemplate, review, applyStructure, backups };
+  global.FollowUpDialogs = { simpleStructure, structureChips, laneList, contractLines, column, split, unsplit, contract, swimlane, moveCard, deleteColumn, card, history, people, tags, swimlanes, splitCard, askBacklog, exportBoard, settings, priorityName, PRIORITY_MARKS, ruleLabel, swatches, accentName, newBoard, pickTemplate, review, applyStructure, backups };
 })(window);

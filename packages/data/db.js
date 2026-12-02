@@ -7,7 +7,7 @@
   const R = global.FollowUpRules;
   const fail = R.fail;
 
-  const SCHEMA = 6; // 6 (v0.7.0): Tags des Boards und je Karte; 5 (v0.6.0): Priorität, Blockiert, Farbe und Eintritt je Karte; Farbe je Spalte; Farbe, Limiten und Vertrag je Bahn; 4 (v0.4.0): Termin und Bahn je Karte, Personen, Bahnen (Swimlanes), Verlauf; 2 (v0.2.0): columns.parent_id – eine Spalte mit zwei Unterstatus; 3 (v0.3.0): columns.contract – Vertrag zum Übergang
+  const SCHEMA = 7; // 7 (v0.10.0): Ideensammlung, Begonnen und Abgeschlossen, Schätzung je Karte, Kommentare, erfasste Arbeit; 6 (v0.7.0): Tags des Boards und je Karte; 5 (v0.6.0): Priorität, Blockiert, Farbe und Eintritt je Karte; Farbe je Spalte; Farbe, Limiten und Vertrag je Bahn; 4 (v0.4.0): Termin und Bahn je Karte, Personen, Bahnen (Swimlanes), Verlauf; 2 (v0.2.0): columns.parent_id – eine Spalte mit zwei Unterstatus; 3 (v0.3.0): columns.contract – Vertrag zum Übergang
   const APP = 'followup';
 
   const DDL = [
@@ -38,6 +38,9 @@
        blocked     TEXT,
        color       TEXT,
        entered_at  TEXT,
+       started_at  TEXT,
+       finished_at TEXT,
+       estimate_minutes INTEGER,
        created_at  TEXT    NOT NULL,
        updated_at  TEXT    NOT NULL
      )`,
@@ -94,6 +97,29 @@
        PRIMARY KEY (card_id, tag_id)
      )`,
   ];
+  // Schema 7: Kommentare und erfasste Arbeit je Karte
+  const DDL_7 = [
+    `CREATE TABLE IF NOT EXISTS card_comments (
+       id      INTEGER PRIMARY KEY AUTOINCREMENT,
+       card_id INTEGER NOT NULL REFERENCES cards(id),
+       at      TEXT    NOT NULL,
+       author  TEXT    NOT NULL DEFAULT '',
+       body    TEXT    NOT NULL DEFAULT ''
+     )`,
+    'CREATE INDEX IF NOT EXISTS card_comments_card ON card_comments(card_id, id)',
+    `CREATE TABLE IF NOT EXISTS card_time (
+       id         INTEGER PRIMARY KEY AUTOINCREMENT,
+       card_id    INTEGER NOT NULL REFERENCES cards(id),
+       comment_id INTEGER REFERENCES card_comments(id),
+       at         TEXT    NOT NULL,
+       author     TEXT    NOT NULL DEFAULT '',
+       spent_on   TEXT    NOT NULL,
+       minutes    INTEGER NOT NULL,
+       note       TEXT    NOT NULL DEFAULT ''
+     )`,
+    'CREATE INDEX IF NOT EXISTS card_time_card ON card_time(card_id, id)',
+  ];
+  const SPLIT_MAX = 20; // so viele Karten höchstens aus einer
   const HISTORY_MAX = 5000; // ältere Zeilen des Verlaufs fallen weg
 
   let clock = () => new Date().toISOString();
@@ -180,6 +206,7 @@
       for (const sql of DDL) db.run(sql);
       for (const sql of DDL_4) db.run(sql);
       for (const sql of DDL_6) db.run(sql);
+      for (const sql of DDL_7) db.run(sql);
       setMeta(db, 'app', APP);
       setMeta(db, 'schema', SCHEMA);
       setMeta(db, 'board_id', newId());
@@ -257,6 +284,18 @@
       }
       // 5 → 6: Tags
       if (from < 6) for (const sql of DDL_6) db.run(sql);
+      // 6 → 7: Ideensammlung (meta.backlog_column), Begonnen und Abgeschlossen, Schätzung, Kommentare, erfasste Arbeit. Heisst eine
+      // Spalte «Backlog», ist sie die Ideensammlung; sonst fragt die Oberfläche beim Öffnen (getBoard: backlogColumn null).
+      if (from < 7) {
+        const add = (table, column, type) => { if (!selectAll(db, `PRAGMA table_info(${table})`).some(c => c.name === column)) db.run(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`); };
+        add('cards', 'started_at', 'TEXT');
+        add('cards', 'finished_at', 'TEXT');
+        add('cards', 'estimate_minutes', 'INTEGER');
+        for (const sql of DDL_7) db.run(sql);
+        const named = topRows(db).find(r => r.name.trim().toLowerCase() === 'backlog' && !r.is_done);
+        if (named && getMeta(db, 'backlog_column') == null) setMeta(db, 'backlog_column', String(named.id));
+        backfillStages(db, !!named);
+      }
       setMeta(db, 'schema', SCHEMA);
     });
     db.run(`PRAGMA user_version = ${SCHEMA}`);
@@ -332,6 +371,7 @@
       checklist: R.checklist(row.description), dueDate: row.due_date || null, swimlaneId: row.swimlane_id == null ? null : row.swimlane_id,
       people: people || [], tags: tags || [], priority: R.PRIORITIES.includes(row.priority) ? row.priority : R.PRIORITY_DEFAULT,
       blocked: row.blocked == null ? null : row.blocked, color: row.color || null,
+      estimate: row.estimate_minutes == null ? null : row.estimate_minutes, startedAt: row.started_at || null, finishedAt: row.finished_at || null,
       enteredAt: row.entered_at || row.updated_at, createdAt: row.created_at, updatedAt: row.updated_at };
   }
 
@@ -379,22 +419,19 @@
     const accent = getMeta(db, 'accent');
     const mode = getMeta(db, 'card_colors');
     return { accent: R.ACCENTS.includes(accent) ? accent : R.ACCENTS[0], cardColors: R.CARD_COLOR_MODES.includes(mode) ? mode : 'manual',
-      personWip: count('person_wip'), agingDays: count('aging_days'), swimlanesOn: lanesOn(db) };
+      personWip: count('person_wip'), agingDays: count('aging_days'), swimlanesOn: lanesOn(db),
+      timeTracking: getMeta(db, 'time_tracking') === '1', estimates: getMeta(db, 'estimates') === '1' };
   }
 
   /** Sind die Bahnen quer eingeschaltet? Ausgeschaltet bleiben Zuteilung, Regeln und Limiten gespeichert, gelten aber nicht:
    *  kein Vertrag einer Bahn, keine Limite einer Bahn, keine Bahn ausserhalb der Spaltenlimiten. */
   function lanesOn(db) { return getMeta(db, 'swimlanes_off') !== '1'; }
 
-  /** Die Bahnen der Spalten, in denen «gearbeitet» wird: alle ausser denen der ersten Spalte (Vorrat) und der Erledigt-Spalten.
-   *  Darauf beziehen sich die Limite je Bahn quer, die Limite je Person und das Alter einer Karte. */
+  /** Die Spalten, in denen «gearbeitet» wird: rechts der Ideensammlung, ohne die Erledigt-Spalten (ohne gewählte
+   *  Ideensammlung: alle ausser der ersten). Darauf beziehen sich die Limite je Bahn quer, die Limite je Person und das Alter. */
   function workLaneIds(db) {
     const out = new Set();
-    topRows(db).forEach((top, i) => {
-      if (i === 0 || top.is_done) return;
-      const subs = subRows(db, top.id);
-      for (const lane of (subs.length ? subs : [top])) out.add(lane.id);
-    });
+    for (const [id, stage] of stages(db)) if (stage === 'work') out.add(id);
     return out;
   }
 
@@ -430,8 +467,13 @@
     const set = settings(db);
     const exempt = exemptSwimlanes(db);
     const work = workLaneIds(db);
+    const spentBy = new Map(selectAll(db, 'SELECT card_id, SUM(minutes) AS n FROM card_time GROUP BY card_id').map(r => [r.card_id, r.n]));
+    const commentsBy = new Map(selectAll(db, "SELECT card_id, COUNT(*) AS n FROM card_comments WHERE body <> '' GROUP BY card_id").map(r => [r.card_id, r.n]));
+    const backlog = backlogId(db);
     const cards = selectAll(db, 'SELECT * FROM cards ORDER BY column_id, position, id').map(r => {
       const card = toCard(r, assigned.get(r.id) || [], tagged.get(r.id) || []);
+      card.spent = spentBy.get(r.id) || 0;
+      card.comments = commentsBy.get(r.id) || 0;
       card.age = R.daysBetween(card.enteredAt, now);
       card.aging = !!set.agingDays && work.has(card.columnId) && card.age >= set.agingDays;
       return card;
@@ -439,7 +481,7 @@
     const of = id => cards.filter(c => c.columnId === id);
     const columns = topRows(db).map(row => {
       const subs = subRows(db, row.id).map(sub => toColumn(sub, of(sub.id), null, row, exempt));
-      return toColumn(row, subs.length ? [] : of(row.id), subs, null, exempt);
+      return Object.assign(toColumn(row, subs.length ? [] : of(row.id), subs, null, exempt), { isBacklog: row.id === backlog });
     });
     const working = cards.filter(c => work.has(c.columnId));
     const people = selectAll(db, 'SELECT id, name, position FROM people ORDER BY position, id').map(r => {
@@ -459,6 +501,7 @@
       schema: SCHEMA,
       wipMode: wipMode(db),
       accent: set.accent, cardColors: set.cardColors, personWip: set.personWip, agingDays: set.agingDays, swimlanesOn: set.swimlanesOn,
+      timeTracking: set.timeTracking, estimates: set.estimates, backlogColumn: backlog,
       structureFrom: getMeta(db, 'structure_from') || '',
       structureAt: getMeta(db, 'structure_at') || '',
       people,
@@ -483,7 +526,8 @@
 
   /** Einstellungen des Boards, nur die genannten: accent (Hauptfarbe), cardColors (wonach Karten gefärbt werden: manual,
    *  swimlane, priority, person), personWip (höchstens so viele Karten je Person gleichzeitig in Arbeit; null: keine Limite),
-   *  agingDays (ab so vielen Tagen in einer Spalte wird eine Karte markiert; null: aus), swimlanesOn (Bahnen quer verwenden). */
+   *  agingDays (ab so vielen Tagen in einer Spalte wird eine Karte markiert; null: aus), swimlanesOn (Bahnen quer verwenden),
+   *  timeTracking (Arbeit mit Zeit protokollieren), estimates (Zeitschätzungen für Karten). */
   function setBoardSettings(db, patch) {
     humansOnly('change the settings of the board');
     const p = patch || {};
@@ -494,6 +538,8 @@
     }
     if ('personWip' in p) setMeta(db, 'person_wip', R.cleanCount(p.personWip, 99));
     if ('agingDays' in p) setMeta(db, 'aging_days', R.cleanCount(p.agingDays, 365));
+    if ('timeTracking' in p) setMeta(db, 'time_tracking', p.timeTracking ? '1' : '0');
+    if ('estimates' in p) setMeta(db, 'estimates', p.estimates ? '1' : '0');
     if ('swimlanesOn' in p && !!p.swimlanesOn !== lanesOn(db)) {
       setMeta(db, 'swimlanes_off', p.swimlanesOn ? '0' : '1');
       log(db, p.swimlanesOn ? 'swimlanes.on' : 'swimlanes.off', null, {});
@@ -565,6 +611,8 @@
     const wip = R.cleanWipLimit(d.wipLimit);
     const position = scalar(db, 'SELECT COALESCE(MAX(position), -1) + 1 AS p FROM columns WHERE parent_id IS NULL');
     const id = insertColumn(db, null, name, position, wip, d.isDone, clock(), null, R.cleanColor(d.color, R.ACCENTS));
+    // die erste Spalte eines leeren Boards ist die Ideensammlung (bis jemand eine andere wählt)
+    if (position === 0 && !d.isDone && getMeta(db, 'backlog_column') == null) setMeta(db, 'backlog_column', String(id));
     log(db, 'column.create', null, { name });
     return publicColumn(db, id);
   }
@@ -661,6 +709,11 @@
       for (const s of subs) db.run('DELETE FROM columns WHERE id = ?', [s.id]);
       db.run('DELETE FROM columns WHERE id = ?', [row.id]);
       renumberColumns(db, topRows(db).map(r => r.id));
+      // war sie die Ideensammlung, wird es die erste übrige Spalte (die Einstellungen des Boards erlauben eine andere)
+      if (getMeta(db, 'backlog_column') === String(row.id)) {
+        const next = topRows(db).find(r => !r.is_done);
+        if (next) setMeta(db, 'backlog_column', String(next.id)); else db.run("DELETE FROM meta WHERE key = 'backlog_column'");
+      }
       log(db, 'column.delete', null, { name: row.name, moved: mine.length, to: target ? labelOf(db, target) : '' });
     });
     return { deleted: row.id, moved: mine.length };
@@ -881,13 +934,14 @@
       const id = lastId(db);
       if (people.length) setCardPeople(db, id, people);
       if (tags.length) setCardTags(db, id, tags);
+      noteStage(db, id, column.id, now);
       log(db, 'card.create', { id, title }, { column: labelOf(db, column) });
       return publicCard(db, id);
     });
   }
 
   /** Ändert die genannten Felder einer Karte: title, description, dueDate ('JJJJ-MM-TT' oder null), swimlaneId (oder null),
-   *  people ([id…], ersetzt die Zuteilung), tags ([id…], ersetzt die Tags), priority, blocked (Grund als Text, '' ohne Grund, null: nicht blockiert), color.
+   *  people ([id…], ersetzt die Zuteilung), tags ([id…], ersetzt die Tags), estimate ('1d 4h', Minuten oder null), priority, blocked (Grund als Text, '' ohne Grund, null: nicht blockiert), color.
    *  Wechselt die Karte die Bahn quer, gilt deren Vertrag (confirmed: true bestätigt seine Punkte). Jede Änderung steht im Verlauf. */
   function updateCard(db, id, patch) {
     const row = cardRow(db, id);
@@ -907,6 +961,9 @@
     const before = viewOf(db, row);
     const people = 'people' in p ? wantedPeople(db, p.people) : before.people;
     const tags = 'tags' in p ? wantedTags(db, p.tags) : null;
+    const estimateBefore = row.estimate_minutes == null ? null : row.estimate_minutes;
+    const estimate = 'estimate' in p ? R.parseDuration(p.estimate) : estimateBefore;
+    if (estimate !== estimateBefore && estimate != null && !settings(db).estimates) throw fail('ESTIMATES_OFF');
     const column = columnRow(db, row.column_id);
     if (lane !== from) {
       // die Bahn quer ist die Klasse der Karte: wer sie wechselt, entscheidet, welche Regeln für sie gelten
@@ -925,6 +982,7 @@
       if (priority !== before.priority && !(before.priority == null && priority === R.PRIORITY_DEFAULT)) { changed = true; log(db, 'card.priority', card, { from: before.priority || R.PRIORITY_DEFAULT, to: priority }); }
       if (blocked !== (row.blocked == null ? null : row.blocked)) { changed = true; log(db, blocked == null ? 'card.unblocked' : 'card.blocked', card, blocked == null ? {} : { reason: blocked }); }
       if (color !== (row.color || null)) changed = true;
+      if (estimate !== estimateBefore) { changed = true; log(db, 'card.estimate', card, { from: estimateBefore, to: estimate }); }
       if (tags) {
         const delta = setCardTags(db, row.id, tags);
         if (delta.added.length || delta.removed.length) { changed = true; log(db, 'card.tags', card, delta); }
@@ -933,7 +991,7 @@
         const delta = setCardPeople(db, row.id, people);
         if (delta.added.length || delta.removed.length) { changed = true; log(db, 'card.people', card, delta); }
       }
-      if (changed) db.run('UPDATE cards SET title = ?, description = ?, due_date = ?, swimlane_id = ?, priority = ?, blocked = ?, color = ?, updated_at = ? WHERE id = ?', [title, description, due, lane, priority, blocked, color, clock(), row.id]);
+      if (changed) db.run('UPDATE cards SET title = ?, description = ?, due_date = ?, swimlane_id = ?, priority = ?, blocked = ?, color = ?, estimate_minutes = ?, updated_at = ? WHERE id = ?', [title, description, due, lane, priority, blocked, color, estimate, clock(), row.id]);
       return publicCard(db, row.id);
     });
   }
@@ -980,7 +1038,9 @@
       if (!same) {
         renumberCards(db, row.column_id, cardIds(db, row.column_id));
         db.run('UPDATE cards SET entered_at = ? WHERE id = ?', [clock(), row.id]);
-        log(db, 'card.move', row, { from: labelOf(db, columnRow(db, row.column_id)), to: labelOf(db, target) });
+        noteStage(db, row.id, target.id, clock());
+        // fromId/toId: für Kennzahlen (Fluss über die Zeit), auch wenn Spalten später umbenannt werden
+        log(db, 'card.move', row, { from: labelOf(db, columnRow(db, row.column_id)), to: labelOf(db, target), fromId: row.column_id, toId: target.id });
       }
       if (!same || lane !== from) db.run('UPDATE cards SET updated_at = ? WHERE id = ?', [clock(), row.id]);
     });
@@ -992,6 +1052,8 @@
     transaction(db, () => {
       db.run('DELETE FROM card_people WHERE card_id = ?', [row.id]);
       db.run('DELETE FROM card_tags WHERE card_id = ?', [row.id]);
+      db.run('DELETE FROM card_time WHERE card_id = ?', [row.id]);
+      db.run('DELETE FROM card_comments WHERE card_id = ?', [row.id]);
       db.run('DELETE FROM cards WHERE id = ?', [row.id]);
       renumberCards(db, row.column_id, cardIds(db, row.column_id));
       log(db, 'card.delete', row, { column: labelOf(db, columnRow(db, row.column_id)) });
@@ -1191,6 +1253,211 @@
 
   const limitOf = row => (row.wip_limit == null ? null : row.wip_limit);
 
+  // ---------- Ideensammlung (Backlog), Begonnen und Abgeschlossen ----------
+  // Eine Spalte des Boards ist die Ideensammlung. Sie und alles links davon ist «noch nicht begonnen»; was rechts davon liegt und
+  // keine Erledigt-Spalte ist, ist «in Arbeit». Jede Karte hält fest, wann sie zum ersten Mal aus der Ideensammlung kam
+  // (started_at) und wann sie in eine Erledigt-Spalte kam (finished_at; wieder hinaus: leer).
+
+  /** Die Spalte, die die Ideensammlung ist, oder null (eine Datei aus der Zeit vor v0.10.0, bei der noch niemand gewählt hat). */
+  function backlogId(db) {
+    const v = Number(getMeta(db, 'backlog_column'));
+    return Number.isInteger(v) && topRows(db).some(r => r.id === v) ? v : null;
+  }
+
+  /** Abschnitt jeder Spalte, in der Karten liegen: Map Spalte → 'backlog' | 'work' | 'done'. Ohne gewählte Ideensammlung gilt
+   *  die erste Spalte als solche (wie vor v0.10.0). */
+  function stages(db) {
+    const tops = topRows(db);
+    const b = backlogId(db);
+    const at = b == null ? 0 : tops.findIndex(r => r.id === b);
+    const out = new Map();
+    tops.forEach((top, i) => {
+      const stage = top.is_done ? 'done' : i <= at ? 'backlog' : 'work';
+      const subs = subRows(db, top.id);
+      for (const lane of (subs.length ? subs : [top])) out.set(lane.id, stage);
+    });
+    return out;
+  }
+
+  /** Nach dem Anlegen oder Verschieben einer Karte: begonnen und abgeschlossen nachführen. */
+  function noteStage(db, cardId, leafId, now) {
+    const stage = stages(db).get(leafId);
+    const row = selectOne(db, 'SELECT started_at, finished_at FROM cards WHERE id = ?', [cardId]);
+    if (stage !== 'backlog' && !row.started_at) db.run('UPDATE cards SET started_at = ? WHERE id = ?', [now, cardId]);
+    if (stage === 'done' && !row.finished_at) db.run('UPDATE cards SET finished_at = ? WHERE id = ?', [now, cardId]);
+    if (stage !== 'done' && row.finished_at) db.run('UPDATE cards SET finished_at = NULL WHERE id = ?', [cardId]);
+  }
+
+  /** Für Karten, die schon aus der Ideensammlung sind, aber noch keinen Beginn haben (Dateien aus der Zeit vor v0.10.0): der
+   *  Beginn aus dem Verlauf (die erste Verschiebung aus der Ideensammlung, sonst das Anlegen ausserhalb), sonst der Eintritt in
+   *  die heutige Spalte. Abgeschlossen: der Eintritt in die Erledigt-Spalte. Bestehende Angaben bleiben. */
+  function backfillStages(db, withStart) {
+    const stage = stages(db);
+    const pre = new Set(leafRows(db).filter(l => stage.get(l.id) === 'backlog').map(l => labelOf(db, l)));
+    for (const c of selectAll(db, 'SELECT id, column_id, entered_at, created_at, started_at, finished_at FROM cards')) {
+      const s = stage.get(c.column_id);
+      if (withStart && s !== 'backlog' && !c.started_at) {
+        let at = null;
+        for (const r of selectAll(db, "SELECT at, action, data FROM history WHERE card_id = ? AND action IN ('card.create', 'card.move') ORDER BY id", [c.id])) {
+          let d = {};
+          try { d = JSON.parse(r.data || '{}') || {}; } catch (e) { d = {}; }
+          if (r.action === 'card.create' && d.column && !pre.has(d.column)) { at = r.at; break; }
+          if (r.action === 'card.move' && pre.has(d.from) && !pre.has(d.to)) { at = r.at; break; }
+        }
+        db.run('UPDATE cards SET started_at = ? WHERE id = ?', [at || c.entered_at || c.created_at, c.id]);
+      }
+      if (s === 'done' && !c.finished_at) db.run('UPDATE cards SET finished_at = ? WHERE id = ?', [c.entered_at || c.created_at, c.id]);
+    }
+  }
+
+  /** Wählt die Ideensammlung: eine Spalte (bei einem Unterstatus seine Spalte). Karten, die schon weiter sind, bekommen ihren
+   *  Beginn aus dem Verlauf. Nur ein Mensch: die Ideensammlung gehört zur Struktur. */
+  function setBacklogColumn(db, id) {
+    humansOnly('choose the backlog column');
+    let row = columnRow(db, id);
+    if (row.parent_id != null) row = columnRow(db, row.parent_id);
+    if (row.is_done) throw fail('BACKLOG_DONE', { spalte: row.name });
+    transaction(db, () => {
+      setMeta(db, 'backlog_column', String(row.id));
+      backfillStages(db, true);
+      log(db, 'board.backlog', null, { name: row.name });
+    });
+    return publicColumn(db, row.id);
+  }
+
+  // ---------- Kommentare und Arbeit (Zeit) ----------
+
+  const whoAmI = () => R.cleanName(actor && actor.name ? actor.name : authorOf());
+  const spentOf = (db, cardId) => scalar(db, 'SELECT COALESCE(SUM(minutes), 0) AS n FROM card_time WHERE card_id = ?', [cardId]);
+
+  function commentOf(db, id) {
+    const r = selectOne(db, 'SELECT * FROM card_comments WHERE id = ?', [Number(id)]);
+    if (!r) throw fail('COMMENT_NOT_FOUND');
+    return { id: r.id, cardId: r.card_id, at: r.at, author: r.author || '', body: r.body,
+      time: selectAll(db, 'SELECT id, minutes, spent_on, note FROM card_time WHERE comment_id = ? ORDER BY id', [r.id]).map(x => ({ id: x.id, minutes: x.minutes, spentOn: x.spent_on, note: x.note || '' })) };
+  }
+
+  /** Die Kommentare einer Karte, die ältesten zuerst, je mit der Arbeit, die mit ihm erfasst wurde. */
+  function listComments(db, cardId) {
+    const row = cardRow(db, cardId);
+    return selectAll(db, 'SELECT id FROM card_comments WHERE card_id = ? ORDER BY id', [row.id]).map(r => commentOf(db, r.id));
+  }
+
+  /** Ein Kommentar zu einer Karte. Erst wenn die Karte aus der Ideensammlung gezogen wurde (COMMENT_BACKLOG). Zeilen, die mit
+   *  einem Befehl beginnen (FollowUpRules.parseCommands: /protocol oder /spend, /estimate, /remove_estimate, /remove_time_spent),
+   *  erfassen Arbeit oder setzen die Schätzung; der übrige Text ist der Kommentar. options: spent ('1h 30m' oder Minuten) und
+   *  spentOn (JJJJ-MM-TT) erfassen Arbeit wie eine Zeile /protocol (die Schaltfläche «Arbeit protokollieren»).
+   *  Ergibt { comment (oder null, wenn nur die Schätzung gesetzt wurde), spent, estimate }. */
+  function addComment(db, cardId, text, options) {
+    const row = cardRow(db, cardId);
+    if (!row.started_at) throw fail('COMMENT_BACKLOG', { karte: row.title });
+    const today = R.isoDate(new Date(clock()));
+    const parsed = R.parseCommands(text, today);
+    const o = options || {};
+    if (o.spent != null && o.spent !== '') {
+      const minutes = R.parseDuration(o.spent, { negative: true });
+      const spentOn = o.spentOn ? R.cleanDate(o.spentOn) : null;
+      if (spentOn && spentOn > today) throw fail('TIME_FUTURE', { datum: spentOn });
+      parsed.commands.unshift({ kind: 'spend', minutes, spentOn, note: '', line: '' });
+    }
+    if (!parsed.body && !parsed.commands.length) throw fail('COMMENT_EMPTY');
+    const set = settings(db);
+    if (parsed.commands.some(c => c.kind === 'spend' || c.kind === 'remove_spent') && !set.timeTracking) throw fail('TIME_TRACKING_OFF');
+    if (parsed.commands.some(c => c.kind === 'estimate' || c.kind === 'remove_estimate') && !set.estimates) throw fail('ESTIMATES_OFF');
+    return transaction(db, () => {
+      const now = clock();
+      const who = whoAmI();
+      const card = { id: row.id, title: row.title };
+      let commentId = null;
+      if (parsed.body || parsed.commands.some(c => c.kind === 'spend' || c.kind === 'remove_spent')) {
+        db.run('INSERT INTO card_comments (card_id, at, author, body) VALUES (?, ?, ?, ?)', [row.id, now, who, parsed.body]);
+        commentId = lastId(db);
+      }
+      let spent = spentOf(db, row.id);
+      let estimate = row.estimate_minutes == null ? null : row.estimate_minutes;
+      const addTime = (minutes, spentOn, note) => {
+        db.run('INSERT INTO card_time (card_id, comment_id, at, author, spent_on, minutes, note) VALUES (?, ?, ?, ?, ?, ?, ?)', [row.id, commentId, now, who, spentOn, minutes, note || '']);
+        spent += minutes;
+        log(db, 'card.time', card, { minutes, on: spentOn, note: note || '' });
+      };
+      for (const c of parsed.commands) {
+        if (c.kind === 'spend') {
+          if (spent + c.minutes < 0) throw fail('TIME_NEGATIVE', { erfasst: R.formatDuration(spent) });
+          addTime(c.minutes, c.spentOn || today, c.note);
+        } else if (c.kind === 'remove_spent') {
+          if (spent) addTime(-spent, today, '');
+        } else if (c.kind === 'estimate' || c.kind === 'remove_estimate') {
+          const next = c.kind === 'estimate' ? c.minutes : null;
+          if (next !== estimate) {
+            db.run('UPDATE cards SET estimate_minutes = ? WHERE id = ?', [next, row.id]);
+            log(db, 'card.estimate', card, { from: estimate, to: next });
+            estimate = next;
+          }
+        }
+      }
+      if (parsed.body) log(db, 'card.comment', card, {});
+      db.run('UPDATE cards SET updated_at = ? WHERE id = ?', [now, row.id]);
+      return { comment: commentId == null ? null : commentOf(db, commentId), spent, estimate };
+    });
+  }
+
+  /** Löscht einen Kommentar mit der Arbeit, die mit ihm erfasst wurde. Nur ein Mensch. */
+  function deleteComment(db, id) {
+    humansOnly('delete a comment');
+    const c = commentOf(db, id);
+    const row = cardRow(db, c.cardId);
+    transaction(db, () => {
+      db.run('DELETE FROM card_time WHERE comment_id = ?', [c.id]);
+      db.run('DELETE FROM card_comments WHERE id = ?', [c.id]);
+      log(db, 'card.comment.delete', row, { minutes: c.time.reduce((n, x) => n + x.minutes, 0) });
+    });
+    return { deleted: c.id, spent: spentOf(db, row.id) };
+  }
+
+  // ---------- Eine Karte teilen ----------
+
+  /** Teilt eine Karte in titles.length Karten (2 bis 20): die erste bleibt die Karte selbst (mit dem ersten Titel), die übrigen
+   *  kommen direkt dahinter in dieselbe Spalte und Bahn, mit Beschreibung, Termin, Priorität, Farbe, Blockiert, Personen, Tags
+   *  und Beginn der Karte. Eine Schätzung wird gleichmässig verteilt (der Rest der Minuten bei der ersten); erfasste Arbeit und
+   *  Kommentare bleiben bei der Karte. Limiten gelten wie beim Anlegen; ein Agent teilt nicht, wo ein Vertrag gilt. */
+  function splitCard(db, id, titles) {
+    const row = cardRow(db, id);
+    const list = (Array.isArray(titles) ? titles : []).map(x => R.cleanTitle(x));
+    if (list.length < 2 || list.length > SPLIT_MAX) throw fail('SPLIT_COUNT', { max: SPLIT_MAX });
+    if (list.some(x => !x)) throw fail('TITLE_REQUIRED');
+    const column = columnRow(db, row.column_id);
+    const lane = laneOf(row.swimlane_id);
+    const view = viewOf(db, row);
+    if (isAgent() && contractCheck(db, null, view, column, lane).needed) throw fail('CONTRACT_AGENT_CREATE', { spalte: labelOf(db, column) });
+    const tags = selectAll(db, 'SELECT tag_id FROM card_tags WHERE card_id = ?', [row.id]).map(r => r.tag_id);
+    return transaction(db, () => {
+      const now = clock();
+      const n = list.length;
+      const est = row.estimate_minutes == null ? null : row.estimate_minutes;
+      const share = est == null ? null : Math.floor(est / n);
+      db.run('UPDATE cards SET title = ?, estimate_minutes = ?, updated_at = ? WHERE id = ?', [list[0], est == null ? null : est - share * (n - 1), now, row.id]);
+      const order = cardIds(db, column.id);
+      const created = [];
+      for (let k = 1; k < n; k++) {
+        checkWip(db, column, null, lane);
+        checkWorkLimits(db, null, column, lane, view.people);
+        db.run(`INSERT INTO cards (column_id, position, title, description, due_date, swimlane_id, priority, blocked, color, entered_at, started_at, finished_at, estimate_minutes, created_at, updated_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [column.id, order.length + k, list[k], row.description, row.due_date || null, lane, view.priority || R.PRIORITY_DEFAULT, row.blocked == null ? null : row.blocked, row.color || null,
+            row.entered_at || now, row.started_at || null, row.finished_at || null, share, now, now]);
+        const newId = lastId(db);
+        if (view.people.length) setCardPeople(db, newId, view.people);
+        if (tags.length) setCardTags(db, newId, tags);
+        log(db, 'card.create', { id: newId, title: list[k] }, { column: labelOf(db, column), splitFrom: row.title });
+        created.push(newId);
+      }
+      const at = order.indexOf(row.id);
+      renumberCards(db, column.id, order.slice(0, at + 1).concat(created, order.slice(at + 1)));
+      log(db, 'card.split', { id: row.id, title: list[0] }, { from: row.title, parts: list, estimate: est });
+      return { cards: [row.id].concat(created).map(x => publicCard(db, x)) };
+    });
+  }
+
   /** Die Struktur dieses Boards: Name, Umgang mit WIP-Limiten, Spalten in ihrer Reihenfolge mit ihren Unterstatus. Keine Karten. */
   function getStructure(db) {
     return {
@@ -1201,6 +1468,7 @@
         const col = { name: r.name, wipLimit: limitOf(r), isDone: !!r.is_done, contract: subRows(db, r.id).length ? null : contractOf(r),
           subs: subRows(db, r.id).map(s => ({ name: s.name, wipLimit: limitOf(s), contract: contractOf(s) })) };
         if (r.color) col.color = r.color; // nur wo gesetzt
+        if (r.id === backlogId(db)) col.isBacklog = true;
         return col;
       }),
     };
@@ -1240,6 +1508,7 @@
       for (const col of existing) if (col.parent_id != null) db.run('DELETE FROM columns WHERE id = ?', [col.id]);
       for (const col of oldTop) db.run('DELETE FROM columns WHERE id = ?', [col.id]);
       renumberColumns(db, topIds);
+      setMeta(db, 'backlog_column', String(topIds[Math.max(0, s.columns.findIndex(c => c.isBacklog))]));
       setMeta(db, 'wip_mode', s.wipMode);
       setMeta(db, 'structure_from', s.name);
       setMeta(db, 'structure_at', now);
@@ -1260,6 +1529,6 @@
     createColumn, updateColumn, moveColumn, deleteColumn, splitColumn, unsplitColumn, setContract,
     createCard, updateCard, moveCard, deleteCard, checkMove, sortColumnByPriority, setBoardSettings,
     createPerson, updatePerson, deletePerson, createTag, updateTag, moveTag, deleteTag, createSwimlane, updateSwimlane, setSwimlaneContract, moveSwimlane, deleteSwimlane, listHistory,
-    getStructure, applyStructure,
+    getStructure, applyStructure, setBacklogColumn, addComment, listComments, deleteComment, splitCard,
   };
 })(typeof window !== 'undefined' ? window : globalThis);

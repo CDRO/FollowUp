@@ -68,6 +68,8 @@ Namen und Beschreibungen sind Englisch, weil Agenten sie lesen. Inhalte bleiben,
 | `move_card` | Karte in eine Bahn (und Bahn quer) schieben, ans Ende oder vor eine Karte; Limite und Vertrag gelten |
 | `delete_card` | Karte löschen (als «destruktiv» markiert: ein Browser-Agent fragt nach) |
 | `create_column`, `rename_lane` | neue Spalte ohne Limite und Vertrag; Spalte oder Unterstatus umbenennen |
+| `add_comment` | Kommentar zu einer begonnenen Karte; Zeilen `/protocol 1h 30m [Datum] [Was]` (auch `/spend`) erfassen Arbeit, `/estimate 1d` setzt die Schätzung (wo das Board sie hat) |
+| `split_card` | Karte in 2 bis 20 Karten teilen, mit Titeln; die Schätzung wird verteilt (nicht, wo ein Vertrag gilt) |
 | `create_person`, `create_tag`, `create_swimlane` | Person, Tag (mit Farbe) oder Bahn quer anlegen |
 
 Dazu zwei **Ressourcen**: `followup://overview` und `followup://card/<id>` (die Karte als Markdown).

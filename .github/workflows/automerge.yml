@@ -1,0 +1,66 @@
+name: Automatisch mergen (Claude)
+
+# Mergt einen Pull Request nach main, den Claude erstellt hat. Claude arbeitet auf Branches «claude/…» in diesem Repository;
+# daran wird ein solcher PR erkannt (er erscheint unter dem Konto, das Claude verbunden hat). PRs aus anderen Branches oder
+# aus Forks bleiben unberührt, ebenso Entwürfe (draft).
+#
+# Ohne Tests, wie «Paketieren»: Claude führt vor jedem Push «npm test» aus (CLAUDE.md, Regel 7).
+#
+# Ein Merge mit dem GITHUB_TOKEN löst selbst keine weiteren Workflows aus. Darum startet dieser Workflow danach
+# «Veröffentlichen (GitHub Pages)» von Hand (workflow_dispatch), damit die Seite den neuen Stand zeigt.
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, ready_for_review]
+    branches: [main]
+
+permissions:
+  contents: write
+  pull-requests: write
+  actions: write
+
+concurrency:
+  group: automerge-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  merge:
+    name: Mergen
+    if: >-
+      startsWith(github.event.pull_request.head.ref, 'claude/')
+      && github.event.pull_request.head.repo.full_name == github.repository
+      && !github.event.pull_request.draft
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PR: ${{ github.event.pull_request.number }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+    steps:
+      - name: Warten, bis GitHub weiss, ob der PR mergebar ist
+        id: state
+        run: |
+          set -euo pipefail
+          for i in $(seq 1 20); do
+            STATE=$(gh api "repos/${GITHUB_REPOSITORY}/pulls/${PR}" --jq '.mergeable_state')
+            echo "Zustand: ${STATE}"
+            if [[ "${STATE}" != "unknown" ]]; then break; fi
+            sleep 5
+          done
+          echo "state=${STATE}" >> "$GITHUB_OUTPUT"
+
+      - name: Mergen (nur der geprüfte Stand der Branch)
+        if: steps.state.outputs.state == 'clean' || steps.state.outputs.state == 'unstable' || steps.state.outputs.state == 'has_hooks'
+        run: |
+          set -euo pipefail
+          gh api -X PUT "repos/${GITHUB_REPOSITORY}/pulls/${PR}/merge" -f merge_method=merge -f sha="${HEAD_SHA}" --jq '.message'
+          echo "PR #${PR} gemergt." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Nicht mergebar
+        if: steps.state.outputs.state != 'clean' && steps.state.outputs.state != 'unstable' && steps.state.outputs.state != 'has_hooks'
+        run: |
+          echo "PR #${PR} ist nicht mergebar (Zustand: ${{ steps.state.outputs.state }}), zum Beispiel wegen eines Konflikts. Bitte von Hand lösen." | tee -a "$GITHUB_STEP_SUMMARY"
+          exit 1
+
+      - name: Seite veröffentlichen
+        if: success()
+        run: gh workflow run pages.yml --ref main

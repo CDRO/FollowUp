@@ -191,6 +191,25 @@ wird erst geschrieben, wenn es ein zweites gibt.
 
 Das MCP-Programm für den eigenen Rechner dient weiterhin einer Board-Datei je Eintrag.
 
+## Ideensammlung, Kommentare, Arbeit
+
+Eine Spalte ist die **Ideensammlung** (`meta.backlog_column`, `setBacklogColumn`). `db.js` teilt die Spalten in Abschnitte
+(`stages`: `backlog` für sie und alles links davon, `work`, `done`) und führt bei jedem Anlegen und Verschieben `cards.started_at`
+(zum ersten Mal aus der Ideensammlung) und `cards.finished_at` (in einer Erledigt-Spalte) nach (`noteStage`). Dateien aus der
+Zeit davor bekommen beides beim Öffnen oder beim Wählen der Ideensammlung aus dem Verlauf (`backfillStages`).
+
+**Kommentare** (`card_comments`) gibt es ab dem Beginn einer Karte. **Arbeit** (`card_time`: Minuten, Tag, Person, Notiz, der
+Kommentar) und die **Schätzung** (`cards.estimate_minutes`) folgen GitLab: `FollowUpRules.parseCommands` liest Zeilen wie
+`/protocol 1h 30m 2026-12-01 Review` oder `/estimate 1d 4h`, `parseDuration` und `formatDuration` das Zeitformat (1d = 8h,
+1w = 5d). Beides lässt sich je Board ein- und ausschalten (`meta.time_tracking`, `meta.estimates`). **Teilen** (`splitCard`)
+macht aus einer Karte 2 bis 20, mit verteilter Schätzung.
+
+**Erinnerungen** (`packages/ui/reminders.js`, `FollowUpReminders`) gehören zum Browser, nicht zum Board: Einstellungen und das
+«heute schon gemeldet» liegen in `localStorage`; die Hülle liefert die Karten mit Termin aus allen Boards (`dueCards`), gemeldet
+wird über die `Notification`-Schnittstelle des Browsers oder als Leiste.
+
+Kennzahlen sind vorbereitet, nicht gebaut: `docs/plan/metrics.md`.
+
 ## Verbindungsstabilität
 
 Eine Board-Datei liegt oft auf einem Netzlaufwerk oder in einem synchronisierten Ordner. Was NoNotes (4.4.0, 4.6.0) und
