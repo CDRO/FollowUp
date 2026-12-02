@@ -70,6 +70,11 @@ entpackte Ordner ist alles, was es braucht; er lässt sich kopieren und weiterge
 Eine neue Version ersetzt den Ordner; die Boards liegen in ihren eigenen `.sqlite`-Dateien und bleiben, wie sie sind. Eine Datei
 einer älteren Version wird beim Öffnen auf das neue Schema angehoben; eine ältere App öffnet sie danach nicht mehr.
 
+**Online:** Dieselbe App läuft unter <https://cdro.github.io/FollowUp/> direkt im Browser, immer auf dem Stand von `main`. Auch
+dort bleibt das Board auf dem eigenen Gerät: als Kopie im Browser und, wenn angelegt, in der eigenen `.sqlite`-Datei; es wird
+nichts hochgeladen. Der Workflow `.github/workflows/pages.yml` baut und veröffentlicht die Seite; im Repository muss dafür
+einmal «Settings › Pages › Source: GitHub Actions» gewählt sein.
+
 ## Entwickeln
 
 ```bash

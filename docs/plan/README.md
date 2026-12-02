@@ -168,6 +168,10 @@ Choices of v0.7.0 (tags, more themes):
 - **D65** Tags are not part of a structure (like people and swimlanes).
 - **D66** (owner) 24 more themes in the plugin «Themes», among them «Computer» (green on black) and «Cyberpunk»; 48 in all.
 
+- **D67** (owner) The app is published on GitHub Pages like WebKeyboard. WebKeyboard has its `index.html` at the root and is
+  served from the branch; FollowUp's page is built, so a workflow (`pages.yml`) builds `dist/FollowUp` on every push to `main`
+  and deploys it (Pages source «GitHub Actions»). No tests there, like the release workflow.
+
 ## Not verified by tests
 
 WebMCP is tested against a stand-in for `document.modelContext`, not against a real browser agent; the names of that interface
@@ -176,6 +180,8 @@ with a real agent client.
 
 The printed page itself (paper size, page breaks) is not checked, only the print document and that the page shows nothing else in
 print media.
+
+The workflow «Veröffentlichen (GitHub Pages)» has not run yet; it needs the Pages source «GitHub Actions» in the repository settings.
 
 The workflow «Paketieren» has not run on GitHub yet (it needs to be on the default branch for a manual start, or a tag); its
 script `tools/package.cjs` is run and the ZIP unpacked and compared locally.

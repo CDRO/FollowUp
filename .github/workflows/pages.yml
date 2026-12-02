@@ -1,0 +1,66 @@
+name: Veröffentlichen (GitHub Pages)
+
+# Baut die lokale Ausprägung (dist/FollowUp, dasselbe wie im ZIP) und veröffentlicht sie auf GitHub Pages, damit die App unter
+# https://<owner>.github.io/<repository>/ direkt im Browser läuft. Ohne Tests, wie «Paketieren».
+# Es läuft bei jedem Stand auf main und von Hand (Actions › Veröffentlichen › Run workflow).
+#
+# Einmalig im Repository: Settings › Pages › Build and deployment › Source: «GitHub Actions». Mit «Deploy from a branch»
+# zeigt Pages die README, weil die index.html erst beim Build entsteht (packages/ui/index.html ist eine Vorlage).
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# Eine Veröffentlichung nach der anderen; eine laufende wird nicht abgebrochen.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Bauen
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Code holen (mit dem Kern als Submodul)
+        uses: actions/checkout@v5
+        with:
+          submodules: recursive
+
+      - name: Node einrichten
+        uses: actions/setup-node@v5
+        with:
+          node-version: 22
+
+      - name: Pakete installieren (nonotes-editor)
+        run: npm ci --no-audit --no-fund
+
+      - name: Seite bauen (Version aus package.json)
+        run: |
+          set -euo pipefail
+          node tools/build.cjs
+          test -f dist/FollowUp/index.html
+          touch dist/FollowUp/.nojekyll
+
+      - name: Seite für Pages bereitstellen
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist/FollowUp
+
+  deploy:
+    name: Veröffentlichen
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Auf GitHub Pages veröffentlichen
+        id: deployment
+        uses: actions/deploy-pages@v4
