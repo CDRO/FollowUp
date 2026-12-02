@@ -63,4 +63,4 @@ jobs:
 
       - name: Seite veröffentlichen
         if: success()
-        run: gh workflow run pages.yml --ref main
+        run: gh workflow run pages.yml --ref main --repo "${GITHUB_REPOSITORY}"
