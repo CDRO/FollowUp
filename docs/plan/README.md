@@ -30,6 +30,9 @@ swimlane, sixteen card colours, colouring by swimlane, priority or person); ligh
 **v0.7.0** (2026-12-02): tags – keywords of the board with a colour, any number per card; in the card dialog, on the card, in
 filter, search, export, history and the agent tools (`create_tag`); 24 more themes (48); schema 6.
 
+**v0.7.1** (2026-12-02): themes reworked after the owner's review (Kosmos, Polarnacht, Terminal, Computer, Marmor, Cyberpunk,
+Synthwave) and four new ones (Sonnensystem, Unterwasser, Meeresgrund, Outrun): 52 themes; publishing on GitHub Pages.
+
 ## Next packages (from the project description, in the proposed order)
 
 | Package | Content |
@@ -171,6 +174,11 @@ Choices of v0.7.0 (tags, more themes):
 - **D67** (owner) The app is published on GitHub Pages like WebKeyboard. WebKeyboard has its `index.html` at the root and is
   served from the branch; FollowUp's page is built, so a workflow (`pages.yml`) builds `dist/FollowUp` on every push to `main`
   and deploys it (Pages source «GitHub Actions»). No tests there, like the release workflow.
+
+- **D68** (owner) Theme review: variants were shown as screenshots of the real app and accepted one by one. A theme needs its
+  own motif, not the same starry sky in another colour; «Computer» is the green phosphor screen with clear surfaces, «Terminal»
+  a neutral modern console; a repeating pattern must be seamless (Marmor); Cyberpunk (night city in the rain) and Synthwave
+  (sunset and grid) differ in motif and colour. Open: Tiefsee and Mondschein (second round of proposals).
 
 ## Not verified by tests
 

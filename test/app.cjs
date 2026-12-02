@@ -1490,7 +1490,7 @@ section('Darstellung und Erweiterungen: Hell, Dunkel, Themes, ausschaltbar', asy
   // Dunkel: gilt sofort und bleibt nach dem Neuladen
   await menu(page, 'appearanceBtn');
   let d = dialog(page);
-  assert.equal(await d.locator('.theme-tile').count(), 49, '«Kein Theme» und 48 Themes');
+  assert.equal(await d.locator('.theme-tile').count(), 53, '«Kein Theme» und 52 Themes');
   for (const id of ['computer', 'cyberpunk']) assert.equal(await d.locator(`.theme-tile[data-theme-id=${id}]`).count(), 1);
   await d.locator('input[name=themeMode][value=dark]').check();
   assert.deepEqual(await look(), { theme: 'dark', id: '', bg: rgb('#101216'), board: 'none', text: rgb('#e7e9ee') });
@@ -1522,7 +1522,7 @@ section('Darstellung und Erweiterungen: Hell, Dunkel, Themes, ausschaltbar', asy
   // die Erweiterung ausschalten: die Themes sind weg, das Board hat wieder die gewählte Fassung
   await menu(page, 'pluginsBtn');
   d = dialog(page);
-  assert.equal(await d.locator('.plugin-name').textContent(), 'Themes 1.1.0');
+  assert.equal(await d.locator('.plugin-name').textContent(), 'Themes 1.2.0');
   await d.locator('input[data-plugin="themes.js"]').uncheck();
   await page.waitForFunction(() => document.documentElement.dataset.themeId === '');
   now = await look();
@@ -1541,7 +1541,7 @@ section('Darstellung und Erweiterungen: Hell, Dunkel, Themes, ausschaltbar', asy
   await menu(page, 'pluginsBtn');
   d = dialog(page);
   await d.locator('input[data-plugin="themes.js"]').check();
-  await page.waitForFunction(() => FollowUpTheme.list().length === 48);
+  await page.waitForFunction(() => FollowUpTheme.list().length === 52);
   // eine Datei, die es nicht gibt, meldet sich als Fehler und stört nichts
   await d.locator('input[type=text]').fill('gibt-es-nicht.js');
   await d.locator('button', { hasText: 'Laden' }).click();

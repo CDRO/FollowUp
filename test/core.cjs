@@ -1414,7 +1414,7 @@ section('Farben: jede Kartenfarbe bleibt lesbar, in beiden Fassungen', () => {
   assert.ok(C.accentCss('teal', globalThis.NoNotesPalette).includes('--accent: #0f766e;'));
 });
 
-section('Erweiterung «Themes»: 48 geprüfte Themes; unlesbare und fremde Inhalte werden abgelehnt', () => {
+section('Erweiterung «Themes»: 52 geprüfte Themes; unlesbare und fremde Inhalte werden abgelehnt', () => {
   let def = null;
   const themes = [];
   globalThis.FollowUpPlugins = { API: 1, register: d => { def = d; } };
@@ -1424,8 +1424,10 @@ section('Erweiterung «Themes»: 48 geprüfte Themes; unlesbare und fremde Inhal
   } finally { delete globalThis.FollowUpPlugins; }
   assert.deepEqual([def.id, def.api, typeof def.activate], ['themes', 1, 'function']);
   def.activate({ themes: { add: list => { themes.push(...list); return []; } } });
-  assert.equal(themes.length, 48, `${themes.length} Themes`);
-  assert.deepEqual(['computer', 'cyberpunk'].map(id => (themes.find(x => x.id === id) || {}).scheme), ['dark', 'dark']);
+  assert.equal(themes.length, 52, `${themes.length} Themes`);
+  assert.deepEqual(['computer', 'cyberpunk', 'sonnensystem', 'unterwasser', 'meeresgrund', 'outrun'].map(id => (themes.find(x => x.id === id) || {}).scheme), ['dark', 'dark', 'dark', 'dark', 'dark', 'dark']);
+  // ein Hintergrund bettet Bilder ein und verweist auch darin auf nichts (kein url(#…) im SVG: die Prüfung liesse es nicht zu)
+  assert.ok(themes.find(x => x.id === 'marmor').background.includes('use'), 'Marmor: die Adern laufen über die Kanten weiter');
   assert.equal(new Set(themes.map(x => x.id)).size, themes.length, 'jede Kennung einmal');
   assert.ok(themes.filter(x => x.scheme === 'light').length >= 8 && themes.filter(x => x.scheme === 'dark').length >= 8, 'helle und dunkle');
   for (const theme of themes) {
