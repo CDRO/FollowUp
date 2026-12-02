@@ -7,7 +7,7 @@ Gerät. Kein Server, keine Installation, nichts verlässt das Gerät.
 Technisch steht FollowUp auf derselben Grundlage wie SteeringBoard und NoNotes: reines HTML, CSS und JavaScript ohne Framework
 und ohne Bündler, SQLite über sql.js, der NoNotes-Kern als Git-Submodul.
 
-## Stand: v0.10.0
+## Stand: v0.11.0
 
 - **Board, Spalten, Karten:** Spalten anlegen, benennen, ordnen (Menü oder ziehen), löschen; Karten im Feld unten in der Spalte
   anlegen (Titel, Enter), öffnen, beschreiben, mit der Maus ziehen oder mit `Alt` + Pfeilen verschieben.
@@ -37,7 +37,7 @@ und ohne Bündler, SQLite über sql.js, der NoNotes-Kern als Git-Submodul.
   abgeschlossen wurde. Begonnene Karten lassen sich kommentieren; je Board einschaltbar sind Zeiterfassung («Arbeit
   protokollieren», auch `/protocol 1h 30m` im Kommentar wie bei GitLab) und Zeitschätzungen. Eine Karte lässt sich in 2 oder N
   Karten teilen, die Schätzung wird verteilt.
-- **Erinnerungen:** an fällige Karten, je Browser und Person, wie viele Tage im Voraus; als Mitteilung des Systems oder Leiste.
+- **Erinnerungen:** an fällige Karten, je Browser und Person, wie viele Tage im Voraus; als Mitteilung des Systems oder Leiste. Mit «Das bin ich» (Board-Einstellungen) wählst du, welche Person des Boards du bist; dann kommen aus diesem Board nur deine Karten und Karten ohne Person.
 - **Tags:** Stichworte des Boards mit Farbe, beliebig viele je Karte; im Dialog der Karte ankreuzen oder gleich neu anlegen,
   auf der Karte sichtbar, im Filter, in Suche, Export und Verlauf; Karten lassen sich nach Tag einfärben.
 - **Suche und Filter:** die Leiste über dem Board sucht in Titel, Beschreibung, Personen und Tags und filtert nach Person, Tag,

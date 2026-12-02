@@ -49,7 +49,7 @@ took over the content of the open one.
 backlog; logging work with time and estimates as in GitLab (`/protocol`, `/spend`, `/estimate`), each switchable per board;
 splitting a card in 2 or N; reminders of due cards per browser; key figures prepared (`docs/plan/metrics.md`); schema 7.
 
-**Unreleased** (on main, no version yet): «Das bin ich» in the board settings – pick which person of the board you are (per
+**v0.11.0** (2026-12-02): «Das bin ich» in the board settings – pick which person of the board you are (per
 browser and board); reminders from that board then come only for your cards and cards without a person (D93).
 
 ## Next packages (from the project description, in the proposed order)
