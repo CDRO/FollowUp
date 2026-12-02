@@ -1,4 +1,4 @@
-/* FollowUp – Erinnerungen an fällige Karten. Gilt je Browser und je Person («Dein Name»): Einstellungen in localStorage.
+/* FollowUp – Erinnerungen an fällige Karten. Gilt je Browser und je Person («Dein Name», je Board «Das bin ich»): Einstellungen in localStorage.
    Sieht alle Boards dieses Browsers durch (über die Hülle: dueCards) und meldet Karten, deren Termin in höchstens so vielen Tagen
    ist, wie eingestellt – als Mitteilung des Systems, wo der Browser sie erlaubt, sonst als Leiste in der Seite. Jede Karte
    meldet sich höchstens einmal am Tag. Erledigte Karten melden sich nicht.
@@ -43,11 +43,12 @@
     async function due() {
       const s = settings();
       const me = String(host.shell.author() || '').trim().toLowerCase();
-      if (s.scope === 'mine' && !me) return [];
       const today = R.isoDate();
       const until = R.addDays(today, s.days);
-      return (await host.shell.dueCards()).filter(c => !c.done && c.dueDate && c.dueDate <= until
-        && (s.scope === 'all' || c.people.some(p => p.trim().toLowerCase() === me)))
+      // «Das bin ich» im Board gewählt: nur Karten dieser Person und Karten ohne Person – gleich, was «Welche Karten» sagt.
+      const wanted = c => (c.me != null ? (!c.peopleIds.length || c.peopleIds.includes(c.me))
+        : s.scope === 'all' || (!!me && c.people.some(p => p.trim().toLowerCase() === me)));
+      return (await host.shell.dueCards()).filter(c => !c.done && c.dueDate && c.dueDate <= until && wanted(c))
         .map(c => Object.assign(c, { state: R.dueState(c.dueDate, today, false, s.days) }));
     }
 

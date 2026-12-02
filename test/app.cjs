@@ -1626,7 +1626,8 @@ section('Theme-Wechsler: braucht «Themes», wechselt im Intervall, Einstellunge
   assert.deepEqual(await stored(), []);
   await page.reload();
   await ready(page);
-  assert.deepEqual(await page.evaluate(() => [FollowUpPlugins.all().length, document.documentElement.dataset.themeId || '']), [0, '']);
+  assert.deepEqual(await page.evaluate(() => [FollowUpPlugins.all().length, document.documentElement.dataset.themeId || '']), [0, ''],
+    await page.evaluate(() => JSON.stringify({ plugins: FollowUpPlugins.all().map(p => [p.file, p.status]), stored: localStorage.getItem('followup.plugins') })));
   // nur der Wechsler gewählt (etwa von Hand im Speicher): beim Start kommt «Themes» zuerst mit
   await page.evaluate(() => localStorage.setItem('followup.plugins', JSON.stringify(['theme-wechsler.js'])));
   await page.reload();
@@ -2263,6 +2264,54 @@ section('Erinnerungen an fällige Karten: je Browser, meine oder alle, Mitteilun
   await page.waitForFunction(() => document.getElementById('boardName').textContent === 'Zweites');
   const list = await page.evaluate(async () => (await window.FollowUpApp.reminderList()).map(c => c.title).sort());
   assert.deepEqual(list, ['gestern', 'morgen fremd', 'morgen meins', 'nächste Woche'], 'auch aus dem Board, das gerade nicht offen ist');
+  await s.close();
+});
+
+section('«Das bin ich»: eine Person des Boards wählen, Erinnerungen nur für ihre Karten und Karten ohne Person', async () => {
+  const d0 = new Date(); d0.setDate(d0.getDate() + 1);
+  const tomorrow = `${d0.getFullYear()}-${String(d0.getMonth() + 1).padStart(2, '0')}-${String(d0.getDate()).padStart(2, '0')}`;
+  const s = await open();
+  const { page } = s;
+  await page.click('#emptySimpleBtn');
+  // ohne Personen gibt es nur «Dein Name»
+  await menu(page, 'settingsBtn');
+  let d = dialog(page);
+  assert.equal(await d.locator('select[name=me]').count(), 0);
+  await d.locator('input[name=author]').fill('Anna Keller');
+  await d.locator('button[type=submit]').click();
+  await page.locator('dialog[open]').waitFor({ state: 'detached' });
+  await closeDialog(await manage(page, 'peopleBtn', ['Anna Keller', 'Beat Meier']));
+  for (const t of ['für Anna', 'für Beat', 'für niemand']) await addCard(page, 'Zu erledigen', t);
+  await editCard(page, 'für Anna', { due: tomorrow, people: ['Anna Keller'] });
+  await editCard(page, 'für Beat', { due: tomorrow, people: ['Beat Meier'] });
+  await editCard(page, 'für niemand', { due: tomorrow });
+  await page.evaluate(() => localStorage.setItem('followup.reminders', JSON.stringify({ on: true, days: 2, scope: 'all' })));
+  const titles = () => page.evaluate(async () => (await window.FollowUpApp.reminderList()).map(c => c.title).sort());
+  assert.deepEqual(await titles(), ['für Anna', 'für Beat', 'für niemand'], 'ohne Wahl: alle');
+
+  // Beat wählen: «Dein Name» folgt, Erinnerungen nur für Beat und Karten ohne Person – auch bei «Alle Karten»
+  await menu(page, 'settingsBtn');
+  d = dialog(page);
+  assert.equal(await d.locator('select[name=me]').inputValue(), '');
+  await d.locator('select[name=me]').selectOption({ label: 'Beat Meier' });
+  assert.equal(await d.locator('input[name=author]').inputValue(), 'Beat Meier');
+  await d.locator('button[type=submit]').click();
+  await page.locator('dialog[open]').waitFor({ state: 'detached' });
+  assert.deepEqual(await titles(), ['für Beat', 'für niemand']);
+  await page.evaluate(() => localStorage.setItem('followup.reminders', JSON.stringify({ on: true, days: 2, scope: 'mine' })));
+  assert.deepEqual(await titles(), ['für Beat', 'für niemand'], 'auch bei «Meine Karten»');
+
+  // bleibt im Browser, nicht im Board; zurück auf niemand: wieder nach «Dein Name»
+  await saved(page);
+  await page.reload();
+  await ready(page);
+  await menu(page, 'settingsBtn');
+  d = dialog(page);
+  assert.equal(await d.locator('select[name=me] option:checked').textContent(), 'Beat Meier');
+  await d.locator('select[name=me]').selectOption('');
+  await d.locator('button[type=submit]').click();
+  await page.locator('dialog[open]').waitFor({ state: 'detached' });
+  assert.deepEqual(await titles(), ['für Beat']);
   await s.close();
 });
 

@@ -782,6 +782,9 @@
     const warn = el('input', { type: 'radio', name: 'wipMode', value: 'warn', checked: board.wipMode !== 'block' });
     const block = el('input', { type: 'radio', name: 'wipMode', value: 'block', checked: board.wipMode === 'block' });
     const author = el('input', { type: 'text', name: 'author', maxlength: R.NAME_MAX, value: ctx.shell.author(), autocomplete: 'name' });
+    const meNow = ctx.shell.me ? ctx.shell.me() : null;
+    const self = board.people.length ? el('select', { name: 'me', on: { change: () => { const p = board.people.find(x => String(x.id) === self.value); if (p) author.value = p.name; } } },
+      [el('option', { value: '', text: t('– niemand gewählt –') })].concat(board.people.map(p => el('option', { value: String(p.id), text: p.name, selected: p.id === meNow })))) : null;
     const accent = swatches('accent', 'accent', board.accent, t('Hauptfarbe des Boards'));
     accent.node.querySelector('.swatch-none').hidden = true; // ein Board hat immer eine Hauptfarbe
     const COLOR_MODES = { manual: () => t('von Hand (je Karte)'), swimlane: () => t('nach Bahn'), priority: () => t('nach Priorität'), person: () => t('nach Person'), tag: () => t('nach Tag') };
@@ -797,7 +800,10 @@
       wide: true,
       body: [
         UI.field(t('Name des Boards'), name),
-        UI.field(t('Dein Name'), author, t('Steht im Verlauf neben deinen Änderungen. Gilt für diesen Browser, nicht für das Board.')),
+        self ? el('div', { class: 'card-fields' },
+          UI.field(t('Das bin ich'), self, t('Wer du in diesem Board bist. Erinnerungen kommen dann nur für deine Karten und Karten ohne Person. Gilt für diesen Browser.')),
+          UI.field(t('Dein Name'), author, t('Steht im Verlauf neben deinen Änderungen. Gilt für diesen Browser, nicht für das Board.')))
+          : UI.field(t('Dein Name'), author, t('Steht im Verlauf neben deinen Änderungen. Gilt für diesen Browser, nicht für das Board.')),
         el('div', { class: 'card-fields' }, accent.node, UI.field(t('Karten einfärben'), cardColors, t('Die Farbe einer Karte: von Hand gewählt oder aus Bahn, Priorität oder Person abgeleitet.'))),
         el('div', { class: 'limit-row' },
           UI.field(t('Limite je Person'), personWip, t('Höchstens so viele Karten je Person gleichzeitig in Arbeit. Leer: keine.')),
@@ -813,6 +819,7 @@
       ],
       onSubmit: async () => {
         ctx.shell.setAuthor(author.value);
+        if (self && ctx.shell.setMe) ctx.shell.setMe(self.value || null);
         await ctx.backend.setBoardName(name.value);
         await ctx.backend.setWipMode(block.checked ? 'block' : 'warn');
         if (board.columns.length && Number(backlog.value) !== board.backlogColumn) await ctx.backend.setBacklogColumn(Number(backlog.value));
