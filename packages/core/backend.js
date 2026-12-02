@@ -16,7 +16,9 @@
     // Spalten
     'createColumn', 'updateColumn', 'moveColumn', 'deleteColumn', 'splitColumn', 'unsplitColumn', 'setContract', 'sortColumnByPriority',
     // Karten
-    'createCard', 'updateCard', 'moveCard', 'deleteCard', 'checkMove',
+    'createCard', 'updateCard', 'moveCard', 'deleteCard', 'checkMove', 'splitCard',
+    // Kommentare und Arbeit
+    'addComment', 'listComments', 'deleteComment',
     // Personen
     'createPerson', 'updatePerson', 'deletePerson',
     // Tags
@@ -26,7 +28,7 @@
     // Verlauf
     'listHistory',
     // Struktur (Spalten ohne Karten)
-    'getStructure', 'applyStructure',
+    'getStructure', 'applyStructure', 'setBacklogColumn',
   ];
 
   /** Methoden, die Daten ändern: danach meldet das Backend eine Änderung, damit die Hülle speichert. */
@@ -35,6 +37,7 @@
     'createPerson', 'updatePerson', 'deletePerson', 'createSwimlane', 'updateSwimlane', 'setSwimlaneContract', 'moveSwimlane', 'deleteSwimlane',
     'setBoardSettings', 'sortColumnByPriority', 'createTag', 'updateTag', 'moveTag', 'deleteTag',
     'createCard', 'updateCard', 'moveCard', 'deleteCard', 'applyStructure',
+    'splitCard', 'addComment', 'deleteComment', 'setBacklogColumn',
   ]);
 
   const ERRORS = {
@@ -81,6 +84,17 @@
     WIP_LIMIT: N_('Die Spalte «{spalte}» ist voll (WIP-Limite {limite}).'),
     STRUCTURE_INVALID: N_('Diese Struktur lässt sich nicht lesen.'),
     STRUCTURE_EMPTY: N_('Das gewählte Board hat keine Spalten. Es gibt nichts zu übernehmen.'),
+    COMMENT_BACKLOG: N_('Die Karte «{karte}» liegt noch in der Ideensammlung. Kommentare gibt es, sobald sie daraus gezogen ist.'),
+    COMMENT_EMPTY: N_('Bitte einen Kommentar schreiben oder eine Zeit erfassen.'),
+    COMMENT_NOT_FOUND: N_('Kommentar nicht gefunden.'),
+    TIME_TRACKING_OFF: N_('Dieses Board protokolliert keine Arbeit. Einschalten unter «Board ▾ › Einstellungen…».'),
+    ESTIMATES_OFF: N_('Dieses Board hat keine Zeitschätzungen. Einschalten unter «Board ▾ › Einstellungen…».'),
+    INVALID_DURATION: N_('«{angabe}» ist keine Zeitangabe. Beispiele: 30m, 1h 30m, 2d, 1w 2d (ein Tag hat 8 Stunden, eine Woche 5 Tage).'),
+    INVALID_COMMAND: N_('Diese Zeile lässt sich nicht lesen: «{zeile}». Beispiele: /protocol 1h 30m Testlauf, /estimate 1d 4h.'),
+    TIME_FUTURE: N_('Arbeit lässt sich nicht für ein Datum in der Zukunft erfassen ({datum}).'),
+    TIME_NEGATIVE: N_('So viel lässt sich nicht abziehen: erfasst sind {erfasst}.'),
+    SPLIT_COUNT: N_('Eine Karte lässt sich in 2 bis {max} Karten teilen.'),
+    BACKLOG_DONE: N_('Die Spalte «{spalte}» ist eine Erledigt-Spalte und kann nicht die Ideensammlung sein.'),
     MAPPING_INCOMPLETE: N_('Bitte für die Spalte «{spalte}» wählen, in welche neue Spalte ihre Karten kommen.'),
   };
 

@@ -1085,7 +1085,7 @@ section('Drucken und Export', async () => {
   assert.equal(csv.charCodeAt(0), 0xFEFF);
   const rows = csv.slice(1).split('\r\n').filter(Boolean);
   assert.equal(rows.length, 4);
-  assert.equal(rows[0], 'Karte;Spalte;Unterstatus;Bahn;Priorität;Blockiert;Termin;Personen;Tags;Checkliste erledigt;Checkliste Punkte;Beschreibung;Angelegt;Geändert');
+  assert.equal(rows[0], 'Karte;Spalte;Unterstatus;Bahn;Priorität;Blockiert;Termin;Personen;Tags;Checkliste erledigt;Checkliste Punkte;Beschreibung;Angelegt;Geändert;Begonnen;Abgeschlossen;Schätzung (Minuten);Erfasst (Minuten)');
   assert.ok(csv.includes(`Offerte;Zu erledigen;;;Normal;;${YESTERDAY};Anna Keller;;1;2;"## Preise`), csv);
   await s.close();
 });
@@ -1112,10 +1112,10 @@ section('WebMCP: der Agent des Browsers arbeitet auf dem Board, Verträge gelten
   const { page } = s;
   const agent = (name, input) => page.evaluate(([n, i]) => window.__webmcp.call(n, i), [name, input || {}]);
   await page.locator('#agentInfo').waitFor();
-  assert.equal(await page.locator('#agentInfo').textContent(), 'Agent: 17 Werkzeuge');
+  assert.equal(await page.locator('#agentInfo').textContent(), 'Agent: 19 Werkzeuge');
   const tools = await page.evaluate(() => window.__webmcp.tools.map(t => ({ name: t.name, readOnly: t.annotations.readOnlyHint, destructive: t.annotations.destructiveHint })));
-  assert.equal(tools.length, 17);
-  assert.ok(!tools.some(t => /contract|limit|split|structure/i.test(t.name)), 'kein Werkzeug ändert die Regeln des Boards');
+  assert.equal(tools.length, 19);
+  assert.ok(!tools.some(t => /contract|limit|split_column|structure/i.test(t.name)), 'kein Werkzeug ändert die Regeln des Boards');
   assert.deepEqual(tools.filter(t => t.destructive).map(t => t.name), ['delete_card']);
 
   // der Mensch richtet das Board ein: Vertrag von «Erledigt» mit Checkliste und einem Punkt zum Bestätigen
@@ -1622,6 +1622,8 @@ section('Theme-Wechsler: braucht «Themes», wechselt im Intervall, Einstellunge
   assert.deepEqual(await stored(), []);
   assert.equal(await d.locator('button[data-settings]').count(), 0);
   await closeDialog(d);
+  // erst wenn die Seite alles nach dem Schliessen erledigt hat, neu laden: sonst sieht der Neustart manchmal die Wahl noch nicht
+  assert.deepEqual(await stored(), []);
   await page.reload();
   await ready(page);
   assert.deepEqual(await page.evaluate(() => [FollowUpPlugins.all().length, document.documentElement.dataset.themeId || '']), [0, '']);
@@ -1645,7 +1647,7 @@ section('Mehrere Boards: anlegen, wechseln, je Tab, verwalten, entfernen', async
   // die Menüleiste: drei kurze Menüs und die Hilfe
   assert.deepEqual(await page.locator('.menubar > .menu > button').allTextContents(), ['Board ▾', 'Datei ▾', 'Ansicht ▾']);
   assert.deepEqual(await page.locator('#menu button').evaluateAll(n => n.map(x => x.id)), ['settingsBtn', 'peopleBtn', 'tagsBtn', 'swimlanesBtn', 'structureBtn', 'templateBtn', 'reviewBtn', 'historyBtn']);
-  assert.deepEqual(await page.locator('#viewMenu button').evaluateAll(n => n.map(x => x.id)), ['appearanceBtn', 'pluginsBtn']);
+  assert.deepEqual(await page.locator('#viewMenu button').evaluateAll(n => n.map(x => x.id)), ['appearanceBtn', 'remindersBtn', 'pluginsBtn']);
   await page.click('#helpBtn');
   await page.locator('#helpDialog[open]').waitFor();
   await page.click('#helpCloseBtn');
@@ -1998,6 +2000,269 @@ section('Tastatur: Alt+Zahl wechselt das Board', async () => {
   await page.waitForTimeout(150);
   await dialog(page).locator('button', { hasText: 'Abbrechen' }).click();
   assert.equal(await page.locator('#boardName').textContent(), 'Eins');
+  await s.close();
+});
+
+// ---------- v0.10.0 ----------
+
+/** Öffnet die Karte, schreibt einen Kommentar (wahlweise mit Arbeit) und wartet, bis er in der Liste steht. */
+async function comment(page, text, work) {
+  const d = dialog(page);
+  if (work) {
+    if ((await d.locator('button[name=workToggle]').getAttribute('aria-pressed')) !== 'true') await d.locator('button[name=workToggle]').click();
+    await d.locator('input[name=spent]').fill(work.spent);
+    if (work.on) await d.locator('input[name=spentOn]').fill(work.on);
+  }
+  await d.locator('textarea[name=comment]').fill(text);
+  await d.locator('button[name=postComment]').click();
+  // geschrieben: das Feld ist leer und die Liste neu gezeichnet; abgelehnt: die Meldung steht da
+  await page.waitForFunction(() => { const dlg = [...document.querySelectorAll('dialog[open]')].pop(); return dlg.querySelector('.comment-error').textContent || dlg.querySelector('textarea[name=comment]').value === ''; });
+  await page.waitForTimeout(80);
+}
+
+section('Kommentare und Arbeit: erst nach der Ideensammlung, Zeit wie GitLab, Schätzung, Teilen', async () => {
+  const s = await open();
+  const { page } = s;
+  await page.click('#emptySimpleBtn');
+  await addCard(page, 'Zu erledigen', 'Login prüfen');
+  assert.equal(await column(page, 'Zu erledigen').locator('.backlog-mark').textContent(), 'Backlog', 'die erste Spalte ist die Ideensammlung');
+
+  // in der Ideensammlung: noch keine Kommentare
+  await card(page, 'Login prüfen').click();
+  let d = dialog(page);
+  await d.locator('.nn-editor').waitFor();
+  assert.equal(await d.locator('.card-comments .hint').textContent(), 'Kommentare gibt es, sobald die Karte aus der Ideensammlung gezogen ist.');
+  assert.equal(await d.locator('[data-flow=started]').textContent(), 'noch in der Ideensammlung');
+  assert.equal(await d.locator('input[name=estimate]').count(), 0, 'ohne Schätzungen kein Feld');
+  await d.locator('button', { hasText: 'Abbrechen' }).click();
+
+  // Einstellungen: Arbeit protokollieren und Zeitschätzungen einschalten, Dein Name
+  await menu(page, 'settingsBtn');
+  d = dialog(page);
+  assert.equal(await d.locator('select[name=backlog] option:checked').textContent(), 'Zu erledigen');
+  await d.locator('input[name=timeTracking]').check();
+  await d.locator('input[name=estimates]').check();
+  await d.locator('input[name=author]').fill('Anna');
+  await d.locator('button[type=submit]').click();
+  await page.locator('dialog[open]').waitFor({ state: 'detached' });
+
+  // aus der Ideensammlung gezogen: begonnen, Kommentare gehen
+  await card(page, 'Login prüfen').focus();
+  await page.keyboard.press('Alt+ArrowRight');
+  await column(page, 'In Arbeit').locator('.card', { hasText: 'Login prüfen' }).waitFor();
+  await card(page, 'Login prüfen').click();
+  d = dialog(page);
+  await d.locator('.nn-editor').waitFor();
+  assert.match(await d.locator('[data-flow=started]').textContent(), /^\d{2}\.\d{2}\.\d{4}, \d{2}:\d{2}$/);
+  await d.locator('input[name=estimate]').fill('1d');
+  await comment(page, 'Testlauf durchgeführt\n/protocol 1h 30m Unit-Tests');
+  await comment(page, 'Review mit Beat', { spent: '45m' });
+  assert.deepEqual(await d.locator('.comment .comment-body').allTextContents(), ['Testlauf durchgeführt', 'Review mit Beat']);
+  assert.deepEqual(await d.locator('.comment-head strong').allTextContents(), ['Anna', 'Anna']);
+  assert.deepEqual(await d.locator('.comment-time .time-chip').allTextContents(), ['1h 30m', '45m']);
+  assert.equal(await d.locator('.comment-time li').first().locator('span').last().textContent(), 'Unit-Tests');
+  // ein Fehler bleibt im Dialog, nichts wird geschrieben
+  await comment(page, '/protocol 1h 2099-01-01');
+  assert.equal(await d.locator('.comment-error').textContent(), 'Arbeit lässt sich nicht für ein Datum in der Zukunft erfassen (2099-01-01).');
+  assert.equal(await d.locator('.comment').count(), 2);
+  await comment(page, '/protocol drei Stunden');
+  assert.match(await d.locator('.comment-error').textContent(), /^Diese Zeile lässt sich nicht lesen: «\/protocol drei Stunden»/);
+  // das Feld «Schätzung» bleibt, was getippt wurde; Speichern setzt es
+  assert.equal(await d.locator('input[name=estimate]').inputValue(), '1d');
+  await d.locator('button[type=submit]').click();
+  await page.locator('dialog[open].card-dialog').waitFor({ state: 'detached' });
+  const c = card(page, 'Login prüfen');
+  assert.equal(await c.locator('.card-time').textContent(), '⏱ 2h 15m / 1d');
+  assert.equal(await c.locator('.card-comments-count').textContent(), '💬 2');
+
+  // /estimate im Kommentar setzt das Feld; über der Schätzung wird die Zeit rot
+  await c.click();
+  d = dialog(page);
+  await d.locator('.nn-editor').waitFor();
+  await comment(page, '/estimate 2h');
+  assert.equal(await d.locator('input[name=estimate]').inputValue(), '2h');
+  assert.equal(await d.locator('.time-sum').textContent(), 'Erfasst 2h 15m von 2h');
+  assert.equal(await d.locator('.time-sum').getAttribute('data-over'), 'true');
+  await comment(page, '/estimate 1d 4h');
+  // einen Kommentar löschen nimmt seine Arbeit mit
+  await d.locator('.comment', { hasText: 'Review mit Beat' }).locator('.comment-delete').click();
+  await dialog(page).locator('button[type=submit]').click();
+  await page.waitForFunction(() => document.querySelectorAll('dialog[open] .comment').length === 1);
+  assert.equal(await d.locator('.time-sum').textContent(), 'Erfasst 1h 30m von 1d 4h');
+
+  // teilen: in zwei, die Schätzung wird verteilt
+  await d.locator('button', { hasText: /^Teilen$/ }).click();
+  let sp = page.locator('dialog[open].split-dialog');
+  assert.deepEqual(await sp.locator('input[name=part]').evaluateAll(n => n.map(x => x.value)), ['Login prüfen (1/2)', 'Login prüfen (2/2)']);
+  assert.equal(await sp.locator('input[name=parts]').count(), 0, '«Teilen» fragt nicht nach der Zahl');
+  assert.match(await sp.locator('.split-share').textContent(), /Die Schätzung 1d 4h wird verteilt: 6h für die erste Karte, 6h für jede weitere/);
+  await sp.locator('input[name=part]').nth(1).fill('Login: Fehlerfälle');
+  await sp.locator('button[type=submit]').click();
+  await page.locator('dialog[open]').waitFor({ state: 'detached' });
+  await card(page, 'Login: Fehlerfälle').waitFor(); // das Board ist neu gezeichnet
+  assert.deepEqual(await column(page, 'In Arbeit').locator('.card-title').allTextContents(), ['Login prüfen (1/2)', 'Login: Fehlerfälle']);
+  assert.equal(await card(page, 'Login prüfen (1/2)').locator('.card-time').textContent(), '⏱ 1h 30m / 6h');
+  assert.equal(await card(page, 'Login: Fehlerfälle').locator('.card-time').textContent(), '⏱ 0m / 6h');
+  // aufteilen: die Zahl wird gefragt
+  await card(page, 'Login: Fehlerfälle').click();
+  d = dialog(page);
+  await d.locator('.nn-editor').waitFor();
+  await d.locator('button', { hasText: 'Aufteilen…' }).click();
+  sp = page.locator('dialog[open].split-dialog');
+  await sp.locator('input[name=parts]').fill('4');
+  await page.waitForFunction(() => document.querySelectorAll('dialog[open].split-dialog input[name=part]').length === 4);
+  await sp.locator('button[type=submit]').click();
+  await page.locator('dialog[open]').waitFor({ state: 'detached' });
+  await card(page, 'Login: Fehlerfälle (4/4)').waitFor();
+  assert.equal(await column(page, 'In Arbeit').locator('.card').count(), 5);
+  assert.equal(await card(page, 'Login: Fehlerfälle (4/4)').locator('.card-time').textContent(), '⏱ 0m / 1h 30m');
+
+  // Verlauf und Export
+  await menu(page, 'historyBtn');
+  const texts = await dialog(page).locator('.history-what').allTextContents();
+  for (const t of ['Arbeit erfasst: 1h 30m – Unit-Tests', 'Schätzung geändert von 1d auf 2h', 'geteilt in 2 Karten', 'kommentiert']) assert.ok(texts.some(x => x.includes(t)), `Verlauf: ${t}\n${texts.join('\n')}`);
+  await closeDialog(dialog(page));
+  await saved(page);
+  await page.reload();
+  await ready(page);
+  assert.equal(await card(page, 'Login prüfen (1/2)').locator('.card-comments-count').textContent(), '💬 1');
+  await s.close();
+});
+
+/** Eine Board-Datei mit Schema 6 (v0.9.1): Spalten ohne «Backlog», je eine Karte. */
+function schema6Board(fileName, names) {
+  const db = DB.create(SQL, { name: 'Alt' });
+  names.forEach((name, i) => { const col = DB.createColumn(db, { name, isDone: i === names.length - 1 }); DB.createCard(db, col.id, { title: 'Karte ' + name }); });
+  // auf Schema 6 zurück: ohne die neuen Spalten und Tabellen, ohne Ideensammlung
+  db.run("DELETE FROM meta WHERE key = 'backlog_column'");
+  db.run('DROP TABLE card_time'); db.run('DROP TABLE card_comments');
+  db.run('UPDATE cards SET started_at = NULL, finished_at = NULL');
+  db.run("UPDATE meta SET value = '6' WHERE key = 'schema'");
+  db.run('PRAGMA user_version = 6');
+  const file = path.join(TMP, fileName);
+  fs.writeFileSync(file, Buffer.from(DB.exportBytes(db)));
+  db.close();
+  return file;
+}
+
+section('Ältere Datei ohne Spalte «Backlog»: FollowUp fragt nach der Ideensammlung', async () => {
+  const file = schema6Board('Alt6.sqlite', ['Ideen', 'Doing', 'Review', 'Fertig']);
+  const s = await open();
+  const { page } = s;
+  await choose(page, file, () => menu(page, 'openFileBtn'));
+  const ask = page.locator('dialog[open].backlog-dialog');
+  await ask.waitFor();
+  assert.deepEqual(await ask.locator('select[name=backlog] option').allTextContents(), ['Ideen', 'Doing', 'Review'], 'keine Erledigt-Spalte');
+  // später: in dieser Sitzung fragt es nicht mehr
+  await ask.locator('button', { hasText: 'Später' }).click();
+  await addCard(page, 'Ideen', 'neu');
+  await page.waitForTimeout(200);
+  assert.equal(await page.locator('dialog[open]').count(), 0);
+  // nach dem Neuladen wieder; jetzt wählen
+  await saved(page);
+  await page.reload();
+  await ready(page);
+  await ask.waitFor();
+  await ask.locator('select[name=backlog]').selectOption({ label: 'Doing' });
+  await ask.locator('button[type=submit]').click();
+  await ask.waitFor({ state: 'detached' });
+  assert.equal(await column(page, 'Doing').locator('.backlog-mark').count(), 1);
+  // eine Karte in «Review» ist schon begonnen: Kommentare gehen; in «Doing» noch nicht
+  await card(page, 'Karte Review').click();
+  let d = dialog(page);
+  await d.locator('.nn-editor').waitFor();
+  assert.equal(await d.locator('textarea[name=comment]').count(), 1);
+  await d.locator('button', { hasText: 'Abbrechen' }).click();
+  await card(page, 'Karte Doing').click();
+  d = dialog(page);
+  await d.locator('.nn-editor').waitFor();
+  assert.equal(await d.locator('textarea[name=comment]').count(), 0);
+  await d.locator('button', { hasText: 'Abbrechen' }).click();
+  await saved(page);
+  await page.reload();
+  await ready(page);
+  await page.waitForTimeout(200);
+  assert.equal(await page.locator('dialog[open]').count(), 0, 'gewählt: es fragt nicht mehr');
+  // ändern in den Einstellungen
+  await menu(page, 'settingsBtn');
+  d = dialog(page);
+  await d.locator('select[name=backlog]').selectOption({ label: 'Ideen' });
+  await d.locator('button[type=submit]').click();
+  await column(page, 'Ideen').locator('.backlog-mark').waitFor();
+  await s.close();
+});
+
+section('Erinnerungen an fällige Karten: je Browser, meine oder alle, Mitteilung oder Leiste', async () => {
+  const today = new Date();
+  const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const plus = n => { const d = new Date(today); d.setDate(d.getDate() + n); return iso(d); };
+  // Mitteilungen im Speicher: window.__notes zählt, was gemeldet wurde
+  const s = await open({ init: () => {
+    window.__notes = [];
+    window.Notification = class { constructor(title, o) { window.__notes.push({ title, body: o && o.body }); } close() {} };
+    window.Notification.permission = localStorage.getItem('test.permission') || 'default';
+    window.Notification.requestPermission = async () => { window.Notification.permission = 'granted'; localStorage.setItem('test.permission', 'granted'); return 'granted'; };
+  } });
+  const { page } = s;
+  await page.click('#emptySimpleBtn');
+  await menu(page, 'settingsBtn');
+  let d = dialog(page);
+  await d.locator('input[name=author]').fill('Anna Keller');
+  await d.locator('button[type=submit]').click();
+  await page.locator('dialog[open]').waitFor({ state: 'detached' });
+  await closeDialog(await manage(page, 'peopleBtn', ['Anna Keller', 'Beat Meier']));
+  for (const t of ['morgen meins', 'morgen fremd', 'nächste Woche', 'gestern']) await addCard(page, 'Zu erledigen', t);
+  await editCard(page, 'morgen meins', { due: plus(1), people: ['Anna Keller'] });
+  await editCard(page, 'morgen fremd', { due: plus(1), people: ['Beat Meier'] });
+  await editCard(page, 'nächste Woche', { due: plus(7), people: ['Anna Keller'] });
+  await editCard(page, 'gestern', { due: plus(-1), people: ['Anna Keller'] });
+
+  // einschalten: ohne erlaubte Mitteilungen erscheint die Leiste
+  await menu(page, 'remindersBtn');
+  d = dialog(page);
+  assert.match(await d.locator('.reminders-permission').textContent(), /Erlaubst du Mitteilungen/);
+  await d.locator('input[name=remindersOn]').check();
+  await d.locator('input[name=remindersDays]').fill('2');
+  await d.locator('button[type=submit]').click();
+  const bar = page.locator('#banners .banner', { hasText: 'fällig' });
+  await bar.waitFor();
+  assert.match(await bar.textContent(), /^2 Karten sind fällig oder bald fällig: (morgen meins|gestern) \(.*\), (morgen meins|gestern)/);
+  assert.doesNotMatch(await bar.textContent(), /fremd|nächste Woche/);
+  assert.equal(await page.evaluate(() => window.__notes.length), 0);
+
+  // Mitteilungen erlauben: nach dem Neuladen meldet jede Karte sich einmal, nicht zweimal am selben Tag
+  await menu(page, 'remindersBtn');
+  d = dialog(page);
+  await d.locator('button[name=remindersAllow]').click();
+  await page.waitForFunction(() => document.querySelector('dialog[open] .reminders-permission').textContent.includes('erlaubt'));
+  await d.locator('button', { hasText: 'Abbrechen' }).click();
+  await saved(page);
+  await page.evaluate(() => localStorage.removeItem('followup.reminders.sent'));
+  await page.reload();
+  await ready(page);
+  await page.waitForFunction(() => window.__notes.length === 2);
+  assert.deepEqual((await page.evaluate(() => window.__notes.map(n => n.title))).sort(), ['Fällig: morgen meins', 'Überfällig: gestern']);
+  assert.match(await page.evaluate(() => window.__notes[0].body), /^Unbenanntes Board · Termin \d{2}\.\d{2}\.\d{4}$/);
+  await page.reload();
+  await ready(page);
+  await page.waitForTimeout(300);
+  assert.equal(await page.evaluate(() => window.__notes.length), 0, 'heute schon gemeldet');
+
+  // alle Karten, aus allen Boards dieses Browsers
+  await menu(page, 'remindersBtn');
+  d = dialog(page);
+  await d.locator('input[name=remindersScope][value=all]').check();
+  await d.locator('input[name=remindersDays]').fill('7');
+  await d.locator('button[type=submit]').click();
+  await bar.waitFor();
+  await page.waitForFunction(() => /4 Karten/.test(document.querySelector('#banners .banner').textContent));
+  await menu(page, 'newBoardBtn');
+  d = dialog(page);
+  await d.locator('input[name=name]').fill('Zweites');
+  await d.locator('button[type=submit]').click();
+  await page.waitForFunction(() => document.getElementById('boardName').textContent === 'Zweites');
+  const list = await page.evaluate(async () => (await window.FollowUpApp.reminderList()).map(c => c.title).sort());
+  assert.deepEqual(list, ['gestern', 'morgen fremd', 'morgen meins', 'nächste Woche'], 'auch aus dem Board, das gerade nicht offen ist');
   await s.close();
 });
 

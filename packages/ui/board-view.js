@@ -269,6 +269,7 @@
 
     const header = el('header', { class: 'column-head', draggable: 'true', title: t('Ziehen, um die Spalte zu verschieben') },
       el('h2', { class: 'column-name', text: col.name }),
+      col.isBacklog ? el('span', { class: 'backlog-mark', title: t('Ideensammlung (Backlog): was hier liegt, ist noch nicht begonnen'), text: t('Backlog') }) : null,
       col.isDone ? el('span', { class: 'done-mark', title: t('Erledigt-Spalte'), 'aria-label': t('Erledigt-Spalte'), text: '✓' }) : null,
       split ? null : contractMark(col, ctx),
       wipBadge(col),
@@ -339,6 +340,10 @@
         title: t('Checkliste: {erledigt} von {alle} erledigt', { erledigt: card.checklist.done, alle: card.checklist.total }),
         text: `☑ ${card.checklist.done}/${card.checklist.total}` }) : null,
       card.dueDate ? el('span', { class: 'card-due', 'data-state': due, title: dueTitle(due, card.dueDate), text: formatDate(card.dueDate, true, state.today) }) : null,
+      (state.board.timeTracking || state.board.estimates) && (card.spent || card.estimate != null) ? el('span', { class: 'card-time', 'data-over': String(card.estimate != null && card.spent > card.estimate),
+        title: card.estimate != null ? t('Erfasst {erfasst} von {schaetzung}', { erfasst: R.formatDuration(card.spent), schaetzung: R.formatDuration(card.estimate) }) : t('Erfasst {erfasst}', { erfasst: R.formatDuration(card.spent) }),
+        text: '⏱ ' + (card.estimate != null ? `${R.formatDuration(card.spent)} / ${R.formatDuration(card.estimate)}` : R.formatDuration(card.spent)) }) : null,
+      card.comments ? el('span', { class: 'card-comments-count', title: tn('{n} Kommentar', '{n} Kommentare', card.comments), text: '💬 ' + card.comments }) : null,
       card.aging ? el('span', { class: 'card-aging', title: tn('Seit {n} Tag in dieser Spalte', 'Seit {n} Tagen in dieser Spalte', card.age), text: tn('{n} Tag', '{n} Tage', card.age) }) : null,
       people.length ? el('span', { class: 'card-people', 'aria-label': t('Personen: {namen}', { namen: people.map(p => p.name).join(', ') }) },
         people.map(p => el('span', { class: 'person-badge' + (p.overloaded ? ' person-over' : ''), title: p.overloaded ? t('{name}: {n} Karten in Arbeit, über der Limite je Person', { name: p.name, n: p.load }) : p.name, 'data-person': p.id, 'data-card-color': p.color, text: p.initials }))) : null,

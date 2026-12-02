@@ -61,7 +61,8 @@
           <button type="button" id="viewMenuBtn" aria-haspopup="menu" aria-expanded="false" aria-controls="viewMenu">Ansicht ▾</button>
           <div id="viewMenu" class="menu-panel" role="menu" hidden>
             <button type="button" id="appearanceBtn" role="menuitem"><svg class="mi" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.5a6.5 6.5 0 1 0 0 13z M8 1.5a6.5 6.5 0 0 1 0 13"/></svg>Darstellung…</button>
-            <button type="button" id="pluginsBtn" role="menuitem"><svg class="mi" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 2.5h4v2.2a1.6 1.6 0 1 1 0 3.1V10h-2.2a1.6 1.6 0 1 0-3.1 0H2.5V6h2.2a1.6 1.6 0 1 0 0-3.1z" transform="translate(1.5 2)"/></svg>Erweiterungen…</button>
+            <button type="button" id="remindersBtn" role="menuitem"><svg class="mi" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 11.5V7a4 4 0 0 1 8 0v4.5l1 1H3z M6.5 13.5a1.5 1.5 0 0 0 3 0"/></svg>Erinnerungen…</button>
+          <button type="button" id="pluginsBtn" role="menuitem"><svg class="mi" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 2.5h4v2.2a1.6 1.6 0 1 1 0 3.1V10h-2.2a1.6 1.6 0 1 0-3.1 0H2.5V6h2.2a1.6 1.6 0 1 0 0-3.1z" transform="translate(1.5 2)"/></svg>Erweiterungen…</button>
             <div class="menu-lang" id="langRow" hidden>
               <label for="langSelect">Sprache</label>
               <select id="langSelect" data-i18n-skip></select>
@@ -179,6 +180,14 @@
       <p>Das Board hat eine Hauptfarbe; Spalten und Bahnen können eine eigene Farbe tragen, Karten eine von sechzehn. In den Board-Einstellungen wählst du, ob Karten von Hand, nach Bahn, nach Priorität oder nach Person eingefärbt werden. Die Schrift behält ihre Farbe, so bleibt jede Karte lesbar.</p>
       <p>«Ansicht ▾ › Darstellung…» schaltet zwischen Hell, Dunkel und der Einstellung des Systems und bietet Themes: Farbwelten mit einem Hintergrund für das Board. Die Themes kommen aus einer Erweiterung, die sich unter «Ansicht ▾ › Erweiterungen…» ausschalten lässt. Darstellung und Erweiterungen gelten für diesen Browser, die Farben des Boards stehen in seiner Datei.</p>
 
+      <h3>Ideensammlung, Kommentare, Arbeit</h3>
+      <p>Eine Spalte des Boards ist die Ideensammlung (der Backlog), meist die erste; in den Einstellungen des Boards lässt sie sich wählen. Kommt eine Karte heraus, hält FollowUp fest, wann sie begonnen wurde; kommt sie in eine Erledigt-Spalte, wann sie abgeschlossen wurde. Beides steht im Dialog der Karte.</p>
+      <p>Sobald eine Karte begonnen ist, lässt sie sich kommentieren. Protokolliert das Board Arbeit (Einstellungen: «Arbeit protokollieren»), erfasst die Schaltfläche «Arbeit protokollieren» Zeit und Datum mit dem Kommentar; dasselbe tut eine Zeile im Kommentar wie bei GitLab: <code>/protocol 1h 30m Testlauf</code>, mit Datum <code>/protocol 45m 2026-12-01 Review</code>, abziehen mit <code>/protocol -15m</code> (auch <code>/spend</code>). Mit Zeitschätzungen (Einstellungen) setzt <code>/estimate 1d 4h</code> oder das Feld «Schätzung» die Schätzung. Einheiten: <code>w</code> (Woche = 5 Tage), <code>d</code> (Tag = 8 Stunden), <code>h</code>, <code>m</code>. Die Karte zeigt erfasste Zeit und Schätzung.</p>
+      <p>«Teilen» im Dialog einer Karte macht aus ihr zwei Karten, «Aufteilen…» beliebig viele (bis 20): mit Beschreibung, Termin, Priorität, Personen und Tags; eine Schätzung wird verteilt, erfasste Arbeit und Kommentare bleiben bei der ersten.</p>
+
+      <h3>Erinnerungen</h3>
+      <p>«Ansicht ▾ › Erinnerungen…» erinnert an Karten, deren Termin naht: wie viele Tage im Voraus, nur deine Karten (zugeteilt an «Dein Name») oder alle, aus allen Boards dieses Browsers. Erlaubst du Mitteilungen, meldet sich FollowUp auch im Hintergrund; sonst erscheint eine Leiste in der Seite. Die Einstellung gilt für diesen Browser.</p>
+
       <h3>Tags</h3>
       <p>Tags sind Stichworte für Karten, zum Beispiel «Bug», «Kunde» oder «Idee». «Board ▾ › Tags…» legt sie an, benennt, ordnet und färbt sie; im Dialog einer Karte kreuzt du sie an oder legst gleich einen neuen an. Die Karte zeigt ihre Tags über dem Text, die Leiste über dem Board filtert danach, und die Suche findet sie. In den Board-Einstellungen lassen sich Karten auch nach ihrem ersten farbigen Tag einfärben.</p>
 
@@ -230,6 +239,7 @@
   <script src="dialogs.js"></script>
   <script src="board-view.js"></script>
   <script src="print.js"></script>
+  <script src="reminders.js"></script>
   <script src="app.js"></script>
   <script src="../../plugins/plugins.js"></script>
 </body>

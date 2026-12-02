@@ -36,8 +36,9 @@ unterteilte Spalte trägt selbst keine Karten; ihre Limite gilt für beide Unter
 
 ### Board
 
-- `getBoard()` → `{ id, name, schema, wipMode, accent, cardColors, personWip, agingDays, swimlanesOn, structureFrom, structureAt, people: [{ id, name, position, initials, color, load, overloaded }], tags: [{ id, name, color, position, count }], swimlanes: [{ id, name, position, color, wipLimit, ignoresWip, dueWarnDays, contract, count, wipState }], columns: [{ id, parentId, name, position, wipLimit, isDone, color, count, counted, wipState, contract, cards: [{ id, columnId, position, title, description, checklist: { total, done }, dueDate, swimlaneId, people: [id…], tags: [id…], priority, blocked, color, enteredAt, age, aging, createdAt, updatedAt }], subs: [] }] }`.
+- `getBoard()` → `{ id, name, schema, wipMode, accent, cardColors, personWip, agingDays, swimlanesOn, timeTracking, estimates, backlogColumn, structureFrom, structureAt, people: [{ id, name, position, initials, color, load, overloaded }], tags: [{ id, name, color, position, count }], swimlanes: [{ id, name, position, color, wipLimit, ignoresWip, dueWarnDays, contract, count, wipState }], columns: [{ id, parentId, name, position, wipLimit, isDone, color, count, counted, wipState, contract, cards: [{ id, columnId, position, title, description, checklist: { total, done }, dueDate, swimlaneId, people: [id…], tags: [id…], priority, blocked, color, enteredAt, age, aging, createdAt, updatedAt }], subs: [] }] }`.
   `priority` ist `critical`, `high`, `normal` oder `low`; `blocked` ist `null` (nicht blockiert) oder der Grund (auch leer); `color` einer Karte eine der 16 Farben (`FollowUpRules.CARD_COLORS`) oder `null`, die einer Spalte oder Bahn eine der acht Hauptfarben (`FollowUpRules.ACCENTS`) oder `null`; welche Farbe eine Karte zeigt, gibt `FollowUpRules.cardColor(card, board)` nach `cardColors`. `age` sind die Tage seit `enteredAt` (dem Wechsel in ihre Spalte), `aging` ist `true` ab `agingDays`, für Karten in Arbeit. `counted` einer Spalte sind ihre Karten ohne die der Bahnen mit `ignoresWip`; dagegen rechnet `wipState`. `count` einer Bahn und `load` einer Person zählen die Karten **in Arbeit**: in allen Spalten ausser der ersten und den Erledigt-Spalten; `overloaded` heisst über `personWip`.
+  Seit Schema 7 trägt jede Karte dazu `startedAt` (zum ersten Mal aus der Ideensammlung), `finishedAt` (in einer Erledigt-Spalte; wieder hinaus: `null`), `estimate` (Minuten oder `null`), `spent` (erfasste Minuten) und `comments` (Zahl der Kommentare mit Text); jede Spalte `isBacklog`. `backlogColumn` ist die Spalte der Ideensammlung oder `null` (eine Datei aus der Zeit vor v0.10.0 ohne Spalte «Backlog»: die Oberfläche fragt).
   `contract` ist `{ rules, confirm }` oder `null`; `checklist` zählt die Punkte `- [ ] …` der Beschreibung (`FollowUpRules.checklist`).
   `subs` ist leer oder nennt die zwei Unterstatus in derselben Form (mit `parentId`, eigenen `cards`, `isDone` der Spalte); eine
   unterteilte Spalte hat `cards: []`, ihr `count` ist die Summe. `wipState` gegen `counted`: `none` (keine Limite), `ok`, `full`
@@ -45,8 +46,9 @@ unterteilte Spalte trägt selbst keine Karten; ihre Limite gilt für beide Unter
 - `setBoardName(name)` → der bereinigte Name (leer ist erlaubt: «Unbenanntes Board»).
 - `setWipMode(mode)` – `warn` (hinweisen: eine überfüllte Spalte wird rot) oder `block` (durchsetzen: in eine volle Spalte kommt
   keine Karte). Sonst `INVALID_WIP_MODE`.
-- `setBoardSettings({ accent, cardColors, personWip, agingDays, swimlanesOn })` → `{ accent, cardColors, personWip, agingDays, swimlanesOn }`; nur die genannten Felder. `swimlanesOn: false` schaltet die Bahnen quer aus: Zuteilung, Regeln und Limiten der Bahnen bleiben gespeichert, gelten aber nicht (kein Vertrag einer Bahn, kein `SWIMLANE_WIP`, `ignoresWip` wirkt nicht), bis sie wieder eingeschaltet sind; `getBoard` nennt `swimlanesOn`. `accent`: Hauptfarbe des Boards (eine der `ACCENTS`), `cardColors`: wonach Karten eingefärbt werden (`manual`, `swimlane`, `priority`, `person`, `tag`: der erste farbige Tag), `personWip`: höchstens so viele Karten in Arbeit je Person (oder `null`), `agingDays`: ab so vielen Tagen in einer Spalte gilt eine Karte als liegengeblieben (oder `null`). `INVALID_COLOR`, `INVALID_NUMBER`.
+- `setBoardSettings({ accent, cardColors, personWip, agingDays, swimlanesOn, timeTracking, estimates })` → dieselben Felder; nur die genannten werden gesetzt. `timeTracking`: Arbeit mit Zeit protokollieren; `estimates`: Zeitschätzungen für Karten. `swimlanesOn: false` schaltet die Bahnen quer aus: Zuteilung, Regeln und Limiten der Bahnen bleiben gespeichert, gelten aber nicht (kein Vertrag einer Bahn, kein `SWIMLANE_WIP`, `ignoresWip` wirkt nicht), bis sie wieder eingeschaltet sind; `getBoard` nennt `swimlanesOn`. `accent`: Hauptfarbe des Boards (eine der `ACCENTS`), `cardColors`: wonach Karten eingefärbt werden (`manual`, `swimlane`, `priority`, `person`, `tag`: der erste farbige Tag), `personWip`: höchstens so viele Karten in Arbeit je Person (oder `null`), `agingDays`: ab so vielen Tagen in einer Spalte gilt eine Karte als liegengeblieben (oder `null`). `INVALID_COLOR`, `INVALID_NUMBER`.
 - `counts()` → `{ columns, cards }` (`columns` ohne Unterstatus).
+- `setBacklogColumn(id)` → die Spalte. Wählt die **Ideensammlung** (bei einem Unterstatus seine Spalte; keine Erledigt-Spalte: `BACKLOG_DONE`). Was dort und links davon liegt, ist nicht begonnen; Karten, die schon weiter sind, bekommen `startedAt` aus dem Verlauf. Ein neues Board bekommt sie mit seiner ersten Spalte oder aus der Struktur; wird sie gelöscht, wird es die erste übrige Spalte.
 
 ### Spalten
 
@@ -97,6 +99,25 @@ unterteilte Spalte trägt selbst keine Karten; ihre Limite gilt für beide Unter
   `columnId` und der Vertrag der Bahn quer (`swimlaneId`; ohne Angabe die der Karte) von dieser Karte verlangen, ohne etwas zu ändern. Regeln der Bahn quer tragen `swimlane` (ihren Namen). `needed` ist `false`, wenn kein Vertrag gilt oder die
   Karte schon dort liegt; `ok`, wenn alle geprüften Regeln erfüllt sind.
 
+- `splitCard(id, titles)` → `{ cards }`. Teilt eine Karte in `titles.length` Karten (2 bis 20, sonst `SPLIT_COUNT`): die erste bleibt die Karte (mit dem ersten Titel), die übrigen kommen direkt dahinter in dieselbe Spalte und Bahn, mit Beschreibung, Termin, Priorität, Farbe, Blockiert, Personen, Tags und Beginn. Eine Schätzung wird gleichmässig verteilt (der Rest der Minuten bei der ersten); erfasste Arbeit und Kommentare bleiben bei der ersten. Limiten gelten wie beim Anlegen (`WIP_LIMIT`, `SWIMLANE_WIP`, `PERSON_WIP`). `TITLE_REQUIRED`.
+- `updateCard` nimmt dazu `estimate` (`'1d 4h'`, Minuten oder `null`; `INVALID_DURATION`, ohne Schätzungen `ESTIMATES_OFF`).
+
+### Kommentare und Arbeit
+
+Kommentare gibt es, sobald eine Karte aus der Ideensammlung gezogen wurde. Zeitangaben haben das Format von GitLab: `mo` (4 Wochen),
+`w` (5 Tage), `d` (8 Stunden), `h`, `m`, etwa `1d 4h 30m` (`FollowUpRules.parseDuration`, `formatDuration`).
+
+- `addComment(cardId, text, { spent, spentOn })` → `{ comment, spent, estimate }`. Zeilen, die mit einem Befehl beginnen
+  (`FollowUpRules.parseCommands`), wirken wie die «quick actions» von GitLab: `/protocol 1h 30m [JJJJ-MM-TT] [Beschreibung]`
+  (auch `/spend`, `/spend_time`; ein Minus zieht ab) erfasst Arbeit, `/estimate 1d 4h` (auch `/estimate_time`) setzt die
+  Schätzung, `/remove_estimate` nimmt sie weg, `/remove_time_spent` zieht alle erfasste Zeit ab. Der übrige Text ist der
+  Kommentar. `spent` und `spentOn` erfassen Arbeit wie eine Zeile `/protocol` (die Schaltfläche «Arbeit protokollieren»).
+  `comment` ist `{ id, cardId, at, author, body, time: [{ id, minutes, spentOn, note }] }` oder `null` (nur die Schätzung gesetzt).
+  `COMMENT_BACKLOG`, `COMMENT_EMPTY`, `INVALID_COMMAND`, `INVALID_DURATION`, `TIME_FUTURE`, `TIME_NEGATIVE`, ohne
+  Zeiterfassung `TIME_TRACKING_OFF`, ohne Schätzungen `ESTIMATES_OFF`.
+- `listComments(cardId)` → die Kommentare, die ältesten zuerst, je mit der Arbeit, die mit ihm erfasst wurde.
+- `deleteComment(id)` → `{ deleted, spent }`. Mit der Arbeit, die mit ihm erfasst wurde. `COMMENT_NOT_FOUND`.
+
 ### Personen
 
 - `createPerson({ name })` → `{ id, name, position, initials }`. `NAME_REQUIRED`.
@@ -136,7 +157,9 @@ Jede ändernde Methode schreibt, was sie geändert hat. `action` und `data`: `ca
 `column.wip` `{ name, from, to }`, `column.split` `{ name, subs }`, `column.unsplit` `{ name }`, `column.delete` `{ name, moved, to }`,
 `column.contract` / `column.contract.remove` `{ name }`, `structure.apply` `{ from, columns, moved }`, `swimlane.create` /
 `swimlane.delete` `{ name }`, `card.priority` `{ from, to }`, `card.blocked` `{ reason }`, `card.unblocked`, `column.sort` `{ name }`,
-`swimlanes.off` / `swimlanes.on`, `swimlane.wip` `{ name, from, to }`, `swimlane.contract` / `swimlane.contract.remove` `{ name }`. Umordnen innerhalb einer Spalte steht nicht im Verlauf. `author` ist «Dein Name» des Browsers
+`swimlanes.off` / `swimlanes.on`, `card.comment`, `card.comment.delete` `{ minutes }`, `card.time` `{ minutes, on, note }`,
+`card.estimate` `{ from, to }`, `card.split` `{ from, parts, estimate }`, `board.backlog` `{ name }`; `card.move` trägt seit v0.10.0
+auch `fromId` und `toId` (für Kennzahlen über den Fluss), `card.create` nach einem Teilen `splitFrom`, `swimlane.wip` `{ name, from, to }`, `swimlane.contract` / `swimlane.contract.remove` `{ name }`. Umordnen innerhalb einer Spalte steht nicht im Verlauf. `author` ist «Dein Name» des Browsers
 (`shell.setAuthor`); den Satz dazu bildet die Oberfläche in ihrer Sprache.
 
 **Verträge beim Verschieben:** `moveCard(id, columnId, index, { confirmed: true })` – kommt die Karte aus einer anderen Bahn und
@@ -149,8 +172,8 @@ nennt `params.spalte` die Bahn quer. Für `createCard`, `deleteColumn`, `splitCo
 ### Struktur
 
 Die **Struktur** eines Boards sind seine Spalten ohne Karten:
-`{ format: 3, name, wipMode, columns: [{ name, wipLimit, isDone, contract, subs: [{ name, wipLimit, contract }, { … }] }] }` (`subs`
-leer oder zwei; `contract` wie bei `setContract` oder `null`). Ihre Bahnen in der Reihenfolge von links nach rechts gibt `FollowUpRules.structureLeaves(structure)`
+`{ format: 4, name, wipMode, columns: [{ name, wipLimit, isDone, isBacklog?, contract, subs: [{ name, wipLimit, contract }, { … }] }] }` (`subs`
+leer oder zwei; `contract` wie bei `setContract` oder `null`; genau eine Spalte trägt `isBacklog: true`, in älteren Strukturen gilt die erste). Ihre Bahnen in der Reihenfolge von links nach rechts gibt `FollowUpRules.structureLeaves(structure)`
 (`[{ label, name, wipLimit, contract, column, sub }]`, `label` eines Unterstatus: «Spalte › Unterstatus»).
 
 - `getStructure()` → die Struktur dieses Boards.
@@ -212,6 +235,17 @@ Karten kommen nicht mit. Vorschlag, Prüfung und Vorschau der Zuordnung sind rei
 | `WIP_LIMIT` | Die Spalte ist voll, die Limite wird durchgesetzt (`params.spalte`, `params.limite`). |
 | `STRUCTURE_INVALID` | Die Struktur lässt sich nicht lesen. |
 | `STRUCTURE_EMPTY` | Die Struktur hat keine Spalten. |
+| `COMMENT_BACKLOG` | Die Karte liegt noch in der Ideensammlung; Kommentare erst danach (`params.karte`). |
+| `COMMENT_EMPTY` | Weder Text noch Zeit. |
+| `COMMENT_NOT_FOUND` | Den Kommentar gibt es nicht (mehr). |
+| `TIME_TRACKING_OFF` | Das Board protokolliert keine Arbeit. |
+| `ESTIMATES_OFF` | Das Board hat keine Zeitschätzungen. |
+| `INVALID_DURATION` | Keine Zeitangabe (`params.angabe`). |
+| `INVALID_COMMAND` | Eine Befehlszeile lässt sich nicht lesen (`params.zeile`). |
+| `TIME_FUTURE` | Arbeit für ein Datum in der Zukunft (`params.datum`). |
+| `TIME_NEGATIVE` | Abziehen ergäbe weniger als null (`params.erfasst`). |
+| `SPLIT_COUNT` | Teilen in weniger als 2 oder mehr als 20 Karten (`params.max`). |
+| `BACKLOG_DONE` | Eine Erledigt-Spalte kann nicht die Ideensammlung sein (`params.spalte`). |
 | `MAPPING_INCOMPLETE` | Eine bestehende Spalte hat keine (gültige) neue Spalte (`params.spalte`). |
 
 ## Das Backend eines Agenten
@@ -223,12 +257,14 @@ Karten kommen nicht mit. Vorschlag, Prüfung und Vorschau der Zuordnung sind rei
   `{ confirmed: true }`; die geprüften Regeln gelten wie für Menschen.
 - `createCard` in einer Bahn mit Vertrag wird abgelehnt (`CONTRACT_AGENT_CREATE`).
 - `setContract`, `setSwimlaneContract`, `setWipMode`, `setBoardSettings`, `splitColumn`, `unsplitColumn`, `deleteColumn`,
-  `deleteSwimlane`, `applyStructure`, `updateColumn` mit einer anderen Limite und `updateSwimlane` mit anderen Limiten
+  `deleteSwimlane`, `applyStructure`, `setBacklogColumn`, `deleteComment`, `updateColumn` mit einer anderen Limite und `updateSwimlane` mit anderen Limiten
   (`wipLimit`, `ignoresWip`, `dueWarnDays`) werden abgelehnt (`AGENT_NOT_ALLOWED`).
 - Die Regeln der Bahn quer gelten für ihn wie die der Spalte; `createCard` wird auch abgelehnt (`CONTRACT_AGENT_CREATE`), wenn
   für die neue Karte an dieser Stelle der Vertrag ihrer Bahn quer gilt. Eine Karte aus einer Bahn quer mit
   Vertrag herausnehmen (`moveCard` oder `updateCard` mit anderer `swimlaneId`) wird abgelehnt (`AGENT_NOT_ALLOWED`): die Bahn
   ist die Serviceklasse der Karte, und wer sie wechselt, wählt die Regeln.
+- `splitCard` wird abgelehnt, wo für neue Karten ein Vertrag gilt (`CONTRACT_AGENT_CREATE`); Kommentare und Arbeit erfasst er
+  wie ein Mensch.
 - Im Verlauf steht `actor.name` als Autor.
 
 ## Die Hülle

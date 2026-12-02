@@ -161,8 +161,8 @@ section('Datenschicht: Datei schreiben, öffnen, ablehnen', () => {
 section('Struktur übernehmen: leeres Board', () => {
   const { db: quelle } = sample('Vorlage');
   const structure = DB.getStructure(quelle);
-  assert.deepEqual(structure, { format: 3, name: 'Vorlage', wipMode: 'warn', columns: [
-    { name: 'Offen', wipLimit: null, isDone: false, contract: null, subs: [] }, { name: 'In Arbeit', wipLimit: 2, isDone: false, contract: null, subs: [] },
+  assert.deepEqual(structure, { format: 4, name: 'Vorlage', wipMode: 'warn', columns: [
+    { name: 'Offen', wipLimit: null, isDone: false, contract: null, subs: [], isBacklog: true }, { name: 'In Arbeit', wipLimit: 2, isDone: false, contract: null, subs: [] },
     { name: 'Fertig', wipLimit: null, isDone: true, contract: null, subs: [] }] });
   assert.ok(!JSON.stringify(structure).includes('"title"'), 'die Struktur trägt keine Karten');
 
@@ -654,7 +654,7 @@ section('Verlauf', () => {
     assert.deepEqual(of('card.due'), [{ from: null, to: '2026-12-24' }, { from: '2026-12-24', to: null }]);
     assert.deepEqual(of('card.people'), [{ added: ['Anna'], removed: [] }, { added: [], removed: ['Anna'] }]);
     assert.deepEqual(of('card.swimlane'), [{ from: '', to: 'Alpha' }]);
-    assert.deepEqual(of('card.move'), [{ from: 'Offen', to: 'In Arbeit' }]);
+    assert.deepEqual(of('card.move').map(d => [d.from, d.to]), [['Offen', 'In Arbeit']]);
     assert.deepEqual(of('column.rename'), [{ from: 'In Arbeit', to: 'Doing' }]);
     assert.deepEqual(of('column.wip'), [{ name: 'Doing', from: 2, to: 3 }]);
     assert.deepEqual(of('column.delete'), [{ name: 'Doing', moved: 1, to: 'Offen' }]);
@@ -698,7 +698,7 @@ section('Export: Markdown und CSV', () => {
   const csv = X.toCsv(board);
   assert.equal(csv.charCodeAt(0), 0xFEFF, 'die Marke für UTF-8 steht davor');
   const rows = csv.slice(1).split('\r\n');
-  assert.equal(rows[0], 'Karte;Spalte;Unterstatus;Bahn;Priorität;Blockiert;Termin;Personen;Tags;Checkliste erledigt;Checkliste Punkte;Beschreibung;Angelegt;Geändert');
+  assert.equal(rows[0], 'Karte;Spalte;Unterstatus;Bahn;Priorität;Blockiert;Termin;Personen;Tags;Checkliste erledigt;Checkliste Punkte;Beschreibung;Angelegt;Geändert;Begonnen;Abgeschlossen;Schätzung (Minuten);Erfasst (Minuten)');
   assert.ok(csv.includes('a;Offen;;Alpha;Normal;;2026-12-24;Anna Keller;;1;2;"Erste Zeile\n\n- [x] eins\n- [ ] zwei; mit ""Zeichen""";'), csv);
   assert.ok(rows.some(r => r.startsWith('c;In Arbeit;In Progress;;Normal;;;;;;;;')), 'leere Felder bleiben leer');
   assert.equal(csv.match(/\r\n/g).length, 5, 'eine Kopfzeile und vier Karten');
@@ -843,8 +843,8 @@ section('Agent: Werkzeugkatalog', async () => {
   // die Werkzeuge: keines, das eine Regel des Boards ändert; Namen englisch; löschen als destruktiv markiert
   const tools = catalog.list();
   assert.deepEqual(tools.map(t => t.name), ['get_overview', 'list_cards', 'get_card', 'get_history', 'review_board', 'export_board',
-    'create_card', 'update_card', 'append_to_card', 'check_item', 'move_card', 'delete_card', 'create_column', 'rename_lane', 'create_person', 'create_tag', 'create_swimlane']);
-  assert.ok(!tools.some(t => /contract|limit|split|structure|template|wip/i.test(t.name)));
+    'create_card', 'update_card', 'append_to_card', 'check_item', 'move_card', 'delete_card', 'create_column', 'rename_lane', 'create_person', 'add_comment', 'split_card', 'create_tag', 'create_swimlane']);
+  assert.ok(!tools.some(t => /contract|limit|split_column|structure|template|wip/i.test(t.name)));
   assert.deepEqual(tools.filter(t => t.annotations.readOnlyHint).map(t => t.name), ['get_overview', 'list_cards', 'get_card', 'get_history', 'review_board', 'export_board']);
   assert.deepEqual(tools.filter(t => t.annotations.destructiveHint).map(t => t.name), ['delete_card']);
   assert.ok(tools.every(t => t.inputSchema.type === 'object' && t.inputSchema.additionalProperties === false && t.description.length > 20));
@@ -1003,8 +1003,8 @@ for (const [label, program] of [['Quelltext', MCP_SOURCE], ['gebauter Ordner', M
       assert.deepEqual([r.byId[0].result.serverInfo.name, r.byId[0].result.protocolVersion], ['followup', '2025-06-18']);
       assert.match(r.byId[0].result.instructions, /cannot confirm, change or bypass a contract/);
       const names = r.byId[1].result.tools.map(t => t.name);
-      assert.equal(names.length, 17);
-      assert.ok(!names.some(n => /contract|limit|split|structure/i.test(n)), 'kein Werkzeug ändert die Regeln des Boards');
+      assert.equal(names.length, 19);
+      assert.ok(!names.some(n => /contract|limit|split_column|structure/i.test(n)), 'kein Werkzeug ändert die Regeln des Boards');
       assert.match(r.byId[2].result.content[0].text, /contract: all checklist items must be done; a person confirms: "Abgenommen"/);
       assert.equal(r.byId[3].result.isError, true);
       assert.equal(r.byId[3].result.structuredContent.error.code, 'CONTRACT_CHECKLIST_DONE');
@@ -1165,7 +1165,7 @@ section('Prioritäten, Blockiert, Farben und Alter von Karten', () => {
     assert.ok(DB.getBoard(db).columns[1].cards.every(c => !c.aging));
 
     // Einstellungen des Boards und Farben von Spalten
-    assert.deepEqual(DB.setBoardSettings(db, { accent: 'teal', cardColors: 'priority', personWip: '2' }), { accent: 'teal', cardColors: 'priority', personWip: 2, agingDays: null, swimlanesOn: true });
+    assert.deepEqual(DB.setBoardSettings(db, { accent: 'teal', cardColors: 'priority', personWip: '2' }), { accent: 'teal', cardColors: 'priority', personWip: 2, agingDays: null, swimlanesOn: true, timeTracking: false, estimates: false });
     throwsCode(() => DB.setBoardSettings(db, { cardColors: 'bunt' }), 'INVALID_COLOR');
     throwsCode(() => DB.setBoardSettings(db, { accent: 'rosa' }), 'INVALID_COLOR');
     throwsCode(() => DB.setBoardSettings(db, { personWip: 0 }), 'INVALID_NUMBER');
@@ -1684,13 +1684,293 @@ section('Schema 5 (v0.6.0) wird beim Öffnen angehoben', () => {
   const db = DB.open(SQL, old.export());
   old.close();
   const board = DB.getBoard(db);
-  assert.deepEqual([board.schema, board.accent, board.tags, board.columns[0].color, board.swimlanes[0].wipLimit, board.swimlanes[0].contract.rules], [6, 'teal', [], 'violet', 1, [{ rule: 'min_people', n: 2 }]]);
+  assert.deepEqual([board.schema, board.accent, board.tags, board.columns[0].color, board.swimlanes[0].wipLimit, board.swimlanes[0].contract.rules], [DB.SCHEMA, 'teal', [], 'violet', 1, [{ rule: 'min_people', n: 2 }]]);
   assert.deepEqual(board.columns[0].cards.map(c => [c.title, c.priority, c.blocked, c.color, c.tags]), [['a', 'high', 'wartet', 'blau', []]]);
   const tag = DB.createTag(db, { name: 'Neu', color: 'gruen' });
   DB.updateCard(db, 1, { tags: [tag.id] });
   const again = DB.open(SQL, DB.exportBytes(db));
   assert.deepEqual(DB.getBoard(again).columns[0].cards[0].tags, [tag.id]);
   again.close(); db.close();
+});
+
+// ---------- v0.10.0: Ideensammlung, Kommentare, Arbeit, Schätzung, Teilen ----------
+
+section('Regeln: Zeitangaben und Befehle wie GitLab', () => {
+  assert.equal(R.parseDuration('30m'), 30);
+  assert.equal(R.parseDuration('1h 30m'), 90);
+  assert.equal(R.parseDuration('1d'), 8 * 60, 'ein Tag hat 8 Stunden');
+  assert.equal(R.parseDuration('1w'), 5 * 8 * 60, 'eine Woche hat 5 Tage');
+  assert.equal(R.parseDuration('1mo'), 4 * 5 * 8 * 60, 'ein Monat hat 4 Wochen');
+  assert.equal(R.parseDuration('1W 2D 3H 4M'), 2400 + 960 + 180 + 4, 'Gross und klein');
+  assert.equal(R.parseDuration(''), null);
+  assert.equal(R.parseDuration(90), 90);
+  assert.equal(R.parseDuration('-1h 30m', { negative: true }), -90, 'das Minus gilt für die ganze Angabe');
+  for (const bad of ['1x', '1.5h', 'h', '-1h', '1h abc', 0, -5]) throwsCode(() => R.parseDuration(bad), 'INVALID_DURATION');
+  assert.deepEqual([0, 30, 90, 480, 750, 2400, 2490, -15].map(R.formatDuration), ['0m', '30m', '1h 30m', '1d', '1d 4h 30m', '1w', '1w 1h 30m', '-15m']);
+
+  const p = R.parseCommands('Testlauf durchgeführt\n/protocol 1h 30m 2026-12-01 Review mit Kundin\n  /spend -15m\n/spend_time 2h\n/estimate 1d 4h\n/estimate_time 2d\n/remove_estimate\n/remove_time_spent\nnoch Text\n/ignoriert bleibt Text', '2026-12-02');
+  assert.equal(p.body, 'Testlauf durchgeführt\nnoch Text\n/ignoriert bleibt Text');
+  assert.deepEqual(p.commands.map(c => [c.kind, c.minutes, c.spentOn, c.note]), [
+    ['spend', 90, '2026-12-01', 'Review mit Kundin'], ['spend', -15, null, ''], ['spend', 120, null, ''],
+    ['estimate', 720, undefined, undefined], ['estimate', 960, undefined, undefined], ['remove_estimate', undefined, undefined, undefined], ['remove_spent', undefined, undefined, undefined]]);
+  assert.deepEqual(throwsCode(() => R.parseCommands('/protocol', '2026-12-02'), 'INVALID_COMMAND').params, { zeile: '/protocol' });
+  throwsCode(() => R.parseCommands('/estimate 1d heute', '2026-12-02'), 'INVALID_COMMAND');
+  throwsCode(() => R.parseCommands('/remove_estimate 1h', '2026-12-02'), 'INVALID_COMMAND');
+  throwsCode(() => R.parseCommands('/protocol 1h 2026-02-30', '2026-12-02'), 'INVALID_DATE');
+  assert.deepEqual(throwsCode(() => R.parseCommands('/protocol 1h 2026-12-03', '2026-12-02'), 'TIME_FUTURE').params, { datum: '2026-12-03' });
+
+  // Struktur: genau eine Ideensammlung; ältere Strukturen: die erste Spalte
+  const s3 = R.cleanStructure({ format: 3, columns: [{ name: 'A' }, { name: 'B' }] });
+  assert.deepEqual(s3.columns.map(c => !!c.isBacklog), [true, false]);
+  const s4 = R.cleanStructure({ columns: [{ name: 'Ideen' }, { name: 'Backlog', isBacklog: true }, { name: 'C', isBacklog: true }] });
+  assert.deepEqual([s4.format, s4.columns.map(c => !!c.isBacklog)], [4, [false, true, false]]);
+});
+
+/** Ein Board mit Ideensammlung: Ideen, Backlog (Ideensammlung), Doing (höchstens 3), Erledigt. */
+function flowBoard() {
+  const db = DB.create(SQL, { name: 'Fluss' });
+  const [ideen, backlog, doing, erledigt] = [{ name: 'Ideen' }, { name: 'Backlog' }, { name: 'Doing', wipLimit: 3 }, { name: 'Erledigt', isDone: true }].map(c => DB.createColumn(db, c));
+  DB.setBacklogColumn(db, backlog.id);
+  return { db, ideen, backlog, doing, erledigt };
+}
+
+section('Ideensammlung: Begonnen und Abgeschlossen je Karte', () => {
+  let now = '2026-12-01T08:00:00.000Z';
+  DB.configure({ now: () => now });
+  try {
+    // ein leeres Board: die erste Spalte ist die Ideensammlung, bis eine andere gewählt wird
+    const empty = DB.create(SQL, { name: 'Leer' });
+    const first = DB.createColumn(empty, { name: 'Zu tun' });
+    DB.createColumn(empty, { name: 'Fertig', isDone: true });
+    assert.equal(DB.getBoard(empty).backlogColumn, first.id);
+    assert.deepEqual(DB.getBoard(empty).columns.map(c => c.isBacklog), [true, false]);
+    empty.close();
+
+    const { db, ideen, backlog, doing, erledigt } = flowBoard();
+    assert.equal(DB.getBoard(db).backlogColumn, backlog.id);
+    const a = DB.createCard(db, ideen.id, { title: 'a' });
+    assert.deepEqual([a.startedAt, a.finishedAt], [null, null]);
+    now = '2026-12-01T09:00:00.000Z';
+    DB.moveCard(db, a.id, backlog.id);
+    assert.equal(DB.getBoard(db).columns[1].cards[0].startedAt, null, 'in der Ideensammlung ist sie nicht begonnen');
+    now = '2026-12-02T10:00:00.000Z';
+    DB.moveCard(db, a.id, doing.id);
+    const started = () => DB.getBoard(db).columns.flatMap(c => c.cards).find(c => c.id === a.id);
+    assert.equal(started().startedAt, '2026-12-02T10:00:00.000Z');
+    now = '2026-12-03T10:00:00.000Z';
+    DB.moveCard(db, a.id, backlog.id); // zurück: der Beginn bleibt
+    DB.moveCard(db, a.id, doing.id);
+    assert.equal(started().startedAt, '2026-12-02T10:00:00.000Z');
+    now = '2026-12-04T10:00:00.000Z';
+    DB.moveCard(db, a.id, erledigt.id);
+    assert.equal(started().finishedAt, '2026-12-04T10:00:00.000Z');
+    DB.moveCard(db, a.id, doing.id); // wieder hinaus: nicht mehr abgeschlossen
+    assert.equal(started().finishedAt, null);
+    // direkt in Arbeit angelegt: gleich begonnen; in Erledigt: begonnen und abgeschlossen
+    const b = DB.createCard(db, doing.id, { title: 'b' });
+    const c = DB.createCard(db, erledigt.id, { title: 'c' });
+    assert.deepEqual([b.startedAt, b.finishedAt, c.startedAt, c.finishedAt], [now, null, now, now]);
+    // «in Arbeit» richtet sich nach der Ideensammlung: die Limite je Person zählt Ideen und Backlog nicht
+    DB.setBoardSettings(db, { agingDays: 1 });
+    assert.equal(DB.getBoard(db).columns[0].cards.length, 0);
+    // die Ideensammlung ist keine Erledigt-Spalte, nur ein Mensch wählt sie
+    throwsCode(() => DB.setBacklogColumn(db, erledigt.id), 'BACKLOG_DONE');
+    assert.ok(DB.listHistory(db).some(h => h.action === 'board.backlog'));
+    // eine gelöschte Ideensammlung: die erste übrige Spalte
+    const leer = DB.createColumn(db, { name: 'Leer' });
+    DB.setBacklogColumn(db, leer.id);
+    DB.deleteColumn(db, leer.id);
+    assert.equal(DB.getBoard(db).backlogColumn, ideen.id);
+    // die Struktur trägt die Ideensammlung mit
+    DB.setBacklogColumn(db, backlog.id);
+    const structure = DB.getStructure(db);
+    assert.deepEqual(structure.columns.map(x => !!x.isBacklog), [false, true, false, false]);
+    const ziel = DB.create(SQL, { name: 'Ziel' });
+    DB.applyStructure(ziel, structure, {});
+    assert.equal(DB.getBoard(ziel).columns.find(x => x.isBacklog).name, 'Backlog');
+    ziel.close();
+    // Verlauf: card.move trägt die Kennungen der Spalten
+    assert.ok(DB.listHistory(db).filter(h => h.action === 'card.move').every(h => Number.isInteger(h.data.fromId) && Number.isInteger(h.data.toId)));
+    db.close();
+  } finally { DB.configure({ now: () => new Date().toISOString() }); }
+});
+
+/** Eine Datei mit Schema 6 (v0.7.0 bis v0.9.1): Spalten nach Wahl, je eine Karte, dazu der Verlauf der Karten. */
+function schema6File(columns) {
+  const old = new SQL.Database();
+  old.run(`CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT);
+    CREATE TABLE columns (id INTEGER PRIMARY KEY AUTOINCREMENT, parent_id INTEGER REFERENCES columns(id), name TEXT NOT NULL, position INTEGER NOT NULL, wip_limit INTEGER, is_done INTEGER NOT NULL DEFAULT 0, contract TEXT, color TEXT, created_at TEXT NOT NULL);
+    CREATE TABLE swimlanes (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, position INTEGER NOT NULL, color TEXT, wip_limit INTEGER, ignores_wip INTEGER NOT NULL DEFAULT 0, due_warn_days INTEGER, contract TEXT, created_at TEXT NOT NULL);
+    CREATE TABLE cards (id INTEGER PRIMARY KEY AUTOINCREMENT, column_id INTEGER NOT NULL REFERENCES columns(id), position INTEGER NOT NULL, title TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', due_date TEXT, swimlane_id INTEGER REFERENCES swimlanes(id), priority TEXT NOT NULL DEFAULT 'normal', blocked TEXT, color TEXT, entered_at TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+    CREATE INDEX cards_column ON cards(column_id, position);
+    CREATE TABLE people (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, position INTEGER NOT NULL, created_at TEXT NOT NULL);
+    CREATE TABLE card_people (card_id INTEGER NOT NULL REFERENCES cards(id), person_id INTEGER NOT NULL REFERENCES people(id), PRIMARY KEY (card_id, person_id));
+    CREATE TABLE history (id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL, author TEXT NOT NULL DEFAULT '', action TEXT NOT NULL, card_id INTEGER, card_title TEXT, data TEXT);
+    CREATE INDEX history_card ON history(card_id, id);
+    CREATE TABLE tags (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, color TEXT, position INTEGER NOT NULL, created_at TEXT NOT NULL);
+    CREATE TABLE card_tags (card_id INTEGER NOT NULL REFERENCES cards(id), tag_id INTEGER NOT NULL REFERENCES tags(id), PRIMARY KEY (card_id, tag_id));
+    INSERT INTO meta VALUES ('app', 'followup'), ('schema', '6'), ('board_id', 'b6'), ('board_name', 'Alt'), ('wip_mode', 'warn'), ('created_at', 'x');
+    PRAGMA user_version = 6;`);
+  columns.forEach((c, i) => {
+    old.run('INSERT INTO columns (name, position, is_done, created_at) VALUES (?, ?, ?, ?)', [c.name, i, c.done ? 1 : 0, 'x']);
+    old.run("INSERT INTO cards (column_id, position, title, entered_at, created_at, updated_at) VALUES (?, 0, ?, '2026-11-20T08:00:00.000Z', '2026-11-01T08:00:00.000Z', '2026-11-20T08:00:00.000Z')", [i + 1, 'Karte ' + c.name]);
+  });
+  // die Karte in der dritten Spalte kam am 10.11. aus der ersten Spalte
+  old.run("INSERT INTO history (at, action, card_id, card_title, data) VALUES ('2026-11-01T08:00:00.000Z', 'card.create', 3, 'x', ?), ('2026-11-10T08:00:00.000Z', 'card.move', 3, 'x', ?)",
+    [JSON.stringify({ column: columns[0].name }), JSON.stringify({ from: columns[0].name, to: columns[1].name })]);
+  const bytes = old.export();
+  old.close();
+  return bytes;
+}
+
+section('Schema 6 (v0.9.1) wird beim Öffnen angehoben: Ideensammlung', () => {
+  // eine Spalte heisst «Backlog»: sie ist die Ideensammlung, Beginn und Abschluss kommen aus dem Verlauf
+  let db = DB.open(SQL, schema6File([{ name: 'Backlog' }, { name: 'Doing' }, { name: 'Review' }, { name: 'Erledigt', done: true }]));
+  let board = DB.getBoard(db);
+  assert.deepEqual([board.schema, board.backlogColumn, board.timeTracking, board.estimates], [7, 1, false, false]);
+  const cards = board.columns.map(c => c.cards[0]);
+  assert.deepEqual(cards.map(c => [c.startedAt, c.finishedAt, c.estimate, c.spent, c.comments]), [
+    [null, null, null, 0, 0],
+    ['2026-11-20T08:00:00.000Z', null, null, 0, 0], // ohne Verlauf: der Eintritt in die Spalte
+    ['2026-11-10T08:00:00.000Z', null, null, 0, 0], // aus dem Verlauf: die Verschiebung aus der Ideensammlung
+    ['2026-11-20T08:00:00.000Z', '2026-11-20T08:00:00.000Z', null, 0, 0]]);
+  // Kommentare und Arbeit gehen gleich
+  DB.setBoardSettings(db, { timeTracking: true });
+  DB.addComment(db, cards[1].id, 'geht\n/protocol 1h');
+  let again = DB.open(SQL, DB.exportBytes(db));
+  assert.equal(DB.getBoard(again).columns[1].cards[0].spent, 60);
+  again.close(); db.close();
+
+  // keine Spalte heisst «Backlog»: offen, bis jemand wählt; dann kommen die Angaben aus dem Verlauf
+  db = DB.open(SQL, schema6File([{ name: 'Ideen' }, { name: 'Doing' }, { name: 'Review' }, { name: 'Erledigt', done: true }]));
+  board = DB.getBoard(db);
+  assert.deepEqual([board.backlogColumn, board.columns.map(c => c.isBacklog)], [null, [false, false, false, false]]);
+  assert.deepEqual(board.columns.map(c => c.cards[0].startedAt), [null, null, null, '2026-11-20T08:00:00.000Z'].map((x, i) => (i === 3 ? null : x)));
+  assert.equal(board.columns[3].cards[0].finishedAt, '2026-11-20T08:00:00.000Z', 'abgeschlossen hängt nicht von der Ideensammlung ab');
+  DB.setBacklogColumn(db, 1);
+  board = DB.getBoard(db);
+  assert.deepEqual(board.columns.map(c => c.cards[0].startedAt), [null, '2026-11-20T08:00:00.000Z', '2026-11-10T08:00:00.000Z', '2026-11-20T08:00:00.000Z']);
+  db.close();
+});
+
+section('Kommentare und Arbeit: erst nach der Ideensammlung, wie GitLab', () => {
+  let now = '2026-12-02T08:00:00.000Z';
+  DB.configure({ now: () => now, author: () => 'Anna' });
+  try {
+    const { db, backlog, doing } = flowBoard();
+    const a = DB.createCard(db, backlog.id, { title: 'a' });
+    assert.deepEqual(throwsCode(() => DB.addComment(db, a.id, 'zu früh'), 'COMMENT_BACKLOG').params, { karte: 'a' });
+    DB.moveCard(db, a.id, doing.id);
+    // ohne Zeiterfassung und Schätzungen: nur Text
+    const first = DB.addComment(db, a.id, '  Erster Gedanke  ');
+    assert.deepEqual([first.comment.body, first.comment.author, first.comment.time, first.spent, first.estimate], ['Erster Gedanke', 'Anna', [], 0, null]);
+    throwsCode(() => DB.addComment(db, a.id, 'Test\n/protocol 1h'), 'TIME_TRACKING_OFF');
+    throwsCode(() => DB.addComment(db, a.id, '/estimate 1d'), 'ESTIMATES_OFF');
+    throwsCode(() => DB.updateCard(db, a.id, { estimate: '1d' }), 'ESTIMATES_OFF');
+    throwsCode(() => DB.addComment(db, a.id, '   '), 'COMMENT_EMPTY');
+    assert.equal(DB.listComments(db, a.id).length, 1, 'eine Ablehnung schreibt nichts');
+
+    DB.setBoardSettings(db, { timeTracking: true, estimates: true });
+    const r = DB.addComment(db, a.id, 'Testlauf durchgeführt\n/protocol 1h 30m Unit-Tests\n/protocol 45m 2026-12-01 Review\n/estimate 1d');
+    assert.deepEqual([r.comment.body, r.comment.time.map(x => [x.minutes, x.spentOn, x.note]), r.spent, r.estimate],
+      ['Testlauf durchgeführt', [[90, '2026-12-02', 'Unit-Tests'], [45, '2026-12-01', 'Review']], 135, 480]);
+    // die Schaltfläche «Arbeit protokollieren»: Zeit und Datum neben dem Text
+    const w = DB.addComment(db, a.id, 'Review mit Beat', { spent: '30m', spentOn: '2026-11-30' });
+    assert.deepEqual([w.comment.body, w.comment.time.map(x => [x.minutes, x.spentOn]), w.spent], ['Review mit Beat', [[30, '2026-11-30']], 165]);
+    throwsCode(() => DB.addComment(db, a.id, 'morgen', { spent: '1h', spentOn: '2026-12-03' }), 'TIME_FUTURE');
+    throwsCode(() => DB.addComment(db, a.id, 'x', { spent: '1x' }), 'INVALID_DURATION');
+    // abziehen, nicht unter null
+    assert.equal(DB.addComment(db, a.id, '/protocol -15m korrigiert').spent, 150);
+    assert.deepEqual(throwsCode(() => DB.addComment(db, a.id, '/spend -10h'), 'TIME_NEGATIVE').params, { erfasst: '2h 30m' });
+    // nur die Schätzung: kein Kommentar
+    const e = DB.addComment(db, a.id, '/estimate 2d');
+    assert.deepEqual([e.comment, e.estimate], [null, 960]);
+    let card = DB.getBoard(db).columns[2].cards[0];
+    assert.deepEqual([card.spent, card.estimate, card.comments], [150, 960, 3], 'gezählt werden Kommentare mit Text');
+    // Schätzung im Feld der Karte
+    assert.equal(DB.updateCard(db, a.id, { estimate: '1d 4h' }).estimate, 720);
+    assert.equal(DB.updateCard(db, a.id, { estimate: null }).estimate, null);
+    throwsCode(() => DB.updateCard(db, a.id, { estimate: 'bald' }), 'INVALID_DURATION');
+    // /remove_time_spent zieht alles ab
+    assert.equal(DB.addComment(db, a.id, 'neu anfangen\n/remove_time_spent').spent, 0);
+    // einen Kommentar löschen nimmt seine Arbeit mit
+    DB.addComment(db, a.id, '/protocol 2h');
+    const list = DB.listComments(db, a.id);
+    assert.equal(list.length, 6);
+    assert.deepEqual(DB.deleteComment(db, list[5].id), { deleted: list[5].id, spent: 0 });
+    throwsCode(() => DB.deleteComment(db, 999), 'COMMENT_NOT_FOUND');
+    const actions = DB.listHistory(db, { cardId: a.id }).map(h => h.action);
+    for (const x of ['card.comment', 'card.time', 'card.estimate', 'card.comment.delete']) assert.ok(actions.includes(x), x);
+    // eine gelöschte Karte nimmt Kommentare und Arbeit mit
+    DB.deleteCard(db, a.id);
+    const again = DB.open(SQL, DB.exportBytes(db));
+    assert.equal(DB.getBoard(again).columns.flatMap(c => c.cards).length, 0);
+    again.close();
+    db.close();
+  } finally { DB.configure({ now: () => new Date().toISOString(), author: () => '' }); }
+});
+
+section('Eine Karte teilen: Schätzung verteilt, Arbeit und Kommentare bleiben', async () => {
+  const { db, backlog, doing } = flowBoard();
+  DB.setBoardSettings(db, { timeTracking: true, estimates: true });
+  const anna = DB.createPerson(db, { name: 'Anna' });
+  const tag = DB.createTag(db, { name: 'Bug' });
+  DB.createCard(db, doing.id, { title: 'davor' });
+  const a = DB.createCard(db, doing.id, { title: 'Gross', description: 'Text\n- [ ] eins', dueDate: '2026-12-24', priority: 'high', people: [anna.id], tags: [tag.id] });
+  DB.createCard(db, doing.id, { title: 'danach' });
+  DB.updateCard(db, a.id, { estimate: '1d 1m' }); // 481 Minuten
+  DB.addComment(db, a.id, 'Angefangen\n/protocol 1h');
+  throwsCode(() => DB.splitCard(db, a.id, ['nur eine']), 'SPLIT_COUNT');
+  throwsCode(() => DB.splitCard(db, a.id, ['a', ' ']), 'TITLE_REQUIRED');
+  throwsCode(() => DB.splitCard(db, a.id, Array.from({ length: 21 }, (_, i) => 'x' + i)), 'SPLIT_COUNT');
+  // die Limite von Doing (3) gilt im Modus «durchsetzen»: drei Karten liegen schon dort
+  DB.setWipMode(db, 'block');
+  throwsCode(() => DB.splitCard(db, a.id, ['Teil 1', 'Teil 2']), 'WIP_LIMIT');
+  assert.equal(DB.getBoard(db).columns[2].cards.length, 3, 'nichts geteilt');
+  DB.setWipMode(db, 'warn');
+  const r = DB.splitCard(db, a.id, ['Teil 1', 'Teil 2', 'Teil 3']);
+  assert.deepEqual(r.cards.map(c => [c.title, c.estimate, c.spent, c.description, c.dueDate, c.priority, c.people, c.tags, !!c.startedAt]), [
+    ['Teil 1', 161, 60, 'Text\n- [ ] eins', '2026-12-24', 'high', [anna.id], [tag.id], true],
+    ['Teil 2', 160, 0, 'Text\n- [ ] eins', '2026-12-24', 'high', [anna.id], [tag.id], true],
+    ['Teil 3', 160, 0, 'Text\n- [ ] eins', '2026-12-24', 'high', [anna.id], [tag.id], true]]);
+  assert.equal(r.cards[0].id, a.id, 'die erste ist die Karte selbst');
+  assert.deepEqual(titles(db, 'Doing'), ['davor', 'Teil 1', 'Teil 2', 'Teil 3', 'danach'], 'direkt hinter der Karte');
+  assert.equal(DB.listComments(db, a.id).length, 1);
+  assert.equal(DB.listComments(db, r.cards[1].id).length, 0);
+  // ohne Schätzung bleibt sie leer
+  const b = DB.createCard(db, backlog.id, { title: 'ohne' });
+  assert.deepEqual(DB.splitCard(db, b.id, ['x', 'y']).cards.map(c => c.estimate), [null, null]);
+  const h = DB.listHistory(db).find(x => x.action === 'card.split');
+  assert.deepEqual(h.data, { from: 'ohne', parts: ['x', 'y'], estimate: null });
+
+  // ein Agent: kommentiert und erfasst Arbeit wie ein Mensch; teilt nicht, wo ein Vertrag gilt; löscht keine Kommentare
+  const human = BL.create({ getDb: () => db });
+  const agent = BL.create({ getDb: () => db, actor: { agent: true, name: AG.actorName('Tina') } });
+  await agent.addComment(a.id, 'vom Agenten\n/protocol 30m Tests gelaufen');
+  const list = await human.listComments(a.id);
+  assert.deepEqual([list[1].author, list[1].time[0].minutes], ['Tina (Agent)', 30]);
+  await rejects(agent.deleteComment(list[0].id), 'AGENT_NOT_ALLOWED');
+  await rejects(agent.setBacklogColumn(doing.id), 'AGENT_NOT_ALLOWED');
+  await rejects(agent.setBoardSettings({ timeTracking: false }), 'AGENT_NOT_ALLOWED');
+  await human.setContract(doing.id, { rules: ['description'] });
+  await rejects(agent.splitCard(a.id, ['p', 'q']), 'CONTRACT_AGENT_CREATE');
+  await human.splitCard(a.id, ['p', 'q']); // ein Mensch darf
+  // Werkzeuge
+  const catalog = AG.create(agent, {});
+  const out = await catalog.call('add_comment', { card_id: r.cards[1].id, text: 'Hälfte erledigt\n/protocol 1h 30m 2026-12-01 Implementierung' });
+  assert.equal(out.isError, undefined, out.content[0].text);
+  assert.match(out.content[0].text, /^Commented \[card \d+\] — logged 1h 30m — time 1h 30m of 2h 40m$/);
+  const card = await catalog.call('get_card', { card_id: r.cards[1].id });
+  assert.deepEqual(card.structuredContent.comment_list.map(c => [c.text, c.time.map(x => [x.spent, x.on, x.note])]), [['Hälfte erledigt', [['1h 30m', '2026-12-01', 'Implementierung']]]]);
+  assert.match(card.content[0].text, /time 1h 30m of 2h 40m/);
+  assert.equal(card.structuredContent.started_at != null, true);
+  const early = await catalog.call('add_comment', { card_id: b.id, text: 'zu früh' });
+  assert.match(early.content[0].text, /^Error \(COMMENT_BACKLOG\): The card is still in the backlog/);
+  const o = (await catalog.call('get_overview', {})).structuredContent;
+  assert.deepEqual([o.backlog_lane_id, o.logs_work, o.estimates], [backlog.id, true, true]);
+  const split = await catalog.call('split_card', { card_id: r.cards[2].id, titles: ['Teil 3a', 'Teil 3b'] });
+  assert.equal(split.isError, true, 'in Doing gilt jetzt ein Vertrag');
+  db.close();
 });
 
 // ---------- Quelltext: Schichten und Sprachpaket ----------

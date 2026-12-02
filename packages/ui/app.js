@@ -114,6 +114,7 @@
     drawFilter();
     const seen = global.FollowUpBoardView.render($('board'), board, viewCtx, focus, { filter });
     emit('board:rendered', { board });
+    maybeAskBacklog();
     const active = global.FollowUpRules.filterActive(filter);
     $('filterCount').textContent = active ? t('{n} von {alle} Karten', { n: seen.shown, alle: seen.total }) : '';
     $('filterResetBtn').hidden = !active;
@@ -205,7 +206,7 @@
     editSwimlane: lane => guard(async () => { await Dialogs.swimlane(dialogCtx, lane, board); await refresh(); }),
     openCard: card => guard(async () => {
       const result = await Dialogs.card(dialogCtx, card, board);
-      await refresh(result && !result.deleted ? { card: card.id } : undefined);
+      await refresh(result && result.split ? { card: result.split[0] } : result && !result.deleted ? { card: card.id } : undefined);
     }),
     deleteCard: card => guard(async () => {
       if (!(await UI.confirm(t('Die Karte «{karte}» löschen?', { karte: card.title }), t('Löschen'), { danger: true, title: t('Karte löschen') }))) return;
@@ -457,10 +458,64 @@
     item('downloadBtn', () => shell.downloadCopy());
     item('backupsBtn', () => Dialogs.backups(dialogCtx));
     item('appearanceBtn', appearanceDialog);
+    item('remindersBtn', remindersDialog);
     item('pluginsBtn', pluginsDialog);
     $('helpBtn').addEventListener('click', openHelp);
     $('addColumnBtn').addEventListener('click', viewCtx.addColumn);
     $('helpCloseBtn').addEventListener('click', () => $('helpDialog').close());
+  }
+
+  // ---------- Ideensammlung: bei einer älteren Datei einmal je Sitzung fragen ----------
+
+  const askedBacklog = new Set();
+  function maybeAskBacklog() {
+    if (!board || board.backlogColumn != null || !board.columns.some(c => !c.isDone) || askedBacklog.has(board.id) || document.querySelector('dialog[open]')) return;
+    askedBacklog.add(board.id);
+    global.setTimeout(() => guard(async () => { if (await Dialogs.askBacklog(dialogCtx, board)) await refresh(); }), 0);
+  }
+
+  // ---------- Erinnerungen an fällige Karten ----------
+
+  let reminders = null;
+  async function remindersDialog() {
+    const r = reminders;
+    const s = r.settings();
+    const on = el('input', { type: 'checkbox', name: 'remindersOn', checked: s.on });
+    const days = el('input', { type: 'number', name: 'remindersDays', min: 0, max: 30, step: 1, value: String(s.days), inputmode: 'numeric' });
+    const mine = el('input', { type: 'radio', name: 'remindersScope', value: 'mine', checked: s.scope === 'mine' });
+    const all = el('input', { type: 'radio', name: 'remindersScope', value: 'all', checked: s.scope === 'all' });
+    const who = shell.author();
+    const state = el('p', { class: 'hint reminders-permission' });
+    const allow = el('button', { type: 'button', class: 'small', name: 'remindersAllow', text: t('Mitteilungen erlauben'), on: { click: async () => { await r.request(); drawPermission(); } } });
+    function drawPermission() {
+      const p = r.permission();
+      allow.hidden = p !== 'default';
+      state.textContent = p === 'granted' ? t('Mitteilungen des Systems sind erlaubt.')
+        : p === 'denied' ? t('Der Browser hat Mitteilungen für diese Seite gesperrt; die Erinnerung erscheint als Leiste in der Seite. Erlauben lässt es sich in den Einstellungen der Website im Browser.')
+          : p === 'unsupported' ? t('Dieser Browser kennt keine Mitteilungen; die Erinnerung erscheint als Leiste in der Seite, solange FollowUp offen ist.')
+            : t('Erlaubst du Mitteilungen, meldet sich FollowUp auch, wenn die Seite im Hintergrund ist. Sonst erscheint eine Leiste in der Seite.');
+    }
+    drawPermission();
+    const changed = await UI.dialog({
+      title: t('Erinnerungen'),
+      lead: t('An Karten erinnern, deren Termin naht – für dich, in diesem Browser, aus allen Boards hier. Jede Karte meldet sich höchstens einmal am Tag; erledigte nicht.'),
+      submitLabel: t('Speichern'),
+      className: 'reminders-dialog',
+      body: [
+        UI.option(on, t('An fällige Karten erinnern')),
+        UI.field(t('Wie viele Tage im Voraus'), days, t('0: am Tag selbst. Überfällige Karten melden sich in jedem Fall.')),
+        el('fieldset', { class: 'dialog-fieldset' }, el('legend', { text: t('Welche Karten') }),
+          UI.option(mine, t('Meine Karten'), who ? t('Karten, denen «{name}» zugeteilt ist («Dein Name» in den Einstellungen des Boards).', { name: who }) : t('Dafür braucht es «Dein Name» in den Einstellungen des Boards, und die Karte muss einer Person mit diesem Namen zugeteilt sein.')),
+          UI.option(all, t('Alle Karten'), t('Jede fällige Karte jedes Boards in diesem Browser.'))),
+        el('div', { class: 'manage-add' }, allow), state,
+      ],
+      onSubmit: () => {
+        const n = Number(days.value);
+        if (!Number.isInteger(n) || n < 0 || n > 30) throw new Error(t('Bitte eine ganze Zahl von 0 bis 30 Tagen.'));
+        return { on: on.checked, days: n, scope: all.checked ? 'all' : 'mine' };
+      },
+    });
+    if (changed) await r.save(changed);
   }
 
   // ---------- Mehrere Boards: Auswahl am Namen, verwalten ----------
@@ -628,12 +683,14 @@
       $('app').hidden = false;
       await refresh();
       await startPlugins().catch(e => global.console.warn('Erweiterungen', e)); // i18n-ignore
+      reminders = global.FollowUpReminders.create({ shell, showBanner, hideBanner, switchBoard: id => guard(() => shell.switchBoard(id)) });
+      reminders.start();
       await attachAgent().catch(e => global.console.warn('WebMCP', e));
       document.body.dataset.ready = 'true';
     } catch (e) { bootError(e); }
   }
 
-  global.FollowUpApp = { boot, refresh: () => refresh(), state: () => (shell ? shell.state() : null), flush: () => shell.flush() };
+  global.FollowUpApp = { boot, refresh: () => refresh(), reminderList: () => (reminders ? reminders.due() : Promise.resolve([])), state: () => (shell ? shell.state() : null), flush: () => shell.flush() };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
   else boot();
 })(window);

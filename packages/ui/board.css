@@ -252,7 +252,7 @@ button.primary.danger-solid { background: var(--danger); color: var(--accent-con
 
 .card-fields-more { align-items: start; }
 .card-side { display: flex; flex-direction: column; gap: 10px; }
-.card-side input[type="date"], .card-side select { width: 100%; padding: 7px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--panel); color: var(--text); font: inherit; font-size: 14px; }
+.card-side input[type="date"], .card-side select, .card-grid input[type="date"], .card-grid > .dialog-field select { width: 100%; padding: 7px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--panel); color: var(--text); font: inherit; font-size: 14px; }
 .person-choices { display: flex; flex-wrap: wrap; gap: 6px 14px; }
 .person-choice { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; color: var(--text); cursor: pointer; }
 .card-history summary { cursor: pointer; font-size: 13px; color: var(--muted); }
@@ -448,3 +448,43 @@ button.primary.danger-solid { background: var(--danger); color: var(--accent-con
 .board-manage-name small { color: var(--muted); }
 .board-item { grid-template-columns: 18px 1fr auto; }
 .board-item .key { font-size: 11px; color: var(--muted); }
+
+/* ---------- Kommentare, Arbeit, Schätzung, Teilen, Ideensammlung ---------- */
+.card-time, .card-comments-count { font-size: 12px; color: var(--muted); padding: 0 6px; border: 1px solid var(--border); border-radius: 999px; font-variant-numeric: tabular-nums; }
+.card-time[data-over="true"] { color: var(--danger); border-color: var(--danger); }
+.card[data-card-color] .card-time, .card[data-card-color] .card-comments-count { color: color-mix(in srgb, var(--text) 78%, var(--card-fill)); border-color: color-mix(in srgb, var(--text) 30%, var(--card-fill)); }
+.backlog-mark { flex: none; font-size: 11px; font-weight: 600; color: var(--muted); border: 1px dashed var(--border); border-radius: 999px; padding: 0 7px; }
+.card-flow { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; margin: 4px 0 0; font-size: 13px; }
+.card-flow dt { color: var(--muted); }
+.card-flow dd { margin: 0; }
+.card-comments { display: flex; flex-direction: column; gap: 8px; border-top: 1px solid var(--border); padding-top: 10px; }
+.card-comments h3 { margin: 0; font-size: 14px; }
+.time-sum { margin: 0; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.time-sum[data-over="true"] { color: var(--danger); }
+.comment-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; max-height: min(36vh, 320px); overflow-y: auto; }
+.comment { border: 1px solid var(--border); border-radius: 8px; padding: 6px 10px; background: var(--bg); }
+.comment-head { display: flex; align-items: baseline; gap: 8px; font-size: 12px; color: var(--muted); }
+.comment-head strong { color: var(--text); }
+.comment-delete { margin-left: auto; padding: 0 6px; line-height: 1.2; }
+.comment-body { margin: 4px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; }
+.comment-time { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; gap: 2px; font-size: 13px; }
+.comment-time li { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+.time-chip { font-weight: 600; font-variant-numeric: tabular-nums; }
+.comment-time li[data-minutes^="-"] .time-chip { color: var(--danger); }
+.card-comments textarea { width: 100%; font: inherit; font-size: 14px; color: var(--text); background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 6px 10px; resize: vertical; }
+.work-row { display: flex; gap: 12px; flex-wrap: wrap; align-items: flex-end; }
+.work-row input[type="text"] { width: 160px; }
+.comment-actions { display: flex; gap: 8px; align-items: center; }
+.comment-actions .hint { margin-left: auto; font-size: 12px; }
+.comment-actions button[aria-pressed="true"] { background: var(--active); }
+.comment-error { margin: 0; color: var(--danger); font-size: 13px; }
+.comment-error:empty { display: none; }
+.split-titles { margin: 0; padding-left: 22px; display: flex; flex-direction: column; gap: 6px; }
+.split-titles input { width: 100%; }
+
+/* Kartendialog: Felder in gemeinsamen Zeilen, links breit, rechts schmal, unten bündig */
+.card-grid { display: grid; grid-template-columns: 1fr minmax(180px, 260px); column-gap: 12px; row-gap: 12px; align-items: end; }
+.card-grid > * { min-width: 0; margin: 0; }
+.card-grid .dialog-field input[type="text"], .card-grid .dialog-field select, .card-grid .dialog-field input[type="date"] { width: 100%; }
+.card-grid .blocked-field { margin-top: 0; }
+@media (max-width: 640px) { .card-grid { grid-template-columns: 1fr; } .card-grid-gap { display: none; } }

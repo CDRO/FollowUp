@@ -33,6 +33,7 @@
     'The description of a card is Markdown. A checklist is written in it as lines "- [ ] item" / "- [x] item"; use check_item to tick one.',
     'A card can have a due date (YYYY-MM-DD), people assigned (ids from get_overview), a priority (critical, high, normal, low), tags (keywords of the board, ids from get_overview; create a missing one with create_tag), a colour and a swimlane (a row across all columns). A card can be marked as blocked with a reason; do that instead of leaving a stuck card silently in its lane.',
     'A swimlane is a class of service (for example "Expedite" or "Fixed date") and can carry its own rules in addition to the contract of the lane, each applying from a certain lane onward: a minimum number of people assigned, a due date set, a due date not in the past or some days ahead, a minimum priority, no skipping of lanes, no moving back. A swimlane can have its own WIP limit, and the board can limit the cards in progress per person; "in progress" means every lane except the first column and done columns. You cannot change these rules and limits, you cannot switch swimlanes on or off, and you cannot take a card out of a swimlane that has rules; ask the user.',
+    'One column is the backlog (ideas); a card counts as started when it first leaves it and as finished when it enters a done column (started_at, finished_at). Comments are possible only once a card has been started (add_comment). If the board logs work, a comment line "/protocol 1h 30m [YYYY-MM-DD] what was done" (also /spend) records time; if it has estimates, "/estimate 1d 4h" sets the estimate (units mo, w, d, h, m; a day is 8 hours, a week 5 days, as in GitLab).',
     'Prefer append_to_card and check_item over rewriting a description; when you rewrite with update_card, pass base_updated_at from get_card so concurrent edits are detected.',
   ].join(' ');
 
@@ -53,6 +54,15 @@
     TAG_NOT_FOUND: 'Tag not found; call get_overview for the tags and their ids.',
     TAG_EXISTS: 'A tag with this name already exists; use its id from get_overview.',
     PERSON_NOT_FOUND: 'Person not found; call get_overview for the people and their ids.',
+    COMMENT_BACKLOG: 'The card is still in the backlog; comments are possible once it has been moved out of the backlog (move_card).',
+    COMMENT_EMPTY: 'Write a comment or log some time.',
+    TIME_TRACKING_OFF: 'This board does not log work; time cannot be recorded. Ask the user to switch it on in the board settings.',
+    ESTIMATES_OFF: 'This board has no estimates. Ask the user to switch them on in the board settings.',
+    INVALID_DURATION: 'Not a duration; use units mo, w, d, h, m, for example 1h 30m or 2d (a day is 8 hours, a week 5 days).',
+    INVALID_COMMAND: 'A command line could not be read; for example "/protocol 1h 30m Ran the tests" or "/estimate 1d 4h".',
+    TIME_FUTURE: 'Time cannot be logged for a future date.',
+    TIME_NEGATIVE: 'That would make the logged time negative.',
+    SPLIT_COUNT: 'A card can be split into 2 to 20 cards.',
     SWIMLANE_NOT_FOUND: 'Swimlane not found; call get_overview for the swimlanes and their ids.',
     CHECKLIST_ITEM_NOT_FOUND: 'The card has no checklist item with this index; call get_card for the items.',
     CARD_CONFLICT: 'The card was changed in the meantime; read it again with get_card and retry with the new base_updated_at.',
@@ -222,6 +232,7 @@
     return {
       id: card.id, title: card.title, lane_id: lane.id, lane: lane.label, position: card.position,
       due_date: card.dueDate, due: R.dueState(card.dueDate, ctx.today(), lane.isDone, swim ? swim.dueWarnDays : undefined),
+      started_at: card.startedAt, finished_at: card.finishedAt, estimate: card.estimate == null ? null : R.formatDuration(card.estimate), spent: card.spent ? R.formatDuration(card.spent) : null, comments: card.comments || 0,
       priority: card.priority, blocked: card.blocked != null, blocked_reason: card.blocked || null, color: card.color || null, days_in_lane: card.age,
       people: card.people.map(id => ({ id, name: names.get(id) })), tags: (card.tags || []).map(id => ({ id, name: tagNames.get(id) })), swimlane: swim ? { id: swim.id, name: swim.name } : null,
       checklist: card.checklist, has_description: card.description.trim() !== '', created_at: card.createdAt, updated_at: card.updatedAt,
@@ -231,6 +242,7 @@
   function cardLine(item) {
     const parts = [`[card ${item.id}] ${item.title}`, `in ${quote(item.lane)}`];
     if (item.priority && item.priority !== R.PRIORITY_DEFAULT) parts.push(`priority ${item.priority}`);
+    if (item.spent || item.estimate) parts.push(`time ${item.spent || '0m'}${item.estimate ? ' of ' + item.estimate : ''}`);
     if (item.blocked) parts.push(`BLOCKED${item.blocked_reason ? ': ' + item.blocked_reason : ''}`);
     if (item.due_date) parts.push(`due ${item.due_date}${item.due === 'overdue' ? ' (overdue)' : item.due === 'today' ? ' (today)' : ''}`);
     if (item.people.length) parts.push(item.people.map(p => p.name).join(', '));
@@ -267,6 +279,7 @@
     const structured = {
       board: board.name || '(untitled board)', today, cards: all.length, overdue,
       wip_limits: board.wipMode === 'block' ? 'enforced' : 'warn only',
+      backlog_lane_id: board.backlogColumn, logs_work: !!board.timeTracking, estimates: !!board.estimates,
       lanes: lanes.map(laneItem),
       split_columns: board.columns.filter(c => c.subs.length).map(c => ({ name: c.name, cards: c.count, wip_limit: c.wipLimit, wip_state: c.wipState, sub_status_lane_ids: c.subs.map(s => s.id) })),
       limit_per_person: board.personWip == null ? null : board.personWip, swimlanes_enabled: board.swimlanesOn !== false,
@@ -351,10 +364,13 @@
       async run(B, input, ctx) {
         const { card, item } = await findCard(B, input.card_id, ctx);
         const checklist = R.checklistItems(card.description).map(x => ({ index: x.index, text: x.text, done: x.done }));
+        const comments = (await B.listComments(card.id)).map(c => ({ id: c.id, at: c.at, by: c.author || null, text: c.body,
+          time: c.time.map(x => ({ spent: R.formatDuration(x.minutes), on: x.spentOn, note: x.note || null })) }));
         const text = [cardLine(item), `updated_at: ${card.updatedAt}`,
           checklist.length ? 'Checklist:\n' + checklist.map(x => `  ${x.index}. [${x.done ? 'x' : ' '}] ${x.text}`).join('\n') : 'No checklist.',
-          card.description.trim() ? `Description:\n${card.description}` : 'No description.'].join('\n');
-        return result(text, Object.assign({}, item, { description: card.description, checklist_items: checklist }));
+          card.description.trim() ? `Description:\n${card.description}` : 'No description.',
+          comments.length ? 'Comments:\n' + comments.map(c => `  ${c.at}${c.by ? ' ' + c.by : ''}: ${c.text}${c.time.map(x => ` [${x.spent} on ${x.on}${x.note ? ': ' + x.note : ''}]`).join('')}`).join('\n') : 'No comments.'].join('\n');
+        return result(text, Object.assign({}, item, { description: card.description, checklist_items: checklist, comment_list: comments }));
       },
     },
     {
@@ -525,6 +541,29 @@
       async run(B, input) {
         const p = await B.createPerson({ name: input.name });
         return result(`Added [person ${p.id}] ${p.name}`, { id: p.id, name: p.name });
+      },
+    },
+    {
+      name: 'add_comment', title: 'Comment on a card, log work', readOnly: false,
+      description: 'Adds a comment to a card that has left the backlog. Lines starting with a command log work or set the estimate, as GitLab quick actions: "/protocol 1h 30m [YYYY-MM-DD] what was done" (also /spend; a minus subtracts), "/estimate 1d 4h", "/remove_estimate", "/remove_time_spent". Units mo, w, d, h, m; a day is 8 hours, a week 5 days.',
+      inputSchema: schema({ card_id: ID('The card.'), text: STR('The comment; may contain command lines.', { minLength: 1, maxLength: 20000 }) }, ['card_id', 'text']),
+      async run(B, input, ctx) {
+        const r = await B.addComment(input.card_id, input.text);
+        const after = await findCard(B, input.card_id, ctx);
+        const logged = r.comment ? r.comment.time.map(x => R.formatDuration(x.minutes)).join(', ') : '';
+        return result(`${r.comment && r.comment.body ? 'Commented' : 'Updated'} [card ${input.card_id}]${logged ? ' — logged ' + logged : ''} — time ${R.formatDuration(r.spent)}${r.estimate != null ? ' of ' + R.formatDuration(r.estimate) : ''}`,
+          Object.assign({}, after.item, { comment_id: r.comment ? r.comment.id : null }));
+      },
+    },
+    {
+      name: 'split_card', title: 'Split a card', readOnly: false,
+      description: 'Splits a card into 2 to 20 cards with the given titles. The first title stays with the card; the others become new cards right after it in the same lane and swimlane, with its description, due date, priority, people and tags. An estimate is shared evenly; logged work and comments stay with the original. WIP limits apply as for new cards.',
+      inputSchema: schema({ card_id: ID('The card.'), titles: { type: 'array', items: STR('Title of a part.', { minLength: 1, maxLength: 300 }), maxItems: 20, description: 'One title per resulting card, the first for the card itself (at least 2).' } }, ['card_id', 'titles']),
+      async run(B, input, ctx) {
+        const r = await B.splitCard(input.card_id, input.titles);
+        const items = [];
+        for (const c of r.cards) items.push((await findCard(B, c.id, ctx)).item);
+        return result(['Split into ' + plural(items.length, 'card', 'cards'), ...items.map(cardLine)].join('\n'), { items });
       },
     },
     {

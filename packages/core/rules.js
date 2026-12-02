@@ -7,7 +7,7 @@
   const WIP_MODES = ['warn', 'block']; // hinweisen | durchsetzen
   const NAME_MAX = 80;
   const TITLE_MAX = 300;
-  const STRUCTURE_FORMAT = 3;
+  const STRUCTURE_FORMAT = 4; // 4: die Ideensammlung (isBacklog) einer Spalte
   const STRUCTURE_FORMAT_3 = 3; // 2: Spalten mit zwei Unterstatus (subs); 3: Verträge zum Übergang (contract)
   const SUB_COUNT = 2;       // eine unterteilte Spalte hat genau zwei Unterstatus
 
@@ -250,9 +250,13 @@
       // Karten liegen in den Unterstatus: eine unterteilte Spalte trägt selbst keinen Vertrag
       const out = { name, wipLimit: cleanWipLimit(c.wipLimit), isDone: !!c.isDone, contract: subs.length ? null : cleanContract(c.contract), subs };
       if (c.color && ACCENTS.includes(c.color)) out.color = c.color; // nur wo gesetzt: ältere Strukturen bleiben, wie sie sind
+      out.isBacklog = !!c.isBacklog;
       return out;
     });
     if (!columns.length) throw fail('STRUCTURE_EMPTY');
+    // genau eine Spalte ist die Ideensammlung (Backlog): die erste markierte, sonst (ältere Strukturen) die erste Spalte
+    const backlog = Math.max(0, columns.findIndex(c => c.isBacklog));
+    columns.forEach((c, i) => { if (i === backlog) c.isBacklog = true; else delete c.isBacklog; });
     return { format: STRUCTURE_FORMAT, name: cleanName(s.name), wipMode: WIP_MODES.includes(s.wipMode) ? s.wipMode : 'warn', columns };
   }
 
@@ -426,12 +430,108 @@
     return true;
   }
 
+
+  // ---------- Zeit: Schätzung und erfasste Arbeit im Format von GitLab ----------
+  // Einheiten wie GitLab: mo (Monat = 4 Wochen), w (Woche = 5 Tage), d (Tag = 8 Stunden), h, m. «1d 4h 30m»; ein Minus
+  // vorne zieht ab («-30m»). Gespeichert werden Minuten.
+
+  const MINUTES = { mo: 4 * 5 * 8 * 60, w: 5 * 8 * 60, d: 8 * 60, h: 60, m: 1 };
+  const DURATION_RE = /^(\d+)(mo|w|d|h|m)$/;
+  const TIME_MAX = 100000 * 60; // eine Angabe höchstens so gross (gegen Tippfehler)
+
+  /** Liest die Wörter einer Zeitangabe von vorne: ergibt { minutes, used } (used: so viele Wörter gehören dazu) oder null. */
+  function readDuration(words) {
+    let sign = 1;
+    let i = 0;
+    let total = 0;
+    let first = words[0] || '';
+    if (first === '-') { sign = -1; i = 1; first = words[1] || ''; }
+    else if (first.startsWith('-')) { sign = -1; words = [first.slice(1)].concat(words.slice(1)); }
+    for (; i < words.length; i++) {
+      const m = DURATION_RE.exec(String(words[i]).toLowerCase());
+      if (!m) break;
+      total += Number(m[1]) * MINUTES[m[2]];
+    }
+    const start = words[0] === '-' ? 1 : 0;
+    if (i === start || total <= 0 || total > TIME_MAX) return null;
+    return { minutes: sign * total, used: i };
+  }
+
+  /** «1d 4h 30m» → 750; leer → null; sonst INVALID_DURATION. negative: erlaubt ein Minus vorne. */
+  function parseDuration(value, options) {
+    if (value == null || String(value).trim() === '') return null;
+    if (typeof value === 'number') {
+      if (!Number.isInteger(value) || value <= 0 || value > TIME_MAX) throw fail('INVALID_DURATION', { angabe: String(value) });
+      return value;
+    }
+    const words = String(value).trim().split(/\s+/);
+    const r = readDuration(words);
+    if (!r || r.used !== words.length || (r.minutes < 0 && !(options && options.negative))) throw fail('INVALID_DURATION', { angabe: String(value).trim() });
+    return r.minutes;
+  }
+
+  /** 750 → «1d 4h 30m» (Wochen, Tage, Stunden, Minuten wie GitLab; ohne Monate). 0 → «0m». */
+  function formatDuration(minutes) {
+    let n = Math.abs(Math.round(Number(minutes) || 0));
+    if (!n) return '0m';
+    const out = [];
+    for (const [unit, size] of [['w', MINUTES.w], ['d', MINUTES.d], ['h', MINUTES.h], ['m', 1]]) {
+      const k = Math.floor(n / size);
+      if (k) { out.push(k + unit); n -= k * size; }
+    }
+    return (minutes < 0 ? '-' : '') + out.join(' ');
+  }
+
+  /** Befehle in einem Kommentar, je eine Zeile (wie die «quick actions» von GitLab):
+   *    /protocol 1h 30m [JJJJ-MM-TT] [Beschreibung]   Arbeit erfassen (auch /spend, /spend_time; Minus zieht ab)
+   *    /estimate 1d 4h                                Schätzung setzen, ersetzt die alte (auch /estimate_time)
+   *    /remove_estimate                               Schätzung entfernen
+   *    /remove_time_spent                             alle erfasste Zeit entfernen
+   *  Ergibt { body: der übrige Text, commands: [{ kind: 'spend' | 'estimate' | 'remove_estimate' | 'remove_spent', minutes,
+   *  spentOn, note, line }] }. Eine Zeile, die mit einem dieser Befehle beginnt und nicht passt, ergibt INVALID_COMMAND.
+   *  today: Datum JJJJ-MM-TT für «nicht in der Zukunft». */
+  const SPEND = ['/protocol', '/spend', '/spend_time'];
+  const ESTIMATE = ['/estimate', '/estimate_time'];
+  function parseCommands(text, today) {
+    const body = [];
+    const commands = [];
+    for (const raw of String(text == null ? '' : text).split(/\r?\n/)) {
+      const line = raw.trim();
+      const word = (/^\/[a-z_]+/i.exec(line) || [''])[0].toLowerCase();
+      const rest = line.slice(word.length).trim();
+      const words = rest ? rest.split(/\s+/) : [];
+      const bad = () => fail('INVALID_COMMAND', { zeile: line });
+      if (SPEND.includes(word)) {
+        const d = readDuration(words);
+        if (!d) throw bad();
+        let spentOn = null;
+        let at = d.used;
+        if (words[at] && DATE_RE.test(words[at])) {
+          spentOn = cleanDate(words[at]);
+          if (today && spentOn > today) throw fail('TIME_FUTURE', { datum: spentOn });
+          at++;
+        }
+        commands.push({ kind: 'spend', minutes: d.minutes, spentOn, note: cleanLine(words.slice(at).join(' '), 300), line });
+      } else if (ESTIMATE.includes(word)) {
+        const d = readDuration(words);
+        if (!d || d.minutes < 0 || d.used !== words.length) throw bad();
+        commands.push({ kind: 'estimate', minutes: d.minutes, line });
+      } else if (word === '/remove_estimate' || word === '/remove_time_spent') {
+        if (words.length) throw bad();
+        commands.push({ kind: word === '/remove_estimate' ? 'remove_estimate' : 'remove_spent', line });
+      } else {
+        body.push(raw);
+      }
+    }
+    return { body: body.join('\n').replace(/^\s+|\s+$/g, ''), commands };
+  }
+
   global.FollowUpRules = {
     SOON_DAYS, DUE_FILTERS, cleanDate, isoDate, addDays, dueState, initials, cleanFilter, filterActive, matchCard,
     WIP_MODES, NAME_MAX, TITLE_MAX, STRUCTURE_FORMAT, SUB_COUNT,
     CONTRACT_RULES, RULE_NUMBERS, CONFIRM_MAX, CONFIRM_TEXT_MAX, ruleName,
     PRIORITIES, PRIORITY_DEFAULT, priorityRank, cleanPriority, ACCENTS, CARD_COLORS, CARD_COLOR_MODES, ACCENT_TO_CARD, PRIORITY_COLOR, cleanColor, cardColor,
-    daysBetween, cleanCount,
+    daysBetween, cleanCount, MINUTES, parseDuration, formatDuration, parseCommands,
     fail, cleanName, cleanTitle, cleanWipLimit, wipState, wipAllows, leafLabel,
     checklist, checklistItems, setChecklistItem, cleanContract, checkContract,
     cleanStructure, structureLeaves, suggestMapping, checkMapping, previewMapping,
