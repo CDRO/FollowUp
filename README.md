@@ -7,7 +7,7 @@ Gerät. Kein Server, keine Installation, nichts verlässt das Gerät.
 Technisch steht FollowUp auf derselben Grundlage wie SteeringBoard und NoNotes: reines HTML, CSS und JavaScript ohne Framework
 und ohne Bündler, SQLite über sql.js, der NoNotes-Kern als Git-Submodul.
 
-## Stand: v0.7.0
+## Stand: v0.7.2
 
 - **Board, Spalten, Karten:** Spalten anlegen, benennen, ordnen (Menü oder ziehen), löschen; Karten im Feld unten in der Spalte
   anlegen (Titel, Enter), öffnen, beschreiben, mit der Maus ziehen oder mit `Alt` + Pfeilen verschieben.
@@ -30,7 +30,7 @@ und ohne Bündler, SQLite über sql.js, der NoNotes-Kern als Git-Submodul.
   sich als Ganzes ausschalten und wieder einschalten.
 - **Farben:** Hauptfarbe des Boards (die acht Farben von NoNotes), Farbe je Spalte und Bahn, sechzehn Kartenfarben – von Hand
   oder nach Bahn, Priorität, Person. Die Schrift behält ihre Farbe; der Kontrast jeder Farbe ist geprüft.
-- **Darstellung und Themes:** Hell, Dunkel oder wie das System; 48 Themes mit Hintergrund für das Board. Die Themes sind eine
+- **Darstellung und Themes:** Hell, Dunkel oder wie das System; 52 Themes mit Hintergrund für das Board. Die Themes sind eine
   **Erweiterung**, die sich ausschalten lässt; eigene Erweiterungen und Themes beschreibt [docs/PLUGINS.md](docs/PLUGINS.md).
 - **Tags:** Stichworte des Boards mit Farbe, beliebig viele je Karte; im Dialog der Karte ankreuzen oder gleich neu anlegen,
   auf der Karte sichtbar, im Filter, in Suche, Export und Verlauf; Karten lassen sich nach Tag einfärben.
@@ -69,6 +69,11 @@ entpackte Ordner ist alles, was es braucht; er lässt sich kopieren und weiterge
 
 Eine neue Version ersetzt den Ordner; die Boards liegen in ihren eigenen `.sqlite`-Dateien und bleiben, wie sie sind. Eine Datei
 einer älteren Version wird beim Öffnen auf das neue Schema angehoben; eine ältere App öffnet sie danach nicht mehr.
+
+**Online:** Dieselbe App läuft unter <https://cdro.github.io/FollowUp/> direkt im Browser, immer auf dem Stand von `main`. Auch
+dort bleibt das Board auf dem eigenen Gerät: als Kopie im Browser und, wenn angelegt, in der eigenen `.sqlite`-Datei; es wird
+nichts hochgeladen. Der Workflow `.github/workflows/pages.yml` baut und veröffentlicht die Seite; im Repository muss dafür
+einmal «Settings › Pages › Source: GitHub Actions» gewählt sein.
 
 ## Entwickeln
 

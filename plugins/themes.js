@@ -1,4 +1,4 @@
-/* FollowUp – Erweiterung «Themes»: 48 Farbwelten für das Board, je mit einem Hintergrund hinter den Spalten.
+/* FollowUp – Erweiterung «Themes»: 52 Farbwelten für das Board, je mit einem Hintergrund hinter den Spalten.
    Ein- und ausschalten unter Board ▾ › Erweiterungen…; die Auswahl steht unter Board ▾ › Darstellung….
 
    Ein Theme setzt die Farben der Seite (colors) und den Hintergrund des Boards (background). Es hat eine feste Fassung
@@ -19,6 +19,90 @@
   const stars = (color) => tile(220, 220, `<g fill='${color}'><circle cx='20' cy='30' r='1' fill-opacity='.9'/><circle cx='95' cy='14' r='.7' fill-opacity='.7'/><circle cx='170' cy='48' r='1.2' fill-opacity='.8'/><circle cx='60' cy='96' r='.8' fill-opacity='.6'/><circle cx='130' cy='120' r='1' fill-opacity='.9'/><circle cx='200' cy='150' r='.7' fill-opacity='.7'/><circle cx='34' cy='170' r='1.1' fill-opacity='.8'/><circle cx='104' cy='196' r='.8' fill-opacity='.6'/><circle cx='188' cy='206' r='1' fill-opacity='.5'/></g>`);
   const hex = (color, opacity) => tile(56, 98, `<path d='M28 0 L56 16 V49 L28 65 L0 49 V16 Z M28 65 V98 M0 49 L-28 65 M56 49 L84 65' fill='none' stroke='${color}' stroke-opacity='${opacity}' stroke-width='1'/>`);
   const weave = (color, opacity) => tile(24, 24, `<path d='M0 6 H12 M12 18 H24 M6 12 V24 M18 0 V12' stroke='${color}' stroke-opacity='${opacity}' stroke-width='2'/>`);
+
+  // Motive: ein Bild, das nicht kachelt (svg), eines, das sich über die Fläche spannt (stretch), und die Zeichnungen der Themes
+  const svg = (w, h, body, extra) => `url("data:image/svg+xml,${encodeURIComponent(`<svg xmlns='http://www.w3.org/2000/svg' width='${w}' height='${h}' viewBox='0 0 ${w} ${h}'${extra || ''}>${body}</svg>`)}")`;
+  const stretch = (w, h, body) => svg(w, h, body, " preserveAspectRatio='none'");
+  const R = n => Math.round(n);
+
+  // ---------- Kosmos ----------
+  const planet = svg(360, 300, `<ellipse cx='180' cy='150' rx='168' ry='38' fill='none' stroke='#f3d2ff' stroke-opacity='.55' stroke-width='10' transform='rotate(-18 180 150)'/>
+  <circle cx='180' cy='150' r='92' fill='#e58a5a'/><circle cx='160' cy='128' r='62' fill='#ffd6a8' fill-opacity='.55'/><circle cx='150' cy='116' r='34' fill='#ffe9cf' fill-opacity='.5'/>
+  <path d='M180 58 A92 92 0 0 1 180 242 A120 92 0 0 0 180 58 Z' fill='#6b2f5e' fill-opacity='.6'/>
+  <path d='M94 130 Q180 108 268 126 M90 158 Q180 140 271 152 M100 186 Q180 172 262 180' fill='none' stroke='#7a2f52' stroke-opacity='.4' stroke-width='7'/>
+  <path d='M21 203 A168 38 -18 0 0 339 97' fill='none' stroke='#f3d2ff' stroke-opacity='.9' stroke-width='10'/>
+  <circle cx='318' cy='48' r='13' fill='#d9c7f5'/>`);
+  const fewStars = svg(300, 300, `<g fill='#ffffff'><circle cx='40' cy='60' r='1.1' fill-opacity='.8'/><circle cx='210' cy='30' r='.8' fill-opacity='.6'/><circle cx='150' cy='190' r='1.3' fill-opacity='.7'/><circle cx='270' cy='240' r='.8' fill-opacity='.5'/><circle cx='96' cy='252' r='1' fill-opacity='.6'/><circle cx='18' cy='170' r='.7' fill-opacity='.5'/></g>`);
+  const orbits = svg(1100, 760, `<g fill='none' stroke='#c9b8ff' stroke-opacity='.34' transform='rotate(-14 1000 700)'>
+  <ellipse cx='1000' cy='700' rx='180' ry='70' stroke-width='1.5'/><ellipse cx='1000' cy='700' rx='340' ry='132' stroke-width='1.5'/><ellipse cx='1000' cy='700' rx='520' ry='202' stroke-width='1.5' stroke-dasharray='3 9'/><ellipse cx='1000' cy='700' rx='720' ry='280' stroke-width='1.5'/><ellipse cx='1000' cy='700' rx='940' ry='366' stroke-width='1.5' stroke-dasharray='14 10'/></g>
+  <g transform='rotate(-14 1000 700)'><circle cx='1000' cy='700' r='46' fill='#ffcf7a'/><circle cx='1000' cy='700' r='70' fill='#ffcf7a' fill-opacity='.18'/><circle cx='820' cy='700' r='9' fill='#8ec5ff'/><circle cx='1000' cy='568' r='13' fill='#ff9ec4'/><circle cx='560' cy='600' r='17' fill='#b79bff'/><circle cx='330' cy='780' r='11' fill='#7fe0c8'/><circle cx='1000' cy='334' r='8' fill='#ffffff' fill-opacity='.8'/></g>`);
+
+  // ---------- Polarnacht ----------
+  const mountains = svg(720, 230, `<path d='M0 230 V150 L70 96 L120 132 L210 44 L290 126 L350 92 L430 150 L520 60 L600 128 L660 100 L720 150 V230 Z' fill='#4c566a'/>
+  <path d='M210 44 L182 72 L204 66 L214 80 L232 68 Z M520 60 L494 86 L514 80 L526 94 L542 82 Z M70 96 L54 108 L72 106 L84 110 Z' fill='#eceff4' fill-opacity='.85'/>
+  <path d='M0 230 V190 L90 140 L170 190 L250 150 L340 200 L440 142 L540 198 L630 160 L720 190 V230 Z' fill='#353c4a'/>
+  <path d='M0 230 V214 L120 196 L260 216 L400 198 L560 218 L720 204 V230 Z' fill='#2a303b'/>`);
+  const flakes = svg(120, 120, `<g fill='none' stroke='#d8dee9' stroke-linecap='round'><g stroke-opacity='.3' stroke-width='1.4'><path d='M30 12 V48 M14.4 21 L45.6 39 M14.4 39 L45.6 21'/><path d='M30 18 l-4 -4 M30 18 l4 -4 M30 42 l-4 4 M30 42 l4 4 M19.6 24 l-5.5 1.5 M19.6 24 l-1.5 -5.5 M40.4 36 l5.5 -1.5 M40.4 36 l1.5 5.5 M19.6 36 l-5.5 -1.5 M19.6 36 l-1.5 5.5 M40.4 24 l5.5 1.5 M40.4 24 l1.5 -5.5'/></g>
+  <g stroke-opacity='.2' stroke-width='1.1'><path d='M90 74 V98 M79.6 80 L100.4 92 M79.6 92 L100.4 80'/></g><circle cx='84' cy='22' r='1.4' fill='#d8dee9' fill-opacity='.3' stroke='none'/><circle cx='22' cy='92' r='1.1' fill='#d8dee9' fill-opacity='.25' stroke='none'/></g>`);
+
+  // ---------- Tiefsee ----------
+  const bubbles = svg(200, 260, `<g fill='none' stroke='#bff3ff'><circle cx='40' cy='210' r='7' stroke-opacity='.4' stroke-width='1.4'/><circle cx='52' cy='176' r='4' stroke-opacity='.35' stroke-width='1.2'/><circle cx='36' cy='150' r='2.5' stroke-opacity='.3'/><circle cx='150' cy='90' r='9' stroke-opacity='.32' stroke-width='1.4'/><circle cx='162' cy='52' r='5' stroke-opacity='.28' stroke-width='1.2'/><circle cx='146' cy='24' r='3' stroke-opacity='.24'/></g>`);
+  const kelp = svg(360, 300, `<g fill='none' stroke-linecap='round'><path d='M40 300 C10 250 70 220 40 170 S70 90 44 40' stroke='#0f6b5c' stroke-width='14' stroke-opacity='.75'/><path d='M96 300 C120 260 70 230 98 190 S76 140 100 110' stroke='#12806b' stroke-width='10' stroke-opacity='.65'/><path d='M190 300 C160 240 220 210 190 150 S222 70 196 20' stroke='#0c5a50' stroke-width='16' stroke-opacity='.75'/><path d='M250 300 C272 262 232 236 254 204 S236 170 252 150' stroke='#15907a' stroke-width='9' stroke-opacity='.6'/><path d='M320 300 C296 256 344 226 318 180 S342 120 322 84' stroke='#0f6b5c' stroke-width='12' stroke-opacity='.7'/></g>`);
+  const plankton = svg(240, 240, `<g fill='#7fffe6'><circle cx='30' cy='40' r='1.6' fill-opacity='.8'/><circle cx='120' cy='20' r='1' fill-opacity='.6'/><circle cx='200' cy='96' r='1.8' fill-opacity='.7'/><circle cx='76' cy='150' r='1.2' fill-opacity='.6'/><circle cx='160' cy='206' r='1.5' fill-opacity='.7'/></g><g fill='#ff9ee0'><circle cx='96' cy='84' r='1.2' fill-opacity='.6'/><circle cx='214' cy='180' r='1' fill-opacity='.5'/></g>`);
+
+  // ---------- Terminal / Computer ----------
+  const prompts = svg(132, 84, `<g fill='none' stroke='#4ade80' stroke-opacity='.16' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'><path d='M12 14 L22 23 L12 32 M28 32 H44'/><path d='M78 56 L88 65 L78 74 M94 74 H110'/></g>`);
+  const scan = svg(6, 6, `<path d='M0 5.5 H6' stroke='#39ff6a' stroke-opacity='.09' stroke-width='1'/>`);
+
+  // ---------- Marmor ----------
+  function seamless() {
+    const W = 420, H = 360, N = 28, TAU = Math.PI * 2;
+    const wave = (y0, a1, k1, p1, a2, k2, p2) => Array.from({ length: N + 1 }, (_, i) => { const x = W * i / N; return `${i ? 'L' : 'M'}${R(x)} ${R(y0 + a1 * Math.sin(TAU * k1 * i / N + p1) + a2 * Math.sin(TAU * k2 * i / N + p2))}`; }).join(' ');
+    const flip = d => d.replace(/([ML])(-?\d+) (-?\d+)/g, (m, c, a, b) => `${c}${R(b * W / H)} ${R(a * H / W)}`); // dieselbe Welle senkrecht (periodisch in y)
+    const horizontal = `<path d='${wave(70, 26, 1, .4, 9, 3, 1.2)}' stroke-width='2.2' stroke-opacity='.5'/><path d='${wave(96, 22, 1, .7, 7, 4, 2.1)}' stroke-width='.9' stroke-opacity='.4'/><path d='${wave(236, 34, 2, 2.2, 8, 5, .3)}' stroke-width='1.5' stroke-opacity='.42'/><path d='${wave(300, 16, 1, 4.1, 10, 3, 3.3)}' stroke-width='.8' stroke-opacity='.36'/>`;
+    const vertical = `<path d='${flip(wave(110, 30, 1, 1.1, 8, 3, .5))}' stroke-width='1.2' stroke-opacity='.34'/><path d='${flip(wave(290, 20, 2, 3.0, 6, 5, 1.9))}' stroke-width='.8' stroke-opacity='.3'/>`;
+    return svg(W, H, `<g fill='none' stroke='#5d6672' stroke-linecap='round'><g id='h'>${horizontal}</g><use href='#h' y='-${H}'/><use href='#h' y='${H}'/><g id='v'>${vertical}</g><use href='#v' x='-${W}'/><use href='#v' x='${W}'/></g>`);
+  }
+
+  // ---------- Cyberpunk ----------
+  const rain = svg(110, 220, `<g stroke-linecap='round' stroke-width='1.6'><path d='M12 0 V70 M12 150 V190' stroke='#00f0ff' stroke-opacity='.4'/><path d='M40 40 V150' stroke='#ff2bd6' stroke-opacity='.4'/><path d='M66 10 V50 M66 120 V220' stroke='#00f0ff' stroke-opacity='.28'/><path d='M92 80 V170' stroke='#ff2bd6' stroke-opacity='.28'/></g>`);
+  const skyline = svg(520, 190, `<path d='M0 190 V120 H36 V70 H70 V120 H96 V40 H104 V20 H112 V40 H140 V130 H170 V90 H210 V150 H236 V60 H286 V110 H312 V30 H350 V110 H380 V140 H410 V80 H446 V126 H480 V100 H520 V190 Z' fill='#0a0f1e'/>
+  <g fill='#00f0ff' fill-opacity='.75'><rect x='44' y='82' width='4' height='6'/><rect x='56' y='98' width='4' height='6'/><rect x='110' y='60' width='4' height='6'/><rect x='122' y='92' width='4' height='6'/><rect x='246' y='74' width='4' height='6'/><rect x='270' y='96' width='4' height='6'/><rect x='322' y='44' width='4' height='6'/><rect x='420' y='94' width='4' height='6'/></g>
+  <g fill='#ff2bd6' fill-opacity='.8'><rect x='100' y='110' width='4' height='6'/><rect x='258' y='120' width='4' height='6'/><rect x='334' y='70' width='4' height='6'/><rect x='184' y='104' width='4' height='6'/><rect x='432' y='110' width='4' height='6'/><rect x='490' y='116' width='4' height='6'/></g>`);
+
+  // ---------- Synthwave ----------
+  // die Sonne in Scheiben: oben durchgehend, unten mit Lücken; die Farbe läuft von Gelb über Orange nach Pink
+  function sunSvg() {
+    const r = 200, c = 210, slices = [];
+    const mix = (a, b, t) => '#' + a.map((v, i) => R(v + (b[i] - v) * t).toString(16).padStart(2, '0')).join('');
+    const color = t => (t < .55 ? mix([255, 230, 109], [255, 138, 91], t / .55) : mix([255, 138, 91], [255, 61, 154], (t - .55) / .45));
+    const gaps = [[214, 228], [250, 268], [288, 310], [326, 352], [364, 392]];
+    for (let y = 10; y < 410; y += 9) {
+      const y2 = Math.min(y + 9.4, 410);
+      if (gaps.some(([a, b]) => y >= a && y < b)) continue;
+      const half = yy => Math.sqrt(Math.max(0, r * r - (yy - c) * (yy - c)));
+      const a = half(y), b = half(y2);
+      slices.push(`<path d='M${R(c - a)} ${y} H${R(c + a)} L${R(c + b)} ${R(y2)} H${R(c - b)} Z' fill='${color((y - 10) / 400)}'/>`);
+    }
+    return svg(420, 420, slices.join(''));
+  }
+  const sun = sunSvg();
+  const floor = (color, opacity) => stretch(400, 100, `<g stroke='${color}' stroke-opacity='${opacity}' stroke-width='.7' fill='none'>${Array.from({ length: 25 }, (_, i) => `<path d='M200 0 L${-400 + i * 50} 100'/>`).join('')}${[2, 7, 14, 24, 38, 56, 78, 100].map(y => `<path d='M0 ${y} H400'/>`).join('')}</g>`);
+  const wire = svg(640, 200, `<g fill='none' stroke='#2de2e6' stroke-opacity='.8' stroke-width='1.5' stroke-linejoin='round'><path d='M0 200 L90 96 L150 150 L250 40 L340 140 L400 104 L500 30 L580 124 L640 200'/><path d='M90 96 L110 200 M150 150 L170 200 M250 40 L230 200 M250 40 L290 200 M340 140 L350 200 M400 104 L420 200 M500 30 L470 200 M500 30 L540 200 M580 124 L590 200 M90 96 L250 40 M150 150 L340 140 M250 40 L400 104 M400 104 L580 124 M340 140 L500 30'/></g>`);
+
+  const snow = svg(260, 260, `<g fill='#cfe9ff'><circle cx='24' cy='40' r='1' fill-opacity='.5'/><circle cx='140' cy='22' r='.7' fill-opacity='.4'/><circle cx='210' cy='98' r='1.2' fill-opacity='.35'/><circle cx='78' cy='128' r='.8' fill-opacity='.45'/><circle cx='176' cy='190' r='1' fill-opacity='.4'/><circle cx='40' cy='222' r='.7' fill-opacity='.35'/><circle cx='120' cy='246' r='.9' fill-opacity='.3'/></g>`);
+  const vents = svg(680, 280, `<g fill='#ff7a2e'><ellipse cx='150' cy='96' rx='120' ry='70' fill-opacity='.07'/><ellipse cx='150' cy='104' rx='60' ry='34' fill-opacity='.16'/><ellipse cx='470' cy='130' rx='110' ry='60' fill-opacity='.07'/><ellipse cx='470' cy='138' rx='52' ry='28' fill-opacity='.15'/></g>
+  <g fill='#27323c' fill-opacity='.75'><ellipse cx='146' cy='60' rx='40' ry='22'/><ellipse cx='170' cy='26' rx='54' ry='24'/><ellipse cx='468' cy='96' rx='36' ry='20'/><ellipse cx='446' cy='62' rx='48' ry='22'/></g>
+  <path d='M0 280 V236 L60 228 L96 200 L118 130 L128 104 H170 L182 140 L204 204 L250 226 L330 234 L400 214 L428 170 L446 138 H492 L504 176 L536 218 L610 230 L680 236 V280 Z' fill='#0b1218' stroke='#27343f' stroke-width='2' stroke-linejoin='round'/>
+  <path d='M128 104 H170 M446 138 H492' stroke='#ff9a52' stroke-width='4' stroke-linecap='round'/>
+  <g stroke-linecap='round'><path d='M262 228 V200 M274 230 V194 M286 230 V204 M580 232 V206 M592 232 V198 M604 232 V210' stroke='#e9edf0' stroke-width='3'/><path d='M262 200 V192 M274 194 V184 M286 204 V196 M580 206 V198 M592 198 V188 M604 210 V202' stroke='#ff4d4d' stroke-width='4'/></g>`);
+  // der Mond: Mondmeere und Krater weichgezeichnet (Filter im Bild selbst), dahinter sein Schein
+  const moon = svg(760, 760, `<defs><filter id='soft' x='-20%' y='-20%' width='140%' height='140%'><feGaussianBlur stdDeviation='9'/></filter><filter id='glow' x='-30%' y='-30%' width='160%' height='160%'><feGaussianBlur stdDeviation='26'/></filter></defs>
+<circle cx='380' cy='380' r='330' fill='#c7d6ff' fill-opacity='.55' filter='url(#glow)'/>
+<circle cx='380' cy='380' r='296' fill='#e3e7ee'/>
+<g filter='url(#soft)'><g fill='#b9bfca' fill-opacity='.8'><ellipse cx='290' cy='270' rx='92' ry='70' transform='rotate(-24 290 270)'/><ellipse cx='410' cy='230' rx='70' ry='48'/><ellipse cx='480' cy='330' rx='66' ry='86' transform='rotate(18 480 330)'/><ellipse cx='330' cy='410' rx='74' ry='54' transform='rotate(12 330 410)'/><ellipse cx='230' cy='380' rx='40' ry='58'/><ellipse cx='440' cy='490' rx='58' ry='38'/></g>
+<g fill='#f1f3f8' fill-opacity='.9'><circle cx='410' cy='550' r='26'/><circle cx='276' cy='510' r='14'/><circle cx='550' cy='440' r='12'/><circle cx='200' cy='300' r='10'/><circle cx='510' cy='220' r='9'/></g></g>
+<path d='M380 84 A296 296 0 0 1 380 676 A380 296 0 0 0 380 84 Z' fill='#0e1626' fill-opacity='.16'/>`);
 
   const THEMES = [
     // ---------- hell ----------
@@ -76,14 +160,17 @@
       colors: { bg: '#1a1210', panel: '#261a17', text: '#f4e9e4', accent: '#ff8a4c', column: '#201613' },
       background: 'radial-gradient(900px 420px at 50% 115%, rgba(255,110,40,.42), transparent 70%), radial-gradient(500px 300px at 12% 100%, rgba(255,60,30,.25), transparent 70%), linear-gradient(180deg, #120c0b, #1f1411)' },
     { id: 'kosmos', name: 'Kosmos', names: { en: 'Cosmos' }, scheme: 'dark',
-      colors: { bg: '#110d24', panel: '#1b1636', text: '#ebe7fb', accent: '#a78bfa', column: '#16122d' },
-      background: `${stars('#ffffff')}, radial-gradient(600px 420px at 18% 22%, rgba(167,139,250,.28), transparent 70%), radial-gradient(700px 480px at 82% 78%, rgba(56,189,248,.2), transparent 70%), linear-gradient(160deg, #0c0920, #17102e)` },
+      colors: { bg: '#150a2b', panel: '#241445', text: '#f1e9ff', accent: '#ffb37a', 'accent-contrast': '#2a1200', column: '#1c0f38' },
+      background: `${planet} no-repeat right 5% top 10% / 360px 300px, ${fewStars}, radial-gradient(700px 460px at 86% 14%, rgba(255,140,90,.26), transparent 70%), radial-gradient(800px 520px at 10% 90%, rgba(140,90,255,.3), transparent 70%), linear-gradient(160deg, #1d0d3b 0%, #0d0620 100%)` },
+    { id: 'sonnensystem', name: 'Sonnensystem', names: { en: 'Solar system' }, scheme: 'dark',
+      colors: { bg: '#12102e', panel: '#1f1c47', text: '#edeaff', accent: '#b79bff', 'accent-contrast': '#150a35', column: '#181539' },
+      background: `${orbits} no-repeat right bottom / 1100px 760px, linear-gradient(200deg, #1a1740 0%, #0d0b24 100%)` },
     { id: 'graphit', name: 'Graphit', names: { en: 'Graphite' }, scheme: 'dark',
       colors: { bg: '#16181b', panel: '#212428', text: '#eceef0', accent: '#9fb3c8', 'accent-contrast': '#101418', column: '#1b1e22' },
       background: `${weave('#ffffff', '.06')}, linear-gradient(180deg, #1a1c20, #121416)` },
     { id: 'terminal', name: 'Terminal', names: { en: 'Terminal' }, scheme: 'dark',
-      colors: { bg: '#060b08', panel: '#0e1611', text: '#d6f5df', muted: '#8fb89c', accent: '#3ddc84', 'accent-contrast': '#04140a', column: '#0a110d' },
-      background: `${grid('#3ddc84', '.1', 22)}, linear-gradient(180deg, #050a07, #08110b)` },
+      colors: { bg: '#0e1113', panel: '#20262b', text: '#e8eef0', muted: '#9eabb1', accent: '#4ade80', 'accent-contrast': '#052e16', column: '#171b1f', border: '#39424a' },
+      background: `${prompts}, radial-gradient(700px 420px at 100% 0%, rgba(74,222,128,.12), transparent 70%), linear-gradient(180deg, #111518, #0a0c0e)` },
     { id: 'blaupause', name: 'Blaupause', names: { en: 'Blueprint' }, scheme: 'dark',
       colors: { bg: '#0d2a52', panel: '#143564', text: '#e6f0ff', accent: '#8cc4ff', 'accent-contrast': '#06203f', column: '#103060' },
       background: `${grid('#ffffff', '.14', 20)}, ${grid('#ffffff', '.2', 100)}, linear-gradient(#0e2d58, #0a2446)` },
@@ -127,7 +214,7 @@
       background: 'repeating-linear-gradient(135deg, #ffe0ee 0 26px, #e3f4ff 26px 52px, #fff6cf 52px 78px, #e2f9e7 78px 104px)' },
     { id: 'marmor', name: 'Marmor', names: { en: 'Marble' }, scheme: 'light',
       colors: { bg: '#eeeeec', panel: '#ffffff', text: '#22252a', accent: '#55606e', column: '#f5f5f3' },
-      background: `${tile(260, 260, "<g fill='none' stroke='#6b7280' stroke-opacity='.32'><path d='M-10 60 C 50 20 90 110 150 70 S 240 40 270 90' stroke-width='1.4'/><path d='M-10 170 C 60 140 80 220 140 190 S 220 150 270 200' stroke-width='1'/><path d='M40 -10 C 70 60 20 110 60 170 S 90 240 70 270' stroke-width='.8'/></g>")}, linear-gradient(135deg, #f7f7f5, #e2e3e1)` },
+      background: `${seamless()}, linear-gradient(135deg, #f7f7f5, #e4e5e3)` },
     { id: 'terrakotta', name: 'Terrakotta', names: { en: 'Terracotta' }, scheme: 'light',
       colors: { bg: '#f1d2bf', panel: '#fff8f3', text: '#3a1e12', accent: '#9c3d1b', column: '#f7e2d4' },
       background: `${tile(64, 64, "<path d='M0 0 H64 V64 H0 Z M32 0 V64 M0 32 H64' fill='none' stroke='#9c3d1b' stroke-opacity='.28' stroke-width='2'/>")}, linear-gradient(180deg, #f3d6c3, #e5b79c)` },
@@ -137,29 +224,38 @@
 
     // ---------- v0.7.0: 24 weitere, dunkel ----------
     { id: 'computer', name: 'Computer', names: { en: 'Computer' }, scheme: 'dark',
-      colors: { bg: '#000800', panel: '#021502', text: '#7dff9a', muted: '#3fbf5f', accent: '#33ff66', 'accent-contrast': '#001a05', column: '#010f01', border: '#0f4d1c', hover: '#062a0a', active: '#0a3a10', danger: '#ffb347', ok: '#7dff9a', warn: '#e6ff5c' },
-      background: `${tile(4, 4, "<path d='M0 3.5 H4' stroke='#33ff66' stroke-opacity='.16' stroke-width='1'/>")}, radial-gradient(900px 600px at 50% 40%, rgba(51,255,102,.16), transparent 70%), linear-gradient(#000a00, #000400)` },
+      colors: { bg: '#020a04', panel: '#0d2a15', text: '#d2ffdd', muted: '#86d69b', accent: '#39ff6a', 'accent-contrast': '#00210a', 'accent-ink': '#5cff86', column: '#07190c', border: '#237f3c', hover: '#123a1d', active: '#174a25', warn: '#e6ff5c', danger: '#ffb347' },
+      background: `${scan}, radial-gradient(1100px 700px at 50% 45%, rgba(57,255,106,.14), transparent 70%), linear-gradient(#031006, #010502)` },
     { id: 'cyberpunk', name: 'Cyberpunk', names: { en: 'Cyberpunk' }, scheme: 'dark',
-      colors: { bg: '#0d0221', panel: '#1a0b3b', text: '#f6ecff', accent: '#ff2a6d', 'accent-contrast': '#1a0010', 'accent-ink': '#05d9e8', column: '#140730', border: '#5a2a8f', warn: '#f9f002' },
-      background: `${grid('#05d9e8', '.22', 40)}, radial-gradient(800px 420px at 12% 0%, rgba(255,42,109,.42), transparent 70%), radial-gradient(800px 480px at 95% 100%, rgba(5,217,232,.32), transparent 70%), linear-gradient(180deg, #12032e 0%, #0a0118 100%)` },
+      colors: { bg: '#060912', panel: '#141b2e', text: '#eef4ff', accent: '#00f0ff', 'accent-contrast': '#00222a', 'accent-ink': '#ff6be6', column: '#0c1222', border: '#2a3655' },
+      background: `${skyline} repeat-x left bottom / 520px 190px, ${rain}, radial-gradient(1000px 300px at 50% 100%, rgba(255,43,214,.3), transparent 70%), linear-gradient(180deg, #05070f 0%, #0b1226 100%)` },
     { id: 'synthwave', name: 'Synthwave', names: { en: 'Synthwave' }, scheme: 'dark',
-      colors: { bg: '#1b1035', panel: '#261747', text: '#fbeeff', accent: '#f9c80e', 'accent-contrast': '#241a00', column: '#20133d' },
-      background: `linear-gradient(180deg, transparent 0 58%, rgba(27,16,53,.85) 58%), ${grid('#ff5fd2', '.3', 48)}, radial-gradient(420px 420px at 50% 58%, #ffb347 0 18%, #ff5fa2 36%, transparent 60%), linear-gradient(180deg, #170b33 0%, #3b1a63 55%, #1b1035 100%)` },
+      colors: { bg: '#2a1150', panel: '#3a1a68', text: '#fff0fb', accent: '#ff7ac8', 'accent-contrast': '#2d0320', column: '#30145b' },
+      background: `${floor('#ff6ac1', '.75')} no-repeat left bottom / 100% 34%, linear-gradient(180deg, transparent 0 66%, #1a0b36 66%), ${sun} no-repeat right 6% bottom 33% / 420px 420px, linear-gradient(180deg, #24104f 0%, #6b2a7d 38%, #e0566f 58%, #ffa35c 66%, #1a0b36 66%)` },
+    { id: 'outrun', name: 'Outrun', names: { en: 'Outrun' }, scheme: 'dark',
+      colors: { bg: '#170c33', panel: '#27174f', text: '#f6eeff', accent: '#ff9e3d', 'accent-contrast': '#2b1300', 'accent-ink': '#ff8bd8', column: '#1e103f' },
+      background: `${floor('#ff4fd8', '.8')} no-repeat left bottom / 100% 30%, ${wire} repeat-x left 70% / 640px 200px, linear-gradient(180deg, #100724 0%, #2b1259 55%, #4a1a6e 70%, #12082a 70.2%)` },
     { id: 'bernstein-monitor', name: 'Bernstein-Monitor', names: { en: 'Amber monitor' }, scheme: 'dark',
       colors: { bg: '#0d0700', panel: '#1a1002', text: '#ffc66d', muted: '#c8923f', accent: '#ffb000', 'accent-contrast': '#1f1400', column: '#130b01', border: '#5a3c0a', hover: '#2a1a03', active: '#3a2504' },
       background: `${tile(4, 4, "<path d='M0 3.5 H4' stroke='#ffb000' stroke-opacity='.15' stroke-width='1'/>")}, radial-gradient(900px 600px at 50% 40%, rgba(255,176,0,.16), transparent 70%), linear-gradient(#0f0800, #070400)` },
     { id: 'vampir', name: 'Vampir', names: { en: 'Vampire' }, scheme: 'dark',
       colors: { bg: '#1e1f29', panel: '#282a36', text: '#f8f8f2', accent: '#bd93f9', 'accent-contrast': '#1b1030', column: '#232530' },
       background: 'radial-gradient(700px 420px at 90% 0%, rgba(255,121,198,.2), transparent 70%), radial-gradient(700px 460px at 0% 100%, rgba(139,233,253,.14), transparent 70%), linear-gradient(180deg, #21222c, #191a21)' },
+    { id: 'unterwasser', name: 'Unterwasser', names: { en: 'Underwater' }, scheme: 'dark',
+      colors: { bg: '#04262e', panel: '#0c3a44', text: '#e2f6f8', accent: '#5ee0d0', 'accent-contrast': '#01221d', column: '#083039' },
+      background: `linear-gradient(180deg, transparent 0%, rgba(2,20,24,.55) 60%, #021418 100%), ${bubbles}, linear-gradient(104deg, transparent 0 12%, rgba(160,235,255,.16) 12% 19%, transparent 19% 31%, rgba(160,235,255,.1) 31% 35%, transparent 35% 52%, rgba(160,235,255,.14) 52% 61%, transparent 61% 78%, rgba(160,235,255,.08) 78% 83%, transparent 83%), linear-gradient(180deg, #0e5b6b 0%, #063540 100%)` },
+    { id: 'meeresgrund', name: 'Meeresgrund', names: { en: 'Seabed' }, scheme: 'dark',
+      colors: { bg: '#021a1a', panel: '#0a2e2c', text: '#def5f0', accent: '#7fffe6', 'accent-contrast': '#01241d', column: '#062423' },
+      background: `${kelp} repeat-x left bottom / 360px 300px, ${plankton}, radial-gradient(500px 300px at 78% 30%, rgba(127,255,230,.14), transparent 70%), radial-gradient(420px 260px at 20% 60%, rgba(255,158,224,.1), transparent 70%), linear-gradient(180deg, #05302f 0%, #010e0e 100%)` },
     { id: 'tiefsee', name: 'Tiefsee', names: { en: 'Deep sea' }, scheme: 'dark',
-      colors: { bg: '#020c1a', panel: '#081a30', text: '#dcefff', accent: '#3ee6c1', 'accent-contrast': '#012019', column: '#051326' },
-      background: `${tile(180, 180, "<g fill='#3ee6c1'><circle cx='30' cy='40' r='1.6' fill-opacity='.7'/><circle cx='120' cy='20' r='1' fill-opacity='.5'/><circle cx='150' cy='110' r='2' fill-opacity='.6'/><circle cx='70' cy='140' r='1.2' fill-opacity='.5'/></g>")}, radial-gradient(900px 500px at 50% -10%, rgba(40,110,190,.4), transparent 70%), linear-gradient(180deg, #06203d 0%, #020c1a 60%, #01060e 100%)` },
+      colors: { bg: '#01070f', panel: '#0c1b2b', text: '#e3f1fb', accent: '#ff9a52', 'accent-contrast': '#2a1000', 'accent-ink': '#7fe9ff', column: '#06111d', border: '#1d3246' },
+      background: `${vents} repeat-x left bottom / 680px 280px, ${snow}, linear-gradient(180deg, #02090f 0%, #010509 70%, #0a0705 100%)` },
     { id: 'kupfer', name: 'Kupfer', names: { en: 'Copper' }, scheme: 'dark',
       colors: { bg: '#141a1a', panel: '#1e2727', text: '#f2e9e1', accent: '#e08a55', 'accent-contrast': '#2a1205', column: '#192020' },
       background: `${weave('#e08a55', '.14')}, radial-gradient(800px 500px at 100% 0%, rgba(224,138,85,.22), transparent 70%), linear-gradient(160deg, #1a2222, #0f1414)` },
     { id: 'polarnacht', name: 'Polarnacht', names: { en: 'Polar night' }, scheme: 'dark',
-      colors: { bg: '#242933', panel: '#2e3440', text: '#eceff4', accent: '#88c0d0', 'accent-contrast': '#10222a', column: '#292e39' },
-      background: `${stars('#eceff4')}, linear-gradient(180deg, #2b3140 0%, #20242d 100%)` },
+      colors: { bg: '#2b313d', panel: '#3b4252', text: '#eceff4', accent: '#88c0d0', 'accent-contrast': '#10222a', column: '#323947' },
+      background: `${mountains} repeat-x left bottom / 720px 230px, radial-gradient(1200px 300px at 50% 100%, rgba(136,192,208,.3), transparent 70%), linear-gradient(180deg, #232832 0%, #3a4354 100%)` },
     { id: 'neon', name: 'Neon', names: { en: 'Neon' }, scheme: 'dark',
       colors: { bg: '#050505', panel: '#121212', text: '#f5f5f5', accent: '#39ff14', 'accent-contrast': '#031a00', column: '#0b0b0b', border: '#333333' },
       background: 'linear-gradient(115deg, transparent 0 30%, rgba(57,255,20,.28) 30% 31%, transparent 31% 52%, rgba(255,0,200,.3) 52% 53%, transparent 53% 74%, rgba(0,220,255,.3) 74% 75%, transparent 75%), radial-gradient(700px 400px at 0% 0%, rgba(255,0,200,.16), transparent 70%), radial-gradient(700px 400px at 100% 100%, rgba(0,220,255,.16), transparent 70%), linear-gradient(#070707, #020202)' },
@@ -171,17 +267,17 @@
       background: `${stripes('#ffffff', '.035')}, linear-gradient(180deg, #252d35, #1a2026)` },
     { id: 'mondschein', name: 'Mondschein', names: { en: 'Moonlight' }, scheme: 'dark',
       colors: { bg: '#0e1626', panel: '#18233a', text: '#e9eefb', accent: '#c7d6ff', 'accent-contrast': '#0e1a3a', column: '#131c30' },
-      background: `${stars('#ffffff')}, radial-gradient(120px 120px at 82% 16%, rgba(255,255,240,.95) 0 55%, transparent 60%), radial-gradient(420px 420px at 82% 16%, rgba(199,214,255,.3), transparent 70%), linear-gradient(180deg, #0a1120 0%, #162238 100%)` },
+      background: `${moon} no-repeat right -636px top 68% / auto 290%, radial-gradient(ellipse 120% 150% at 82% 8%, rgba(199,214,255,.3), rgba(199,214,255,.1) 55%, transparent 80%), ${stars('#ffffff')}, linear-gradient(180deg, #0a1120 0%, #162238 100%)` },
   ];
 
   FollowUpPlugins.register({
     id: 'themes',
     name: 'Themes',
     names: { de: 'Themes', en: 'Themes' },
-    version: '1.1.0',
+    version: '1.3.0',
     api: 1,
-    description: '48 Farbwelten mit Hintergrund für das Board. Auswahl unter Board ▾ › Darstellung….',
-    descriptions: { en: '48 colour worlds with a background for the board. Choose one under Board ▾ › Appearance….' },
+    description: '52 Farbwelten mit Hintergrund für das Board. Auswahl unter Board ▾ › Darstellung….',
+    descriptions: { en: '52 colour worlds with a background for the board. Choose one under Board ▾ › Appearance….' },
     activate(ctx) { ctx.themes.add(THEMES); },
     deactivate() { /* die Seite nimmt die Themes dieser Erweiterung selbst wieder weg */ },
   });

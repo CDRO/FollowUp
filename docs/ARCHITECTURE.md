@@ -124,7 +124,7 @@ nur Kennungen (`data-color` an Spalten und Bahnen, `data-card-color` an Karten u
 dunkler gemischt. Fassung, Theme und eingeschaltete Erweiterungen gelten je Browser (`localStorage`), nicht je Board.
 
 **Erweiterungen** (`docs/PLUGINS.md`): `packages/core/plugins.js` (Kopie des Kerns) lädt Skripte aus `plugins/`; `app.js` gibt
-jeder einen kleinen Kontext (Themes, Ereignisse, `getBoard`, `notify`). Die 48 Themes sind die Erweiterung `plugins/themes.js`;
+jeder einen kleinen Kontext (Themes, Ereignisse, `getBoard`, `notify`). Die 52 Themes sind die Erweiterung `plugins/themes.js`;
 jedes Theme wird beim Anbieten geprüft (`validateTheme`: nur Hex-Farben, Hintergrund nur aus Verläufen und eingebettetem SVG,
 Lesbarkeit).
 

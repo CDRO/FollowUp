@@ -103,6 +103,7 @@
       if (typeof b !== 'string' || b.length > BACKGROUND_MAX) return `background must be text of at most ${BACKGROUND_MAX} characters`;
       if (/[{}<>;\\]|@import|expression\s*\(/i.test(b)) return 'background contains characters that are not allowed ({ } < > ; \\)';
       for (const m of b.matchAll(/url\(\s*(['"]?)([^'")]*)/gi)) {
+        if (/^(?:#|%23)[\w-]+$/.test(m[2])) continue; // im eingebetteten SVG: ein Verweis auf ein eigenes Element (Filter, Verlauf), keine Adresse
         if (!/^data:image\/svg\+xml[,;]/i.test(m[2])) return 'background may only embed images as url("data:image/svg+xml,…"), never an address';
       }
     }

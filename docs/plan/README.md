@@ -30,6 +30,11 @@ swimlane, sixteen card colours, colouring by swimlane, priority or person); ligh
 **v0.7.0** (2026-12-02): tags – keywords of the board with a colour, any number per card; in the card dialog, on the card, in
 filter, search, export, history and the agent tools (`create_tag`); 24 more themes (48); schema 6.
 
+**v0.7.1** (2026-12-02): themes reworked after the owner's review (Kosmos, Polarnacht, Terminal, Computer, Marmor, Cyberpunk,
+Synthwave) and four new ones (Sonnensystem, Unterwasser, Meeresgrund, Outrun): 52 themes; publishing on GitHub Pages.
+
+**v0.7.2** (2026-12-02): Tiefsee and Mondschein reworked after the second round of the review.
+
 ## Next packages (from the project description, in the proposed order)
 
 | Package | Content |
@@ -168,6 +173,16 @@ Choices of v0.7.0 (tags, more themes):
 - **D65** Tags are not part of a structure (like people and swimlanes).
 - **D66** (owner) 24 more themes in the plugin «Themes», among them «Computer» (green on black) and «Cyberpunk»; 48 in all.
 
+- **D67** (owner) The app is published on GitHub Pages like WebKeyboard. WebKeyboard has its `index.html` at the root and is
+  served from the branch; FollowUp's page is built, so a workflow (`pages.yml`) builds `dist/FollowUp` on every push to `main`
+  and deploys it (Pages source «GitHub Actions»). No tests there, like the release workflow.
+
+- **D68** (owner) Theme review: variants were shown as screenshots of the real app and accepted one by one. A theme needs its
+  own motif, not the same starry sky in another colour; «Computer» is the green phosphor screen with clear surfaces, «Terminal»
+  a neutral modern console; a repeating pattern must be seamless (Marmor); Cyberpunk (night city in the rain) and Synthwave
+  (sunset and grid) differ in motif and colour. Second round: Tiefsee is the real deep sea (black smokers), Mondschein a huge moon from the top right, its details
+  blurred, with its glow (v0.7.2). For the blur a theme's embedded SVG may reference its own elements (`url(#name)`).
+
 ## Not verified by tests
 
 WebMCP is tested against a stand-in for `document.modelContext`, not against a real browser agent; the names of that interface
@@ -176,6 +191,8 @@ with a real agent client.
 
 The printed page itself (paper size, page breaks) is not checked, only the print document and that the page shows nothing else in
 print media.
+
+The workflow «Veröffentlichen (GitHub Pages)» has not run yet; it needs the Pages source «GitHub Actions» in the repository settings.
 
 The workflow «Paketieren» has not run on GitHub yet (it needs to be on the default branch for a manual start, or a tag); its
 script `tools/package.cjs` is run and the ZIP unpacked and compared locally.
