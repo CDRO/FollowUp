@@ -191,6 +191,34 @@ wird erst geschrieben, wenn es ein zweites gibt.
 
 Das MCP-Programm für den eigenen Rechner dient weiterhin einer Board-Datei je Eintrag.
 
+## Verbindungsstabilität
+
+Eine Board-Datei liegt oft auf einem Netzlaufwerk oder in einem synchronisierten Ordner. Was NoNotes (4.4.0, 4.6.0) und
+SteeringBoard (NW2) dafür tun, gilt auch hier:
+
+- **Zeitgrenze auf jedem Aufruf an einer Datei** (`storage.js`: `timed`, 8 s; `FILE_TIMEOUT`). Nach einem Netzwechsel hängt eine
+  Verbindung ohne Fehler; ohne Grenze stünden Start und Speichern still. Eine Datei hat höchstens einen Schreibvorgang (`FILE_BUSY`).
+- **Die Kopie im Browser zuerst.** Jede Änderung liegt nach 600 ms in der Kopie, erst dann geht sie in die Datei. Antwortet die
+  Datei nicht, arbeitet man in der Kopie weiter.
+- **Stilles Wiederholen** (`saveFailed`): ein gescheitertes Speichern wird nach 0.5, 1, 2, 4 und 8 s wiederholt, ohne Leiste;
+  danach sagt eine ruhige Leiste, dass es noch nicht in der Datei steht, und es geht alle 30 s weiter («Jetzt erneut versuchen»,
+  «Kopie herunterladen»). Auch das Ereignis `online` löst einen Versuch aus.
+- **Von selbst wieder verbinden** (`autoReconnect`): eine freigegebene Datei, die beim Start nicht antwortet, hält den Start nicht
+  auf; das Board öffnet sich aus der Kopie, und alle 15 s sowie bei Fokus und `online` wird wieder gefragt. Gelingt es, wird
+  abgeglichen wie beim Start: ist nur die Kopie voraus, kommt sie in die Datei; wurde auch die Datei geändert, wird gefragt.
+- **Nie blind überschreiben:** vor jedem Schreiben wird die Datei gelesen und verglichen; lässt sie sich nicht lesen, wird nicht
+  geschrieben.
+- **Ein Ergebnis gilt nur dem Board, für das es begonnen wurde.** Lesen und Schreiben dauern; wechselt inzwischen das Board,
+  wird das späte Ergebnis verworfen (`stale` in `checkExternal`, `reloadFromCopy`, `writeFile`, `tryReconnect`).
+- **Rollende Sicherung** (`rollingBackup`): der gespeicherte Stand vor dem ersten Überschreiben nach dem Öffnen und danach
+  höchstens alle 30 Minuten, je Board höchstens fünf.
+- **Halt bei Massenverlust** (`massLoss`): wären von mindestens drei gespeicherten Karten weniger als ein Viertel übrig, wird
+  erst nach einer Entscheidung gespeichert («Gespeicherten Stand laden», «Trotzdem speichern»).
+
+Nicht übernommen: das Zusammenführen zweier Fassungen (NoNotes führt Notizen, SteeringBoard Zeilen und Texte zusammen); bei
+einem Konflikt wählt man hier eine der beiden Fassungen, die andere bleibt als Sicherung. Ebenso nicht der Stoppschirm mit
+mehreren Auswegen und der schnelle Nur-Lesen-Start mit Ladeanzeige.
+
 ## Hülle: Speichern und Datensicherheit
 
 Die Hülle (`FollowUpLocalShell`) sichert 600 ms nach der letzten Änderung:

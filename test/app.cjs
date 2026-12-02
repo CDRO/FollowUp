@@ -40,7 +40,8 @@ function boardFile(fileName, name, columns, wipMode) {
     Dialogs, .writes zählt, .writeOutside(name, bytes) spielt ein anderes Programm. Solche Handles lassen sich nicht in
     IndexedDB merken; die Seite behält sie für die Sitzung. */
 function fileSystemStub() {
-  const fsx = { files: {}, next: 'Board.sqlite', writes: 0, seq: 1 };
+  const fsx = { files: {}, next: 'Board.sqlite', writes: 0, seq: 1, delay: 0, hang: false, failWrites: 0 };
+  const wait = async () => { if (fsx.hang) await new Promise(() => {}); if (fsx.delay) await new Promise(r => setTimeout(r, fsx.delay)); };
   window.__fs = fsx;
   const handles = {};
   const handle = name => handles[name] || (handles[name] = {
@@ -48,8 +49,10 @@ function fileSystemStub() {
     isSameEntry: async other => !!other && other.name === name,
     queryPermission: async () => 'granted',
     requestPermission: async () => 'granted',
-    getFile: async () => { const f = fsx.files[name] || { bytes: new Uint8Array(), modified: 0 }; return new File([f.bytes], name, { lastModified: f.modified }); },
+    getFile: async () => { await wait(); const f = fsx.files[name] || { bytes: new Uint8Array(), modified: 0 }; return new File([f.bytes], name, { lastModified: f.modified }); },
     createWritable: async () => {
+      await wait();
+      if (fsx.failWrites > 0) { fsx.failWrites--; throw new DOMException('Die Datei ist gerade nicht erreichbar', 'NoModificationAllowedError'); }
       const chunks = [];
       return {
         write: async d => { chunks.push(new Uint8Array(d)); },
@@ -1824,6 +1827,177 @@ section('Mehrere Boards mit Dateien: jede Datei ihr Board, keine wird doppelt ge
   await page.waitForFunction(() => document.getElementById('boardName').textContent === 'Eins');
   assert.deepEqual(await fileTitles('Zwei.sqlite'), ['in Zwei']);
   assert.equal(await label(), 'Datei: Eins.sqlite');
+  await s.close();
+});
+
+section('Neues Board übernimmt nichts: ein Blick in die Datei, der beim Wechsel noch läuft, trifft das neue Board nicht', async () => {
+  const s = await open({ files: true });
+  const { page } = s;
+  await page.click('#emptySimpleBtn');
+  await menu(page, 'settingsBtn');
+  let d = dialog(page);
+  await d.locator('input[name=name]').fill('Bestehend');
+  await d.locator('button[type=submit]').click();
+  await page.evaluate(() => { window.__fs.next = 'Bestehend.sqlite'; });
+  await menu(page, 'createFileBtn');
+  await page.waitForFunction(() => document.querySelector('#storageInfo .label').textContent === 'Datei: Bestehend.sqlite');
+  for (const t of ['alt eins', 'alt zwei']) await addCard(page, 'Zu erledigen', t);
+  await saved(page);
+
+  // die Datei antwortet langsam; der Blick hinein beginnt (Fokus), und währenddessen entsteht das neue Board
+  await page.evaluate(() => { window.__fs.delay = 1200; window.dispatchEvent(new Event('focus')); });
+  await menu(page, 'newBoardBtn');
+  d = dialog(page);
+  await d.locator('input[name=name]').fill('Ganz neu');
+  await d.locator('input[value=software]').check();
+  await d.locator('button[type=submit]').click();
+  await column(page, 'Analyse').waitFor();
+  await page.waitForTimeout(2600); // der späte Blick ist zurück
+  await page.evaluate(() => { window.__fs.delay = 0; });
+  assert.equal(await page.locator('#boardName').textContent(), 'Ganz neu');
+  assert.equal(await page.evaluate(() => location.hash), '#b=ganz-neu');
+  assert.deepEqual((await seen(page)).map(c => c.name), ['Backlog', 'Analyse', 'Entwicklung', 'Test', 'Ausgeliefert']);
+  assert.equal(await page.locator('.card').count(), 0, 'keine Karte des anderen Boards');
+  await saved(page);
+  await page.reload();
+  await ready(page);
+  assert.equal(await page.locator('#boardName').textContent(), 'Ganz neu');
+  assert.equal(await page.locator('.card').count(), 0);
+  // das bestehende Board ist unverändert, auch in seiner Datei
+  await page.click('#boardNameBtn');
+  await page.locator('#boardList .board-item', { hasText: 'Bestehend' }).click();
+  await page.waitForFunction(() => document.getElementById('boardName').textContent === 'Bestehend');
+  s.errors.length = 0; // nach dem Neuladen kennt der Test-Speicher die Datei nicht mehr (Handles im Speicher)
+  assert.deepEqual(await page.locator('.card-title').allTextContents(), ['alt eins', 'alt zwei']);
+  await s.close();
+});
+
+section('Verbindung: Zeitgrenze, stilles Wiederholen, Arbeiten in der Kopie, Wiederverbinden', async () => {
+  const s = await open({ files: true, init: () => { window.FOLLOWUP_FILE_TIMEOUT_MS = 300; window.FOLLOWUP_RETRY_MS = [60, 60, 60, 60, 60, 400]; window.FOLLOWUP_RECONNECT_MS = 300; } });
+  const { page } = s;
+  const titlesIn = name => page.evaluate(n => Array.from(window.__fs.files[n].bytes), name).then(bytes => { const db = DB.open(SQL, new Uint8Array(bytes)); const out = DB.getBoard(db).columns.flatMap(c => c.cards.map(x => x.title)); db.close(); return out; });
+  await page.click('#emptySimpleBtn');
+  await menu(page, 'createFileBtn');
+  await page.waitForFunction(() => document.querySelector('#storageInfo .label').textContent === 'Datei: Board.sqlite');
+  await addCard(page, 'Zu erledigen', 'eins');
+  await saved(page);
+
+  // zweimal scheitert das Schreiben: still wiederholt, ohne Leiste
+  await page.evaluate(() => { window.__fs.failWrites = 2; });
+  await addCard(page, 'Zu erledigen', 'zwei');
+  await saved(page);
+  assert.deepEqual(await titlesIn('Board.sqlite'), ['eins', 'zwei']);
+  assert.equal(await page.locator('#banners .banner').count(), 0, 'keine Leiste für zwei stille Versuche');
+
+  // die Datei antwortet nicht mehr (Netzlaufwerk weg): nach der Zeitgrenze geht es in der Kopie weiter, eine ruhige Leiste sagt es
+  await page.evaluate(() => { window.__fs.hang = true; });
+  await addCard(page, 'Zu erledigen', 'drei');
+  await page.locator('#banners .banner', { hasText: 'wird weiter versucht' }).waitFor();
+  assert.match(await page.locator('#banners .banner', { hasText: 'wird weiter versucht' }).textContent(), /Noch nicht in der Datei «Board.sqlite».*Deine Änderungen liegen in der Kopie im Browser.*antwortet nicht/);
+  assert.match(await status(page), /noch nicht in der Datei/);
+  await addCard(page, 'Zu erledigen', 'vier'); // weiterarbeiten geht
+  assert.deepEqual(await titlesIn('Board.sqlite'), ['eins', 'zwei'], 'in der Datei steht der letzte gelungene Stand');
+  // die Kopie im Browser hat alles: ein Neuladen verliert nichts, auch wenn die Datei weiter nicht antwortet
+  // die Datei antwortet wieder: von selbst nachgezogen, die Leiste verschwindet
+  await page.evaluate(() => { window.__fs.hang = false; });
+  await page.locator('#banners .banner', { hasText: 'wird weiter versucht' }).waitFor({ state: 'detached' });
+  await saved(page);
+  assert.deepEqual(await titlesIn('Board.sqlite'), ['eins', 'zwei', 'drei', 'vier']);
+  assert.equal(await status(page), 'Gespeichert');
+
+  // «Jetzt erneut versuchen» und «Kopie herunterladen» stehen in der Leiste
+  await page.evaluate(() => { window.__fs.hang = true; });
+  await addCard(page, 'Zu erledigen', 'fünf');
+  const bar = page.locator('#banners .banner', { hasText: 'wird weiter versucht' });
+  await bar.waitFor();
+  assert.deepEqual(await bar.locator('button').allTextContents(), ['Jetzt erneut versuchen', 'Kopie herunterladen']);
+  const [download] = await Promise.all([page.waitForEvent('download'), bar.locator('button', { hasText: 'Kopie herunterladen' }).click()]);
+  assert.equal(download.suggestedFilename(), 'Board.sqlite');
+  await page.evaluate(() => { window.__fs.hang = false; });
+  await bar.locator('button', { hasText: 'Jetzt erneut versuchen' }).click();
+  await bar.waitFor({ state: 'detached' });
+  await saved(page);
+  assert.deepEqual(await titlesIn('Board.sqlite'), ['eins', 'zwei', 'drei', 'vier', 'fünf']);
+
+  s.errors.length = 0; // die gescheiterten Versuche stehen als Warnung in der Konsole
+  await s.close();
+});
+
+section('Halt bei Massenverlust und rollende Sicherung', async () => {
+  const file = boardFile('Viele.sqlite', 'Viele', [{ name: 'Offen', cards: ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'] }]);
+  const s = await open({ init: webMcpStub });
+  const { page } = s;
+  const agent = (name, input) => page.evaluate(([n, i]) => window.__webmcp.call(n, i), [name, input || {}]);
+  await choose(page, file, () => menu(page, 'openFileBtn'));
+  await card(page, 'h').waitFor();
+  await saved(page);
+  // ein Agent löscht in einem Zug fast alles: gespeichert wird erst nach einer Entscheidung
+  const ids = (await agent('list_cards')).structuredContent.items.map(i => i.id);
+  await page.evaluate(async list => { for (const id of list) await window.__webmcp.call('delete_card', { card_id: id }); }, ids.slice(0, 7));
+  const bar = page.locator('#banners .banner', { hasText: 'Fast alle Karten wären weg' });
+  await bar.waitFor();
+  assert.match(await bar.textContent(), /gespeichert sind 8, jetzt wären es 1/);
+  assert.equal(await status(page), 'Nicht gespeichert: bitte entscheiden (Leiste oben)');
+  // ein Neuladen jetzt zeigt den gespeicherten Stand: nichts ging in die Kopie
+  await page.reload();
+  await ready(page);
+  assert.equal(await page.locator('.card').count(), 8);
+  // noch einmal, diesmal «Gespeicherten Stand laden»
+  await page.evaluate(async list => { for (const id of list) await window.__webmcp.call('delete_card', { card_id: id }); }, ids.slice(0, 7));
+  await bar.waitFor();
+  await bar.locator('button', { hasText: 'Gespeicherten Stand laden' }).click();
+  await bar.waitFor({ state: 'detached' });
+  await page.waitForFunction(() => document.querySelectorAll('.card').length === 8);
+  // und «Trotzdem speichern»
+  await page.evaluate(async list => { for (const id of list) await window.__webmcp.call('delete_card', { card_id: id }); }, ids.slice(0, 7));
+  await bar.waitFor();
+  await bar.locator('button', { hasText: 'Trotzdem speichern' }).click();
+  await bar.waitFor({ state: 'detached' });
+  await saved(page);
+  await page.reload();
+  await ready(page);
+  assert.deepEqual(await page.locator('.card-title').allTextContents(), ['h']);
+  // rollende Sicherung: der gespeicherte Stand vor dem ersten Überschreiben nach dem Öffnen liegt bei den Sicherungen
+  await menu(page, 'backupsBtn');
+  await page.locator('.backup-list li').first().waitFor();
+  assert.match((await dialog(page).locator('.backup-list li span').allTextContents()).join('|'), /gespeicherter Stand beim Öffnen/);
+  const [backup] = await Promise.all([page.waitForEvent('download'), dialog(page).locator('.backup-list button').first().click()]);
+  const backupFile = path.join(TMP, 'Rollend.sqlite');
+  await backup.saveAs(backupFile);
+  const old = DB.open(SQL, new Uint8Array(fs.readFileSync(backupFile)));
+  assert.equal(DB.getBoard(old).columns[0].cards.length, 8, 'die Sicherung hat alle acht Karten');
+  old.close();
+  await s.close();
+});
+
+section('Tastatur: Alt+Zahl wechselt das Board', async () => {
+  const s = await open();
+  const { page } = s;
+  const mk = async name => { await menu(page, 'newBoardBtn'); const d = dialog(page); await d.locator('input[name=name]').fill(name); await d.locator('button[type=submit]').click(); await page.waitForFunction(n => document.getElementById('boardName').textContent === n, name); };
+  await mk('Eins'); await mk('Zwei'); await mk('Drei');
+  await page.keyboard.press('Alt+1');
+  await page.waitForFunction(() => document.getElementById('boardName').textContent === 'Eins');
+  await page.keyboard.press('Alt+3');
+  await page.waitForFunction(() => document.getElementById('boardName').textContent === 'Drei');
+  await page.keyboard.press('Alt+2');
+  await page.waitForFunction(() => document.getElementById('boardName').textContent === 'Zwei');
+  await page.keyboard.press('Alt+9'); // gibt es nicht: nichts geschieht
+  await page.waitForTimeout(150);
+  assert.equal(await page.locator('#boardName').textContent(), 'Zwei');
+  // auch aus einem Eingabefeld heraus; Alt+0 öffnet die Auswahl mit den Tasten daneben
+  await page.focus('#searchInput');
+  await page.keyboard.press('Alt+1');
+  await page.waitForFunction(() => document.getElementById('boardName').textContent === 'Eins');
+  await page.keyboard.press('Alt+0');
+  await page.locator('#boardList').waitFor();
+  assert.deepEqual(await page.locator('#boardList .board-item .key').allTextContents(), ['Alt+1', 'Alt+2', 'Alt+3']);
+  await page.keyboard.press('Escape');
+  // in einem offenen Dialog wechselt nichts
+  await menu(page, 'settingsBtn');
+  await page.keyboard.press('Alt+2');
+  await page.waitForTimeout(150);
+  await dialog(page).locator('button', { hasText: 'Abbrechen' }).click();
+  assert.equal(await page.locator('#boardName').textContent(), 'Eins');
   await s.close();
 });
 

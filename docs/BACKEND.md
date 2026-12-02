@@ -234,8 +234,8 @@ Karten kommen nicht mit. Vorschlag, Prüfung und Vorschau der Zuordnung sind rei
 ## Die Hülle
 
 `FollowUpEdition.createShell(host)` gibt die Hülle der Ausprägung. Die Oberfläche ruft: `start()` → Backend, `state()`
-(`fileSupported`, `connected`, `fileName`, `pending`, `store`, `hasStore`, `saving`, `unsaved`, `conflict`, `error`, `boardId`,
-`boardCount`), `flush()`,
+(`fileSupported`, `connected`, `fileName`, `pending`, `store`, `hasStore`, `saving`, `unsaved`, `conflict`, `error`, `retrying`, `held`,
+`boardId`, `boardCount`), `flush()`,
 `agentBackend()` (das Backend für den Agenten des Browsers),
 `createFile()`, `openFile()`, `newBoard(name, structure?)`, `disconnect()`, `reconnect()`, `downloadCopy()`,
 `downloadStructure()` (das Board ohne Karten als Datei), `downloadText(fileName, text, type)` (Export), `author()` /

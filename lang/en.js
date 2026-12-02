@@ -617,4 +617,23 @@ NoNotesI18n.extend('en', {
   "Ansicht ▾": "View ▾",
   "Hilfe (F1)": "Help (F1)",
   "Das neue Board kommt zu den bestehenden dazu; das offene bleibt und ist über den Namen oben wieder zu erreichen. Es liegt zuerst nur in diesem Browser.": "The new board is added to the existing ones; the open one stays and can be reached again through the name at the top. At first it is only in this browser.",
+
+  // v0.9.1: Verbindungsstabilität, Alt+Zahl
+  "Noch nicht in der Datei «{datei}» – wird weiter versucht. Deine Änderungen liegen in der Kopie im Browser. {grund}": "Not yet in the file “{datei}” – still trying. Your changes are in the copy in the browser. {grund}",
+  "Fast alle Karten wären weg: gespeichert sind {alt}, jetzt wären es {neu}. Gespeichert wird erst nach deiner Entscheidung.": "Almost all cards would be gone: {alt} are saved, now there would be {neu}. Saving waits for your decision.",
+  "Die Datei «{datei}» antwortet nicht (Netzlaufwerk nicht erreichbar?). Du arbeitest in der Kopie im Browser; sie wird mit der Datei abgeglichen, sobald diese wieder antwortet.": "The file “{datei}” does not respond (network drive not reachable?). You are working in the copy in the browser; it is synchronised with the file as soon as the file responds again.",
+  "Die Datei «{datei}» liess sich nicht lesen: {grund}. Du arbeitest in der Kopie im Browser; es wird weiter versucht.": "The file “{datei}” could not be read: {grund}. You are working in the copy in the browser; it keeps trying.",
+  "Die Datei «{datei}» ist wieder verbunden.": "The file “{datei}” is connected again.",
+  "Die Datei «{datei}» antwortet nicht (Netzlaufwerk nicht erreichbar?). Du kannst weiterarbeiten: Änderungen liegen in der Kopie im Browser und kommen in die Datei, sobald sie wieder antwortet.": "The file “{datei}” does not respond (network drive not reachable?). You can keep working: changes are in the copy in the browser and reach the file as soon as it responds again.",
+  "Die Datei antwortet nicht (Netzlaufwerk nicht erreichbar?).": "The file does not respond (network drive not reachable?).",
+  "Im Browser gespeichert, noch nicht in der Datei – wird weiter versucht": "Saved in the browser, not yet in the file – still trying",
+  "Noch nicht gespeichert – wird weiter versucht": "Not saved yet – still trying",
+  "gespeicherter Stand beim Öffnen": "saved state when opened",
+  "gespeicherter Stand, alle 30 Minuten": "saved state, every 30 minutes",
+  "Zum Board an dieser Stelle der Auswahl wechseln; <kbd>Alt</kbd> + <kbd>0</kbd> öffnet die Auswahl": "Switch to the board at this position of the list; <kbd>Alt</kbd> + <kbd>0</kbd> opens the list",
+  "Jetzt erneut versuchen": "Try again now",
+  "Gespeicherten Stand laden": "Load the saved state",
+  "Trotzdem speichern": "Save anyway",
+  "Nicht gespeichert: bitte entscheiden (Leiste oben)": "Not saved: please decide (bar at the top)",
+  "Noch nicht gespeichert – wird weiter versucht. {grund}": "Not saved yet – still trying. {grund}",
 });

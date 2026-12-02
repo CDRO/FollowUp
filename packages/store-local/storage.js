@@ -334,23 +334,52 @@
   }
 
   async function readOnce(handle, o) {
-    const file = await abortable(handle.getFile(), o.signal);
+    const file = await timed(abortable(handle.getFile(), o.signal), 'getFile');
     const size = file.size;
     const out = new Uint8Array(size);
     const chunk = READ_CHUNK();
     let at = 0;
     while (at < size) {
       if (o.signal && o.signal.aborted) throw named('AbortError', 'aborted');
-      const part = new Uint8Array(await abortable(file.slice(at, Math.min(size, at + chunk)).arrayBuffer(), o.signal));
+      const part = new Uint8Array(await timed(abortable(file.slice(at, Math.min(size, at + chunk)).arrayBuffer(), o.signal), 'read'));
       if (!part.length) throw named('FileChangedError', 'file shrank while reading');
       out.set(part, at);
       at += part.length;
       if (o.onProgress) o.onProgress(at, size);
     }
-    const again = await abortable(handle.getFile(), o.signal); // hat sich die Datei inzwischen geändert? Dann ist das Gelesene nicht verlässlich
+    const again = await timed(abortable(handle.getFile(), o.signal), 'getFile'); // hat sich die Datei inzwischen geändert? Dann ist das Gelesene nicht verlässlich
     if (again.size !== size || again.lastModified !== file.lastModified) throw named('FileChangedError', 'file changed while reading');
     return out;
   }
+
+  // FollowUp (Muster: SteeringBoard NW2): jeder Aufruf an einer Dateiverbindung hat eine Zeitgrenze. Nach einem Netzwechsel
+  // (WLAN → LAN) hängt eine Verbindung zu einem Netzlaufwerk unter Windows minutenlang, ohne Fehler: ohne Grenze bliebe der
+  // Start stehen und das Speichern stünde still. FOLLOWUP_FILE_TIMEOUT_MS (nur Tests) verkürzt sie.
+  const FILE_TIMEOUT_MS = 8000;
+  const PROMPT_TIMEOUT_MS = 120000; // requestPermission wartet auf einen Klick der Person: grosszügig, aber nicht ewig
+  const fileLimit = () => (Number(global.FOLLOWUP_FILE_TIMEOUT_MS) > 0 ? Number(global.FOLLOWUP_FILE_TIMEOUT_MS) : FILE_TIMEOUT_MS);
+  function timeoutError(was) {
+    const e = new Error(t('Die Datei antwortet nicht (Netzlaufwerk nicht erreichbar?).'));
+    e.name = 'TimeoutError';
+    e.code = 'FILE_TIMEOUT';
+    e.timeout = true;
+    e.was = was;
+    return e;
+  }
+  /** Wartet höchstens ms auf promise; danach wird mit FILE_TIMEOUT abgelehnt. Der Aufruf selbst lässt sich nicht abbrechen: er
+   *  läuft weiter, sein spätes Ergebnis wird verworfen (onLate bekommt es, etwa um einen spät geöffneten Schreibzugang zu schliessen). */
+  function timed(promise, was, ms, onLate) {
+    let timer = null;
+    let late = false;
+    const p = Promise.resolve(promise);
+    const out = Promise.race([p, new Promise((resolve, reject) => { timer = setTimeout(() => { late = true; reject(timeoutError(was)); }, ms || fileLimit()); })]);
+    p.then(v => { clearTimeout(timer); if (late && onLate) { try { onLate(v); } catch (e) { /* nichts zu tun */ } } }, () => clearTimeout(timer));
+    return out;
+  }
+  const isTimeout = e => !!(e && (e.timeout || e.code === 'FILE_TIMEOUT' || e.code === 'FILE_BUSY'));
+  // Eine Datei hat höchstens einen Schreibvorgang. Ein Schreiben, das die Zeitgrenze überschritt, kann später noch landen; bis es
+  // sich erledigt hat, wird kein zweites begonnen (FILE_BUSY). Der Vergleich vor dem nächsten Schreiben erkennt, was dann dort steht.
+  const writing = new WeakMap();
 
   const fileAccess = {
     supported: typeof global.showSaveFilePicker === 'function'
@@ -372,8 +401,8 @@
     /** 'granted' | 'prompt' | 'denied'. Mit request=true wird der Benutzer gefragt (braucht Klick). */
     async permission(handle, request) {
       const opts = { mode: 'readwrite' };
-      let p = await handle.queryPermission(opts);
-      if (p !== 'granted' && request) p = await handle.requestPermission(opts);
+      let p = await timed(handle.queryPermission(opts), 'queryPermission');
+      if (p !== 'granted' && request) p = await timed(handle.requestPermission(opts), 'requestPermission', PROMPT_TIMEOUT_MS);
       return p;
     },
 
@@ -393,16 +422,23 @@
     /** Schreibt atomar: der Browser schreibt in eine Zwischendatei und tauscht bei close() aus. opts.verify (seit 4.6.0): danach die
      *  Grösse prüfen; stimmt sie nicht, ist das Schreiben gescheitert (SizeMismatchError). */
     async write(handle, bytes, opts) {
-      const writable = await handle.createWritable();
-      try {
-        await writable.write(bytes);
-        await writable.close();
-      } catch (e) {
-        try { await writable.abort(); } catch (e2) { /* bereits geschlossen */ }
-        throw e;
-      }
+      if (writing.has(handle)) { const busy = timeoutError('write'); busy.code = 'FILE_BUSY'; throw busy; }
+      const job = (async () => {
+        const writable = await handle.createWritable();
+        try {
+          await writable.write(bytes);
+          await writable.close();
+        } catch (e) {
+          try { await writable.abort(); } catch (e2) { /* bereits geschlossen */ }
+          throw e;
+        }
+      })();
+      writing.set(handle, job);
+      const done = () => { if (writing.get(handle) === job) writing.delete(handle); };
+      job.then(done, done);
+      await timed(job, 'write');
       if (!(opts && opts.verify)) return;
-      const after = await handle.getFile();
+      const after = await timed(handle.getFile(), 'getFile');
       if (after.size !== bytes.length) throw named('SizeMismatchError', `size ${after.size} instead of ${bytes.length}`);
     },
   };
@@ -457,5 +493,5 @@
       || (/^[1-9]$/.test(v) ? list[Number(v) - 1] || null : null);
   }
 
-  global.FollowUpStorage = { browserStore, fileAccess, download, readFileInput, bytesEqual, MAIN_AREA: MAIN, areaSlug, newAreaId, findArea };
+  global.FollowUpStorage = { browserStore, fileAccess, isTimeout, download, readFileInput, bytesEqual, MAIN_AREA: MAIN, areaSlug, newAreaId, findArea };
 })(typeof window !== 'undefined' ? window : globalThis);

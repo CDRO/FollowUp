@@ -8,6 +8,9 @@
      ersetzt nie das offene Board. Vor jedem Ersetzen bleibt eine Sicherung im Browser.
    - Mehrere Boards nebeneinander (boards, switchBoard, newBoard, openFile, removeBoard): jedes ein Bereich des Browser-
      Speichers mit eigener Kopie, eigener Datei und eigenen Sicherungen; das Board eines Tabs steht in seiner Adresse (#b=…).
+   - Verbindungsstabilität: jeder Datei-Aufruf hat eine Zeitgrenze (storage.js); ein gescheitertes Speichern wird still
+     wiederholt, dann mit ruhiger Leiste; eine Datei, die nicht antwortet, wird von selbst wieder verbunden; gearbeitet wird
+     so lange in der Kopie im Browser. Dazu die rollende Sicherung und der Halt bei Massenverlust.
    - Ein anderes Board lesen, um seine Struktur zu übernehmen (readStructureFile): nur lesen, die Datei bleibt, wie sie ist.
 
    Die Oberfläche gibt über host nur Rückrufe: onState(), renderAll(), showBanner(id, text, actions, kind), hideBanner(id),
@@ -18,6 +21,13 @@
   const { t } = global.NoNotesI18n;
   const SAVE_DELAY = 600;
   const WATCH_INTERVAL = 4000;
+  // Wiederholen (Muster: NoNotes 4.6.0): scheitert das Speichern, wird still wiederholt; nach QUIET_TRIES Versuchen mit einer
+  // ruhigen Leiste, dann alle 30 Sekunden. FOLLOWUP_RETRY_MS (nur Tests) verkürzt die Wartezeiten.
+  const RETRY_MS = [500, 1000, 2000, 4000, 8000, 30000];
+  const QUIET_TRIES = 5;
+  const retryWaits = () => (Array.isArray(global.FOLLOWUP_RETRY_MS) && global.FOLLOWUP_RETRY_MS.length >= 6 ? global.FOLLOWUP_RETRY_MS : RETRY_MS);
+  const RECONNECT_MS = () => Number(global.FOLLOWUP_RECONNECT_MS) || 15000; // eine Datei, die nicht antwortet, wird so oft wieder gefragt
+  const BACKUP_EVERY_MS = 30 * 60 * 1000; // rollende Sicherung des gespeicherten Stands höchstens alle 30 Minuten
 
   /** Prüfsumme über Bytes (FNV-1a, 32 Bit) mit der Länge: erkennt, ob eine Datei noch den bekannten Stand hat. */
   function hashBytes(bytes) {
@@ -36,7 +46,7 @@
     const FA = S.fileAccess;
     const TAB_KEY = 'followup.board'; // das Board dieses Tabs (sessionStorage)
     let area = S.MAIN_AREA;  // Kennung des offenen Boards
-    const held = new Map();  // Kennung → Datei-Handle dieser Sitzung (auch wo der Browser es sich nicht merken kann)
+    const handles = new Map();  // Kennung → Datei-Handle dieser Sitzung (auch wo der Browser es sich nicht merken kann)
     let reg = null;          // Verzeichnis der Boards { list: [{ id, name, createdAt }], last }; null, solange es nur eines gibt
     const tabId = Math.random().toString(36).slice(2);
 
@@ -54,6 +64,14 @@
     let chain = Promise.resolve();
     let channel = null;
     let input = null;
+    let retry = null;        // { n, timer, bar }: das Speichern wird wiederholt
+    let reconnectTimer = null; // die gemerkte Datei antwortet nicht: wieder fragen
+    let watching = false;    // ein Blick in die Datei läuft (nie zwei zugleich)
+    let baseBytes = null;    // der zuletzt gespeicherte Stand (für die rollende Sicherung und «Gespeicherten Stand laden»)
+    let baseCards = 0;       // Karten im gespeicherten Stand (Halt bei Massenverlust)
+    let backupAt = 0;        // wann zuletzt rollend gesichert wurde
+    let held = false;        // Halt bei Massenverlust: gespeichert wird erst nach einer Entscheidung
+    let allowShrink = false; // «Trotzdem speichern»: gilt bis zum nächsten gelungenen Speichern
 
     const AUTHOR_KEY = 'followup.author';
     /** «Dein Name» dieses Browsers: steht im Verlauf neben den Änderungen. */
@@ -90,40 +108,134 @@
     }
 
     async function saveNow() {
-      if (!db || (!unsaved && !(dirty && handle && !conflict))) return;
+      if (!db || held || (!unsaved && !(dirty && handle && !conflict))) return;
+      // Halt bei Massenverlust (Muster: NoNotes 4.4.0): fast alle gespeicherten Karten wären weg
+      if (unsaved && !allowShrink && massLoss()) { holdSave(); return; }
       saving = true;
       changed();
+      let failure = null;
       try {
         const bytes = DB.exportBytes(db);
         const mirrorHash = hashBytes(bytes);
         if (unsaved) {
+          await rollingBackup(); // der gespeicherte Stand vor dem ersten Überschreiben nach dem Öffnen, danach alle 30 Minuten
           unsaved = false;
-          await store.saveDb(bytes, area, syncRecord(mirrorHash));
+          try { await store.saveDb(bytes, area, syncRecord(mirrorHash)); }
+          catch (e) { unsaved = true; throw Object.assign(e, { where: 'mirror' }); }
+          baseBytes = bytes;
+          baseCards = DB.counts(db).cards;
+          allowShrink = false;
           if (channel) channel.postMessage({ type: 'saved', tab: tabId, area });
         }
-        if (handle && dirty && !conflict) await writeFile(bytes, mirrorHash);
+        if (handle && dirty && !conflict) {
+          try { await writeFile(bytes, mirrorHash); }
+          catch (e) { throw Object.assign(e, { where: 'file' }); }
+        }
         error = '';
-        host.hideBanner('save');
+        saveSucceeded();
         await noteName();
       } catch (e) {
-        error = e && e.message ? String(e.message) : t('Unbekannter Fehler');
-        host.showBanner('save', t('Speichern fehlgeschlagen: {grund}', { grund: error }), [{ label: t('Erneut versuchen'), run: () => { unsaved = true; return flush(); } }], 'error');
+        failure = e;
       } finally {
         saving = false;
         changed();
       }
+      if (failure) saveFailed(failure);
+    }
+
+    /** Das Speichern ist gescheitert: still wiederholen, nach fünf Versuchen mit ruhiger Leiste, dann alle 30 Sekunden. Was in
+     *  die Datei soll, liegt dabei schon in der Kopie im Browser (ausser die Kopie selbst liess sich nicht schreiben). */
+    function saveFailed(e) {
+      global.console.warn('Speichern', e && e.where, e); // i18n-ignore
+      const r = retry || (retry = { n: 0, timer: null, bar: false });
+      r.n++;
+      clearTimeout(r.timer);
+      const waits = retryWaits();
+      const reason = global.FollowUpBackend.errorText(e);
+      error = reason;
+      if (r.n <= QUIET_TRIES) { r.timer = setTimeout(retryNow, waits[r.n - 1]); changed(); return; }
+      r.bar = true;
+      const text = e && e.where === 'mirror'
+        ? t('Noch nicht gespeichert – wird weiter versucht. {grund}', { grund: reason })
+        : t('Noch nicht in der Datei «{datei}» – wird weiter versucht. Deine Änderungen liegen in der Kopie im Browser. {grund}', { datei: handle ? handle.name : '', grund: reason });
+      host.showBanner('save', text, [{ label: t('Jetzt erneut versuchen'), run: retryNow }, { label: t('Kopie herunterladen'), run: downloadCopy }], 'error');
+      r.timer = setTimeout(retryNow, waits[QUIET_TRIES]);
+      changed();
+    }
+    function retryNow() {
+      if (!retry) return undefined;
+      clearTimeout(retry.timer);
+      retry.timer = null;
+      return flush();
+    }
+    function saveSucceeded() {
+      if (retry) clearTimeout(retry.timer);
+      retry = null;
+      host.hideBanner('save');
+    }
+    /** Ein Wechsel oder eine Entscheidung übernimmt: nicht mehr wiederholen. */
+    function stopRetry() {
+      if (retry) clearTimeout(retry.timer);
+      retry = null;
+      host.hideBanner('save');
+    }
+
+    // ---------- Rollende Sicherung, Halt bei Massenverlust (Muster: NoNotes 4.4.0) ----------
+
+    async function rollingBackup() {
+      const now = Date.now();
+      if (backupAt && now - backupAt < BACKUP_EVERY_MS) return;
+      const first = !backupAt;
+      backupAt = now;
+      if (baseBytes && baseBytes.length && baseCards > 0) {
+        try { await store.addBackup(area, baseBytes, { reason: first ? 'opened' : 'periodic', notes: baseCards, hash: hashBytes(baseBytes) }); } catch (e) { /* ohne IndexedDB keine Sicherung */ }
+      }
+    }
+
+    /** Wären fast alle gespeicherten Karten weg? Gespeichert sind mindestens 3, übrig blieben weniger als ein Viertel. */
+    function massLoss() {
+      return baseCards >= 3 && DB.counts(db).cards < baseCards / 4;
+    }
+    function holdSave() {
+      if (held) return;
+      held = true;
+      stopRetry();
+      host.showBanner('hold', t('Fast alle Karten wären weg: gespeichert sind {alt}, jetzt wären es {neu}. Gespeichert wird erst nach deiner Entscheidung.', { alt: baseCards, neu: DB.counts(db).cards }), [
+        { label: t('Gespeicherten Stand laden'), run: loadStored },
+        { label: t('Trotzdem speichern'), run: saveAnyway },
+      ], 'error');
+      changed();
+    }
+    async function loadStored() {
+      const next = DB.open(SQL, baseBytes);
+      replaceDb(next);
+      held = false;
+      unsaved = false;
+      host.hideBanner('hold');
+      host.renderAll();
+      changed();
+    }
+    async function saveAnyway() {
+      held = false;
+      allowShrink = true;
+      host.hideBanner('hold');
+      await flush();
     }
 
     /** Schreibt die Datei, wenn sie noch den bekannten Stand hat. Sonst: fragen (Konflikt). */
     async function writeFile(bytes, mirrorHash) {
+      const h = handle;
+      const forArea = area;
       if (fileHash !== null) {
-        const current = await FA.read(handle);
+        const current = await FA.read(h);
+        if (handle !== h || area !== forArea) return;
         if (hashBytes(current) !== fileHash) { showConflict(); return; }
       }
-      await FA.write(handle, bytes, { verify: true });
+      await FA.write(h, bytes, { verify: true });
+      if (handle !== h || area !== forArea) return;
       fileHash = mirrorHash;
       dirty = false;
-      await store.saveSync(area, syncRecord(mirrorHash));
+      await store.saveSync(forArea, syncRecord(mirrorHash));
     }
 
     function showConflict() {
@@ -154,6 +266,8 @@
       dirty = false;
       unsaved = false;
       await store.saveDb(bytes, area, syncRecord(fileHash));
+      baseBytes = bytes;
+      baseCards = DB.counts(db).cards;
       host.hideBanner('external');
       host.renderAll();
       changed();
@@ -208,10 +322,41 @@
     }
 
     function showReconnect(e) {
-      const text = e
-        ? t('Die Datei «{datei}» liess sich nicht lesen: {grund}', { datei: pending.name, grund: global.FollowUpBackend.errorText(e) })
-        : t('Dieses Board gehört zur Datei «{datei}». Der Browser braucht einen Klick, um wieder in die Datei zu schreiben.', { datei: pending.name });
-      host.showBanner('reconnect', text, [{ label: t('Mit Datei verbinden'), run: reconnect }], e ? 'error' : '');
+      const text = e && S.isTimeout(e)
+        ? t('Die Datei «{datei}» antwortet nicht (Netzlaufwerk nicht erreichbar?). Du arbeitest in der Kopie im Browser; sie wird mit der Datei abgeglichen, sobald diese wieder antwortet.', { datei: pending.name })
+        : e ? t('Die Datei «{datei}» liess sich nicht lesen: {grund}. Du arbeitest in der Kopie im Browser; es wird weiter versucht.', { datei: pending.name, grund: global.FollowUpBackend.errorText(e) })
+          : t('Dieses Board gehört zur Datei «{datei}». Der Browser braucht einen Klick, um wieder in die Datei zu schreiben.', { datei: pending.name });
+      host.showBanner('reconnect', text, [{ label: e ? t('Jetzt erneut versuchen') : t('Mit Datei verbinden'), run: reconnect }], e ? 'error' : '');
+    }
+
+    /** Die gemerkte Datei ist freigegeben, antwortet aber nicht (Netzlaufwerk weg, Netzwechsel): alle 15 Sekunden und bei
+     *  Netz-Ereignissen wieder fragen, ohne Klick. Gelingt es, wird abgeglichen wie beim Start (Muster: SteeringBoard NW2). */
+    function autoReconnect() {
+      stopReconnect();
+      reconnectTimer = global.setInterval(tryReconnect, RECONNECT_MS());
+    }
+    function stopReconnect() {
+      if (reconnectTimer != null) global.clearInterval(reconnectTimer);
+      reconnectTimer = null;
+    }
+    let reconnecting = false;
+    async function tryReconnect() {
+      if (!pending || reconnecting || saving) return;
+      reconnecting = true;
+      const h = pending;
+      const forArea = area;
+      try {
+        if (await FA.permission(h, false) !== 'granted') return;
+        await flush(); // was offen ist, liegt zuerst in der Kopie
+        if (area !== forArea || pending !== h) return;
+        await attach(h, true);
+        stopReconnect();
+        host.hideBanner('reconnect');
+        host.renderAll();
+        host.notify(t('Die Datei «{datei}» ist wieder verbunden.', { datei: h.name }));
+        changed();
+      } catch (e) { /* antwortet noch nicht: der nächste Versuch kommt */ }
+      finally { reconnecting = false; }
     }
 
     /** Verbindet eine Datei, die zu diesem Board gehört. Die Browser-Kopie gewinnt nur, wenn sie der Datei voraus ist. */
@@ -229,6 +374,8 @@
         const next = DB.open(SQL, bytes);
         replaceDb(next);
         await store.saveDb(bytes, area, { fileHash: hash, mirrorHash: hash, dirty: false });
+        baseBytes = bytes;
+        baseCards = DB.counts(next).cards;
       }
       handle = h;
       pending = null;
@@ -243,6 +390,7 @@
       const permission = await FA.permission(h, true);
       if (permission !== 'granted') return;
       await attach(h, true);
+      stopReconnect();
       host.hideBanner('reconnect');
       host.renderAll();
       changed();
@@ -260,7 +408,8 @@
           if (m.type === 'boards') reloadDirectory();
         };
       }
-      global.addEventListener('focus', () => { checkExternal(); });
+      global.addEventListener('focus', () => { checkExternal(); tryReconnect(); });
+      global.addEventListener('online', () => { tryReconnect(); retryNow(); });
       global.addEventListener('hashchange', () => { const id = wantedArea(); if (id !== area) switchBoard(id).catch(e => host.notify(global.FollowUpBackend.errorText(e))); });
       global.document.addEventListener('visibilitychange', () => {
         if (global.document.visibilityState === 'hidden') flush(); else checkExternal();
@@ -272,11 +421,15 @@
     /** Ein anderer Tab hat gespeichert: seine Fassung übernehmen, solange hier nichts offen ist. */
     async function reloadFromCopy() {
       if (unsaved || saving) return;
+      const forArea = area;
       try {
-        const copy = await store.loadDb(area);
+        const copy = await store.loadDb(forArea);
         if (!copy) return;
-        const sync = await store.loadSync(area);
+        const sync = await store.loadSync(forArea);
+        if (area !== forArea || unsaved || saving) return; // inzwischen gewechselt oder geändert: die Kopie gehört nicht mehr hierher
         replaceDb(DB.open(SQL, copy));
+        baseBytes = copy;
+        baseCards = DB.counts(db).cards;
         if (sync) { fileHash = sync.fileHash != null ? sync.fileHash : null; dirty = !!sync.dirty && fileBacked(); }
         host.renderAll();
         changed();
@@ -285,22 +438,35 @@
 
     /** Hat ein anderes Programm die Datei geändert? Ohne eigene offene Änderungen still neu laden. */
     async function checkExternal() {
-      if (!handle || unsaved || dirty || saving || conflict) return;
+      if (!handle || unsaved || dirty || saving || conflict || watching || held) return;
+      watching = true;
+      const h = handle;
+      const forArea = area;
+      // Der Blick in die Datei dauert; inzwischen kann das Board gewechselt haben. Sein Ergebnis gilt nur dem Board, für das
+      // er begonnen wurde – sonst landete der Inhalt dieser Datei im neu geöffneten Board.
+      const stale = () => handle !== h || area !== forArea;
       try {
-        const bytes = await FA.read(handle);
+        const bytes = await FA.read(h);
+        if (stale()) return;
+        host.hideBanner('watch');
         const hash = hashBytes(bytes);
         if (hash === fileHash || unsaved || dirty) return;
         const next = DB.open(SQL, bytes);
+        if (stale()) { next.close(); return; }
         replaceDb(next);
         fileHash = hash;
+        baseBytes = bytes;
+        baseCards = DB.counts(next).cards;
         await store.saveDb(bytes, area, syncRecord(hash));
-        host.hideBanner('watch');
         host.renderAll();
         host.notify(t('Die Datei wurde von aussen geändert und neu geladen.'));
         changed();
       } catch (e) {
-        host.showBanner('watch', t('Die Datei «{datei}» liess sich nicht lesen: {grund}', { datei: handle.name, grund: global.FollowUpBackend.errorText(e) }), [], 'error');
-      }
+        if (stale()) return;
+        host.showBanner('watch', S.isTimeout(e)
+          ? t('Die Datei «{datei}» antwortet nicht (Netzlaufwerk nicht erreichbar?). Du kannst weiterarbeiten: Änderungen liegen in der Kopie im Browser und kommen in die Datei, sobald sie wieder antwortet.', { datei: h.name })
+          : t('Die Datei «{datei}» liess sich nicht lesen: {grund}', { datei: h.name, grund: global.FollowUpBackend.errorText(e) }), [], 'error');
+      } finally { watching = false; }
     }
 
     // ---------- Dateien ----------
@@ -344,7 +510,7 @@
       conflict = false;
       fileHash = hashBytes(bytes);
       dirty = false;
-      held.set(area, h);
+      handles.set(area, h);
       try { await store.saveHandle(h, area); } catch (e) { /* gilt dann für diese Sitzung */ }
       await store.saveDb(bytes, area, syncRecord(fileHash));
       host.hideBanner('reconnect');
@@ -384,10 +550,15 @@
       fileHash = h ? hashBytes(bytes) : null;
       dirty = false;
       unsaved = false;
-      if (h) { held.set(area, h); try { await store.saveHandle(h, area); } catch (e) { /* gilt dann für diese Sitzung */ } }
-      else { held.delete(area); await store.clearHandle(area); }
+      if (h) { handles.set(area, h); try { await store.saveHandle(h, area); } catch (e) { /* gilt dann für diese Sitzung */ } }
+      else { handles.delete(area); await store.clearHandle(area); }
       await store.saveDb(bytes, area, syncRecord(hashBytes(bytes)));
-      for (const id of ['reconnect', 'external', 'watch', 'save']) host.hideBanner(id);
+      baseBytes = bytes;
+      baseCards = DB.counts(db).cards;
+      held = false;
+      stopRetry();
+      stopReconnect();
+      for (const id of ['reconnect', 'external', 'watch', 'save', 'hold']) host.hideBanner(id);
       if (channel) channel.postMessage({ type: 'saved', tab: tabId, area });
       await noteName();
       host.renderAll();
@@ -415,11 +586,16 @@
       fileHash = null;
       dirty = false;
       unsaved = false;
-      held.delete(area);
+      handles.delete(area);
       await store.clearHandle(area);
       const bytes = DB.exportBytes(db);
       await store.saveDb(bytes, area, syncRecord(hashBytes(bytes)));
-      for (const id of ['reconnect', 'external', 'watch', 'save']) host.hideBanner(id);
+      baseBytes = bytes;
+      baseCards = DB.counts(db).cards;
+      held = false;
+      stopRetry();
+      stopReconnect();
+      for (const id of ['reconnect', 'external', 'watch', 'save', 'hold']) host.hideBanner(id);
       if (channel) channel.postMessage({ type: 'saved', tab: tabId, area });
       await noteName();
       host.renderAll();
@@ -434,7 +610,7 @@
 
     /** Die gemerkte Datei eines Boards: die dieser Sitzung, sonst die aus dem Browser-Speicher. */
     async function rememberedHandle(id) {
-      if (held.has(id)) return held.get(id);
+      if (handles.has(id)) return handles.get(id);
       if (!FA.supported) return null;
       try { return (await store.loadHandle(id)) || null; } catch (e) { return null; }
     }
@@ -486,15 +662,22 @@
       const copy = await store.loadDb(id);
       const sync = await store.loadSync(id);
       const next = copy ? DB.open(SQL, copy) : DB.create(SQL, { name: '' });
-      return { id, db: next, hasCopy: !!copy, fileHash: copy && sync && sync.fileHash != null ? sync.fileHash : null, dirty: !!(copy && sync && sync.dirty),
+      return { id, db: next, hasCopy: !!copy, bytes: copy || null, fileHash: copy && sync && sync.fileHash != null ? sync.fileHash : null, dirty: !!(copy && sync && sync.dirty),
         remembered: await rememberedHandle(id) };
     }
 
     /** Macht ein gelesenes Board zum offenen und verbindet seine gemerkte Datei (oder bittet um den Klick dafür). */
     async function enter(loaded) {
-      for (const id of ['reconnect', 'external', 'watch', 'save']) host.hideBanner(id);
+      stopRetry();
+      stopReconnect();
+      for (const id of ['reconnect', 'external', 'watch', 'save', 'hold']) host.hideBanner(id);
       replaceDb(loaded.db);
       area = loaded.id;
+      held = false;
+      allowShrink = false;
+      backupAt = 0;
+      baseBytes = loaded.bytes;
+      baseCards = DB.counts(loaded.db).cards;
       handle = null;
       pending = null;
       conflict = false;
@@ -508,7 +691,7 @@
         try { permission = await FA.permission(remembered, false); } catch (e) { permission = 'prompt'; }
         if (permission === 'granted') {
           try { await attach(remembered, loaded.hasCopy); }
-          catch (e) { pending = remembered; showReconnect(e); }
+          catch (e) { pending = remembered; showReconnect(e); autoReconnect(); }
         } else {
           pending = remembered;
           showReconnect(null);
@@ -552,11 +735,19 @@
       const id = S.newAreaId(name || 'board', reg.list);
       const hash = hashBytes(bytes);
       await store.saveDb(bytes, id, { fileHash: h ? hash : null, mirrorHash: hash, dirty: false });
-      if (h) { held.set(id, h); try { await store.saveHandle(h, id); } catch (e) { /* gilt dann für diese Sitzung */ } }
+      if (h) { handles.set(id, h); try { await store.saveHandle(h, id); } catch (e) { /* gilt dann für diese Sitzung */ } }
       reg.list.push({ id, name: name || '', createdAt: new Date().toISOString() });
       for (const b of ['reconnect', 'external', 'watch', 'save']) host.hideBanner(b);
+      stopRetry();
+      stopReconnect();
+      host.hideBanner('hold');
       replaceDb(next);
       area = id;
+      held = false;
+      allowShrink = false;
+      backupAt = 0;
+      baseBytes = bytes;
+      baseCards = DB.counts(next).cards;
       handle = h || null;
       pending = null;
       conflict = false;
@@ -584,7 +775,7 @@
         await enter(loaded);
       }
       await store.removeArea(id);
-      held.delete(id);
+      handles.delete(id);
       reg.list = reg.list.filter(a => a.id !== id);
       await saveDirectory();
       noteAddress();
@@ -644,12 +835,14 @@
     /** Trennt die Datei. Das Board bleibt im Browser, die Datei auf der Platte. */
     async function disconnect() {
       await flush();
+      stopReconnect();
+      stopRetry();
       handle = null;
       pending = null;
       conflict = false;
       fileHash = null;
       dirty = false;
-      held.delete(area);
+      handles.delete(area);
       await store.clearHandle(area);
       await store.saveSync(area, syncRecord(null));
       for (const id of ['reconnect', 'external', 'watch']) host.hideBanner(id);
@@ -712,6 +905,8 @@
         unsaved: unsaved || (dirty && fileBacked()),
         conflict,
         error,
+        retrying: !!retry,
+        held,
       };
     }
 

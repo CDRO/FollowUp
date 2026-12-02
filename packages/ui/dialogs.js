@@ -801,6 +801,8 @@
   // ---------- Sicherungen ----------
 
   const REASONS = {
+    opened: () => t('gespeicherter Stand beim Öffnen'),
+    periodic: () => t('gespeicherter Stand, alle 30 Minuten'),
     'opened-other': () => t('vor dem Öffnen eines anderen Boards'),
     'new-board': () => t('vor einem neuen Board'),
     'replaced-by-file': () => t('vor dem Laden der geänderten Datei'),

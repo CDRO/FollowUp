@@ -41,9 +41,11 @@
     storage.classList.toggle('pending', !s.connected);
     storage.title = s.connected ? t('Das Board wird in diese Datei geschrieben und liegt zusätzlich als Kopie im Browser ({speicher}).', { speicher: s.store })
       : t('Das Board liegt als Kopie im Browser ({speicher}). Mit «Datei ▾ › Board-Datei anlegen…» kommt es in eine Datei.', { speicher: s.store });
-    if (noteTimer && (s.error || s.conflict)) { clearTimeout(noteTimer); noteTimer = null; } // das Wichtige verdrängt die kurze Meldung
+    if (noteTimer && (s.error || s.conflict || s.held)) { clearTimeout(noteTimer); noteTimer = null; } // das Wichtige verdrängt die kurze Meldung
     if (!noteTimer) {
-      if (s.error) setStatus(t('Nicht gespeichert'), 'error');
+      if (s.held) setStatus(t('Nicht gespeichert: bitte entscheiden (Leiste oben)'), 'error');
+      else if (s.retrying) setStatus(s.connected ? t('Im Browser gespeichert, noch nicht in der Datei – wird weiter versucht') : t('Noch nicht gespeichert – wird weiter versucht'), 'dirty');
+      else if (s.error) setStatus(t('Nicht gespeichert'), 'error');
       else if (s.saving) setStatus(t('Speichert …'), 'saving');
       else if (s.conflict) setStatus(t('Wartet auf deine Wahl'), 'error');
       else if (s.unsaved) setStatus(s.pending ? t('Im Browser gespeichert, noch nicht in der Datei') : t('Ungespeichert'), 'dirty');
@@ -51,7 +53,7 @@
     }
     $('disconnectBtn').hidden = !(s.connected || s.pending);
     $('createFileBtn').hidden = !s.fileSupported;
-    document.body.dataset.saved = String(!s.saving && !s.unsaved && !s.error);
+    document.body.dataset.saved = String(!s.saving && !s.unsaved && !s.error && !s.retrying && !s.held);
     drawFileHint(s);
   }
 
@@ -473,10 +475,11 @@
     if (button.getAttribute('aria-expanded') === 'true') { UI.closeMenus(); return; }
     const list = await shell.boards();
     const panel = el('div', { class: 'menu-panel board-list', role: 'menu', id: 'boardList' },
-      list.map(b => el('button', { type: 'button', role: 'menuitemradio', 'aria-checked': String(b.current), class: 'board-item' + (b.current ? ' current' : ''), 'data-board': b.id,
+      list.map((b, index) => el('button', { type: 'button', role: 'menuitemradio', 'aria-checked': String(b.current), class: 'board-item' + (b.current ? ' current' : ''), 'data-board': b.id,
         on: { click: () => { UI.closeMenus(); guard(async () => { if (!b.current) await shell.switchBoard(b.id); }); } } },
         el('span', { class: 'board-check', 'aria-hidden': 'true', text: b.current ? '✓' : '' }),
         el('span', { class: 'board-item-name', text: boardLabel(b) }),
+        index < 9 ? el('span', { class: 'key', text: `Alt+${index + 1}` }) : null,
         b.fileName ? el('span', { class: 'board-item-file', text: b.fileName }) : null)),
       el('div', { class: 'sep', role: 'separator' }),
       el('button', { type: 'button', role: 'menuitem', id: 'switchNewBtn', text: t('Neues Board…'), on: { click: () => { UI.closeMenus(); guard(newBoard); } } }),
@@ -533,6 +536,20 @@
         ev.preventDefault(); // Ctrl+P druckt das Board als Dokument, nicht die Seite, wie sie ist
         guard(() => global.FollowUpPrint.print(board, { filter }));
         return;
+      }
+      // Alt+1 … 9: das Board an dieser Stelle der Auswahl; Alt+0: die Auswahl öffnen (über ev.code, unabhängig vom Tastaturlayout)
+      if (ev.altKey && !ev.ctrlKey && !ev.metaKey && !ev.shiftKey && !document.querySelector('dialog[open]')) {
+        const digit = /^(?:Digit|Numpad)([0-9])$/.exec(ev.code || '');
+        if (digit) {
+          ev.preventDefault();
+          UI.closeMenus();
+          guard(async () => {
+            if (digit[1] === '0') { await boardMenu(); return; }
+            const target = (await shell.boards())[Number(digit[1]) - 1];
+            if (target && !target.current) await shell.switchBoard(target.id);
+          });
+          return;
+        }
       }
       const typing = ev.target instanceof HTMLElement && ev.target.closest('input, textarea, select, dialog');
       if (typing || ev.ctrlKey || ev.metaKey || ev.altKey) return;

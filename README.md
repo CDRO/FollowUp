@@ -7,7 +7,7 @@ Gerät. Kein Server, keine Installation, nichts verlässt das Gerät.
 Technisch steht FollowUp auf derselben Grundlage wie SteeringBoard und NoNotes: reines HTML, CSS und JavaScript ohne Framework
 und ohne Bündler, SQLite über sql.js, der NoNotes-Kern als Git-Submodul.
 
-## Stand: v0.9.0
+## Stand: v0.9.1
 
 - **Board, Spalten, Karten:** Spalten anlegen, benennen, ordnen (Menü oder ziehen), löschen; Karten im Feld unten in der Spalte
   anlegen (Titel, Enter), öffnen, beschreiben, mit der Maus ziehen oder mit `Alt` + Pfeilen verschieben.
@@ -54,6 +54,9 @@ und ohne Bündler, SQLite über sql.js, der NoNotes-Kern als Git-Submodul.
 - **Mehrere Boards:** der Name des Boards oben ist die Auswahl: zwischen Boards wechseln, ein neues anlegen, eine Board-Datei
   dazu öffnen, die Liste verwalten. Jedes Board hat seine eigene Datei und seine eigenen Sicherungen; jeder Tab zeigt sein
   eigenes Board (`#b=…` in der Adresse). Die Menüleiste teilt die Befehle in «Board ▾», «Datei ▾» und «Ansicht ▾».
+- **Stabil auch auf dem Netzlaufwerk:** antwortet die Datei nicht, arbeitet man in der Kopie im Browser weiter; das Speichern
+  wird still wiederholt und die Datei von selbst wieder verbunden. Dazu eine rollende Sicherung und ein Halt, bevor fast alle
+  Karten auf einmal verschwinden. `Alt` + `1` … `9` wechselt das Board.
 - **Ein Board je Datei:** «Datei ▾ › Board-Datei anlegen…» legt die `.sqlite`-Datei an; danach schreibt FollowUp jede Änderung
   hinein (Chrome, Edge). Zusätzlich liegt das offene Board als Kopie im Browser. Ändert ein anderes Programm die Datei, wird neu
   geladen; bei gleichzeitigen eigenen Änderungen wird gefragt, nie ungefragt überschrieben.

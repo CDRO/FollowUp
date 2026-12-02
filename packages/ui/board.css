@@ -446,3 +446,5 @@ button.primary.danger-solid { background: var(--danger); color: var(--accent-con
 .board-manage-name { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .board-manage-name strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .board-manage-name small { color: var(--muted); }
+.board-item { grid-template-columns: 18px 1fr auto; }
+.board-item .key { font-size: 11px; color: var(--muted); }
