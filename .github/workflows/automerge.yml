@@ -52,7 +52,7 @@ jobs:
         if: steps.state.outputs.state == 'clean' || steps.state.outputs.state == 'unstable' || steps.state.outputs.state == 'has_hooks'
         run: |
           set -euo pipefail
-          gh api -X PUT "repos/${GITHUB_REPOSITORY}/pulls/${PR}/merge" -f merge_method=merge -f sha="${HEAD_SHA}" --jq '.message'
+          gh api -X PUT "repos/${GITHUB_REPOSITORY}/pulls/${PR}/merge" -f merge_method=squash -f sha="${HEAD_SHA}" --jq '.message'
           echo "PR #${PR} gemergt." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Nicht mergebar

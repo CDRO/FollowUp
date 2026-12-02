@@ -262,7 +262,7 @@ Answers and choices of v0.10.0:
 - **D90** (owner) Reminders per browser and person: «my cards» (assigned to a person named like «Dein Name») from all boards of
   this browser, N days ahead (0–30), overdue always; a system notification where the browser allows it, otherwise a bar in the
   page. Each card at most once a day. Checked at start, every 30 minutes and when the tab becomes visible.
-- **D92** (owner) A workflow merges pull requests made by Claude into main automatically (`automerge.yml`). They are recognised by
+- **D92** (owner) A workflow merges pull requests made by Claude into main automatically (`automerge.yml`), as a squash merge (merge commits are off in the repository). They are recognised by
   their branch `claude/…` in this repository (they appear under the owner's account); forks, other branches and drafts are left
   alone. No tests there, like the release workflow: Claude runs `npm test` before every push. A merge with the GITHUB_TOKEN starts
   no further workflows, so the workflow then starts the Pages deploy itself (workflow_dispatch).
