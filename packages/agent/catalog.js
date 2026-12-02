@@ -31,7 +31,8 @@
     'You cannot confirm, change or bypass a contract. If move_card is refused, read the error: fix what the card lacks (update_card, check_item) and try again; if the contract needs confirmation by a person, tell the user which items and ask them to move the card in the FollowUp app. Do not delete and recreate the card elsewhere.',
     'You also cannot change WIP limits, contracts or the structure of the board (split, delete or replace columns); those belong to the people who own the board.',
     'The description of a card is Markdown. A checklist is written in it as lines "- [ ] item" / "- [x] item"; use check_item to tick one.',
-    'A card can have a due date (YYYY-MM-DD), people assigned (ids from get_overview) and a swimlane (a row across all columns).',
+    'A card can have a due date (YYYY-MM-DD), people assigned (ids from get_overview), a priority (critical, high, normal, low), a colour and a swimlane (a row across all columns). A card can be marked as blocked with a reason; do that instead of leaving a stuck card silently in its lane.',
+    'A swimlane is a class of service (for example "Expedite" or "Fixed date") and can carry its own rules in addition to the contract of the lane, each applying from a certain lane onward: a minimum number of people assigned, a due date set, a due date not in the past or some days ahead, a minimum priority, no skipping of lanes, no moving back. A swimlane can have its own WIP limit, and the board can limit the cards in progress per person; "in progress" means every lane except the first column and done columns. You cannot change these rules and limits, you cannot switch swimlanes on or off, and you cannot take a card out of a swimlane that has rules; ask the user.',
     'Prefer append_to_card and check_item over rewriting a description; when you rewrite with update_card, pass base_updated_at from get_card so concurrent edits are detected.',
   ].join(' ');
 
@@ -43,6 +44,9 @@
     NAME_REQUIRED: 'A name is required.',
     TITLE_REQUIRED: 'A card needs a title.',
     INVALID_WIP: 'A WIP limit is a whole number from 1 to 999, or empty.',
+    INVALID_PRIORITY: 'Unknown priority; use critical, high, normal or low.',
+    INVALID_COLOR: 'Unknown colour; see the enum of the field.',
+    INVALID_NUMBER: 'A whole number from 1 is expected, or empty.',
     INVALID_DATE: 'This is not a date; use YYYY-MM-DD, for example 2026-12-31.',
     COLUMN_NOT_FOUND: 'Lane not found; call get_overview for the lane ids.',
     CARD_NOT_FOUND: 'Card not found.',
@@ -56,10 +60,27 @@
   };
 
   const RULE_TEXT = {
-    description: 'the card must have a description',
-    checklist: 'the card must have a checklist (lines "- [ ] item" in the description)',
-    checklist_done: 'all checklist items must be done',
+    description: () => 'the card must have a description',
+    checklist: () => 'the card must have a checklist (lines "- [ ] item" in the description)',
+    checklist_done: () => 'all checklist items must be done',
+    min_people: r => `at least ${r.n} ${r.n === 1 ? 'person' : 'people'} must be assigned to the card`,
+    due_set: () => 'the card must have a due date',
+    due_not_past: () => 'the due date of the card must not be in the past',
+    due_min_days: r => `the due date of the card must be at least ${r.n} ${r.n === 1 ? 'day' : 'days'} ahead`,
+    min_priority: r => `the priority of the card must be at least ${r.priority}`,
+    no_skip: () => 'the card must not skip a lane (move it one lane at a time)',
+    no_backward: () => 'the card must not move back to an earlier lane',
   };
+  /** Eine Regel eines Vertrags (Text oder { rule, n, priority, from }) als { rule, n?, priority?, from_lane_id?, meaning }. */
+  function ruleItem(r) {
+    const o = typeof r === 'string' ? { rule: r } : r;
+    const out = { rule: o.rule };
+    if (o.n != null) out.n = o.n;
+    if (o.priority != null) out.priority = o.priority;
+    if (o.from != null) out.from_lane_id = o.from;
+    out.meaning = (RULE_TEXT[o.rule] ? RULE_TEXT[o.rule](o) : o.rule) + (o.swimlane ? ` (rule of the swimlane ${quote(o.swimlane)})` : '');
+    return out;
+  }
 
   // ---------- Eingaben prüfen (kleine Teilmenge von JSON Schema, wie im Katalog des Kerns) ----------
 
@@ -129,6 +150,8 @@
   const ID = desc => ({ type: 'integer', minimum: 1, description: desc });
   const STR = (desc, extra) => Object.assign({ type: 'string', description: desc }, extra || {});
   const DATE = desc => ({ type: ['string', 'null'], description: desc });
+  const PRIORITY = desc => ({ type: 'string', enum: R.PRIORITIES.slice(), description: desc });
+  const COLOR = desc => ({ type: ['string', 'null'], enum: R.CARD_COLORS.concat([null]), description: desc });
   const LIMIT = { type: 'integer', minimum: 1, maximum: 500, description: 'Maximum number of items to return (default 100).' };
   const schema = (properties, required) => ({ type: 'object', properties, required: required || [], additionalProperties: false });
 
@@ -154,8 +177,14 @@
     else if (code === 'WIP_LIMIT') {
       message = `The lane ${quote(p.spalte)} is full (WIP limit ${p.limite}) and the board enforces limits. Move a card out of it first, or ask the user; you cannot change the limit.`;
       Object.assign(structured.error, { lane: p.spalte, wip_limit: p.limite });
+    } else if (code === 'SWIMLANE_WIP') {
+      message = `The swimlane ${quote(p.bahn)} is full: at most ${p.limite} of its cards may be in progress at the same time. Finish or move back one of its cards first, or ask the user; you cannot change the limit.`;
+      Object.assign(structured.error, { swimlane: p.bahn, wip_limit: p.limite });
+    } else if (code === 'PERSON_WIP') {
+      message = `${p.person} already has ${p.limite} cards in progress, which is the limit per person on this board. Assign someone else, finish one of their cards first, or ask the user; you cannot change the limit.`;
+      Object.assign(structured.error, { person: p.person, limit_per_person: p.limite });
     } else if (code === 'CONTRACT_AGENT_CREATE') {
-      message = `The lane ${quote(p.spalte)} has a transition contract, so a card cannot be created in it by an agent. Create the card in a lane without a contract (see get_overview) and move it with move_card, which checks the contract.`;
+      message = `A transition contract applies in the lane ${quote(p.spalte)} (its own, or the rules of the swimlane you chose), so a card cannot be created there by an agent. Create the card in a lane where no contract applies (see get_overview) and move it with move_card, which checks the contract.`;
       structured.error.lane = p.spalte;
     } else if (code === 'AGENT_NOT_ALLOWED') {
       message = `Not allowed for an agent: ${p.aktion}. WIP limits, contracts and the structure of the board belong to the people who own it; ask the user to do this in the FollowUp app.`;
@@ -174,12 +203,12 @@
   }
 
   function contractItem(c) {
-    return c ? { checked_rules: c.rules.map(r => ({ rule: r, meaning: RULE_TEXT[r] })), items_a_person_confirms: c.confirm } : null;
+    return c ? Object.assign({ checked_rules: c.rules.map(ruleItem), items_a_person_confirms: c.confirm }, c.confirmFrom != null ? { confirm_from_lane_id: c.confirmFrom } : {}) : null;
   }
 
   function contractText(c) {
     if (!c) return '';
-    const parts = c.rules.map(r => RULE_TEXT[r]);
+    const parts = c.rules.map(r => { const i = ruleItem(r); return i.meaning + (i.from_lane_id != null ? ` (from lane ${i.from_lane_id} onward)` : ''); });
     if (c.confirm.length) parts.push(`a person confirms: ${c.confirm.map(quote).join(', ')}`);
     return `contract: ${parts.join('; ')}`;
   }
@@ -189,7 +218,8 @@
     const swim = board.swimlanes.find(s => s.id === card.swimlaneId);
     return {
       id: card.id, title: card.title, lane_id: lane.id, lane: lane.label, position: card.position,
-      due_date: card.dueDate, due: R.dueState(card.dueDate, ctx.today(), lane.isDone),
+      due_date: card.dueDate, due: R.dueState(card.dueDate, ctx.today(), lane.isDone, swim ? swim.dueWarnDays : undefined),
+      priority: card.priority, blocked: card.blocked != null, blocked_reason: card.blocked || null, color: card.color || null, days_in_lane: card.age,
       people: card.people.map(id => ({ id, name: names.get(id) })), swimlane: swim ? { id: swim.id, name: swim.name } : null,
       checklist: card.checklist, has_description: card.description.trim() !== '', created_at: card.createdAt, updated_at: card.updatedAt,
     };
@@ -197,6 +227,8 @@
 
   function cardLine(item) {
     const parts = [`[card ${item.id}] ${item.title}`, `in ${quote(item.lane)}`];
+    if (item.priority && item.priority !== R.PRIORITY_DEFAULT) parts.push(`priority ${item.priority}`);
+    if (item.blocked) parts.push(`BLOCKED${item.blocked_reason ? ': ' + item.blocked_reason : ''}`);
     if (item.due_date) parts.push(`due ${item.due_date}${item.due === 'overdue' ? ' (overdue)' : item.due === 'today' ? ' (today)' : ''}`);
     if (item.people.length) parts.push(item.people.map(p => p.name).join(', '));
     if (item.swimlane) parts.push(`swimlane ${quote(item.swimlane.name)}`);
@@ -233,16 +265,18 @@
       wip_limits: board.wipMode === 'block' ? 'enforced' : 'warn only',
       lanes: lanes.map(laneItem),
       split_columns: board.columns.filter(c => c.subs.length).map(c => ({ name: c.name, cards: c.count, wip_limit: c.wipLimit, wip_state: c.wipState, sub_status_lane_ids: c.subs.map(s => s.id) })),
-      people: board.people.map(p => ({ id: p.id, name: p.name })),
-      swimlanes: board.swimlanes.map(s => ({ id: s.id, name: s.name })),
+      limit_per_person: board.personWip == null ? null : board.personWip, swimlanes_enabled: board.swimlanesOn !== false,
+      people: board.people.map(p => ({ id: p.id, name: p.name, cards_in_progress: p.load })),
+      swimlanes: board.swimlanes.map(s => ({ id: s.id, name: s.name, cards_in_progress: s.count, wip_limit: s.wipLimit, wip_state: s.wipState, exempt_from_lane_limits: !!s.ignoresWip, rules: contractItem(s.contract) })),
     };
     const text = [
       `Board: ${structured.board} — ${plural(all.length, 'card', 'cards')}${overdue ? `, ${overdue} overdue` : ''}; WIP limits: ${structured.wip_limits}; today is ${today}`,
       'Lanes (left to right):',
       ...lanes.map(l => `  [lane ${l.id}] ${l.label} — ${plural(l.count, 'card', 'cards')}${l.wipLimit == null ? '' : ` of at most ${l.wipLimit}${l.wipState === 'over' ? ' (over the limit)' : l.wipState === 'full' ? ' (full)' : ''}`}${l.isDone ? ' — done column' : ''}${l.contract ? ' — ' + contractText(l.contract) : ''}`),
       ...structured.split_columns.map(c => `  Column ${quote(c.name)} is split: ${c.cards} cards in both sub-statuses${c.wip_limit == null ? '' : ` of at most ${c.wip_limit}`}`),
-      `People: ${board.people.length ? board.people.map(p => `[person ${p.id}] ${p.name}`).join(', ') : 'none'}`,
-      `Swimlanes: ${board.swimlanes.length ? board.swimlanes.map(s => `[swimlane ${s.id}] ${s.name}`).join(', ') : 'none'}`,
+      `People: ${board.people.length ? board.people.map(p => `[person ${p.id}] ${p.name}`).join(', ') : 'none'}${board.personWip == null ? '' : ` — at most ${board.personWip} cards in progress per person`}`,
+      board.swimlanes.length ? (board.swimlanesOn === false ? 'Swimlanes (switched off by the owners of the board: their rules and limits do not apply at the moment):' : 'Swimlanes:') : 'Swimlanes: none',
+      ...board.swimlanes.map(s => `  [swimlane ${s.id}] ${s.name}${s.wipLimit == null ? '' : ` — ${s.count} of at most ${s.wipLimit} cards in progress`}${s.ignoresWip ? ' — its cards do not count against lane limits' : ''}${s.contract ? ' — rules: ' + contractText(s.contract).replace(/^contract: /, '') : ''}`),
     ].join('\n');
     return { text, structured };
   }
@@ -253,13 +287,16 @@
   }
 
   /** Erklärt eine Ablehnung durch den Vertrag so, dass der Agent weiss, was fehlt und was er tun kann. */
-  async function contractFailure(B, e, cardId, lane) {
+  async function contractFailure(B, e, cardId, lane, swimlaneId) {
     let check = null;
-    try { check = await B.checkMove(cardId, lane.id); } catch (x) { /* dann ohne Einzelheiten */ }
-    const unmet = check ? check.auto.filter(a => !a.ok).map(a => ({ rule: a.rule, meaning: RULE_TEXT[a.rule] })) : [];
+    try { check = await B.checkMove(cardId, lane.id, swimlaneId === undefined ? {} : { swimlaneId }); } catch (x) { /* dann ohne Einzelheiten */ }
+    const unmet = check ? check.auto.filter(a => !a.ok).map(ruleItem) : [];
     const confirm = check ? check.confirm : [];
-    const parts = [`The card cannot be moved into ${quote(lane.label)}: the transition contract of that lane is not met.`];
-    if (unmet.length) parts.push(`Not met: ${unmet.map(u => u.meaning).join('; ')}. Fix the card (update_card, append_to_card, check_item) and call move_card again.`);
+    const where = check && check.swimlane ? `${quote(lane.label)} in the swimlane ${quote(check.swimlane)}` : quote(lane.label);
+    const parts = [`The card cannot be moved into ${where}: the transition contract is not met.`];
+    // was der Agent selbst richten kann, und was nicht (Reihenfolge der Spalten, Richtung)
+    const fixed = unmet.filter(u => u.rule === 'no_skip' || u.rule === 'no_backward');
+    if (unmet.length) parts.push(`Not met: ${unmet.map(u => u.meaning).join('; ')}.${unmet.length > fixed.length ? ' Fix the card (update_card, append_to_card, check_item) and try again.' : ''}${fixed.length ? ' A rule about the order of lanes cannot be met by changing the card: choose a lane the rule allows.' : ''}`);
     if (confirm.length) parts.push(`${unmet.length ? 'After that, the contract also has' : 'The contract has'} items that only a person can confirm: ${confirm.map(quote).join(', ')}. An agent cannot confirm them and there is no way around it: tell the user which items are open and ask them to move the card in the FollowUp app.`);
     return Object.assign(e, { agentMessage: parts.join(' '), detail: { lane: lane.label, lane_id: lane.id, unmet_rules: unmet, items_a_person_must_confirm: confirm, can_agent_resolve: unmet.length > 0 && confirm.length === 0 } });
   }
@@ -281,12 +318,13 @@
         person_id: ID('Only cards assigned to this person.'), unassigned: { type: 'boolean', description: 'Only cards without a person.' },
         swimlane_id: ID('Only cards in this swimlane.'),
         due: { type: 'string', enum: ['overdue', 'today', 'week', 'has', 'none'], description: 'overdue; today; week = overdue or due within 7 days; has = any due date; none = without.' },
+        priority: PRIORITY('Only cards of this priority.'), blocked: { type: 'boolean', description: 'true: only blocked cards.' },
         limit: LIMIT,
       }),
       async run(B, input, ctx) {
         const board = await B.getBoard();
         const names = Object.fromEntries(board.people.map(p => [p.id, p.name]));
-        const filter = { q: input.query || '', person: input.unassigned ? 'none' : input.person_id == null ? null : input.person_id, due: input.due || '' };
+        const filter = { q: input.query || '', person: input.unassigned ? 'none' : input.person_id == null ? null : input.person_id, due: input.due || '', priority: input.priority || '', blocked: input.blocked === true };
         const items = [];
         for (const lane of lanesOf(board)) {
           if (input.lane_id != null && lane.id !== input.lane_id) continue;
@@ -343,29 +381,32 @@
     },
     {
       name: 'create_card', title: 'Create a card', readOnly: false,
-      description: 'A new card at the bottom of a lane. Only lanes without a transition contract accept a new card from an agent; create it there and move it with move_card.',
+      description: 'A new card at the bottom of a lane. Only where no transition contract applies (neither of the lane nor of the swimlane at that lane) is a new card accepted from an agent; create it there and move it with move_card.',
       inputSchema: schema({
         lane_id: ID('The lane (see get_overview).'), title: STR('Title of the card.', { minLength: 1, maxLength: 300 }),
         description: STR('Markdown; a checklist as lines "- [ ] item".'), due_date: DATE('YYYY-MM-DD.'),
         people: { type: 'array', items: ID('Person id.'), maxItems: 50, description: 'Ids of the people the card is assigned to.' },
-        swimlane_id: ID('Swimlane the card belongs to.'),
+        swimlane_id: ID('Swimlane the card belongs to; its rules apply to the new card.'),
+        priority: PRIORITY('Default normal.'), color: COLOR('Colour of the card.'),
       }, ['lane_id', 'title']),
       async run(B, input, ctx) {
         const board = await B.getBoard();
         const lane = findLane(board, input.lane_id);
-        const card = await B.createCard(lane.id, { title: input.title, description: input.description || '', dueDate: input.due_date || null, people: input.people || [], swimlaneId: input.swimlane_id == null ? null : input.swimlane_id });
+        const card = await B.createCard(lane.id, { title: input.title, description: input.description || '', dueDate: input.due_date || null, people: input.people || [], swimlaneId: input.swimlane_id == null ? null : input.swimlane_id, priority: input.priority || R.PRIORITY_DEFAULT, color: input.color || null });
         const found = await findCard(B, card.id, ctx);
         return result(`Created ${cardLine(found.item)}`, found.item);
       },
     },
     {
       name: 'update_card', title: 'Change a card', readOnly: false,
-      description: 'Changes the given fields of a card: title, description (replaces it), due date, people (replaces the assignment), swimlane. Does not move it to another lane (move_card). Pass base_updated_at from get_card when you replace the description.',
+      description: 'Changes the given fields of a card: title, description (replaces it), due date, people (replaces the assignment), priority, blocked, colour, swimlane (the rules of the new swimlane must be met; a card cannot be taken out of a swimlane that has rules). Does not move it to another lane (move_card). Pass base_updated_at from get_card when you replace the description.',
       inputSchema: schema({
         card_id: ID('The card.'), title: STR('New title.', { minLength: 1, maxLength: 300 }), description: STR('New description (Markdown), replacing the old one.'),
         due_date: DATE('YYYY-MM-DD, or null to remove the due date.'),
         people: { type: 'array', items: ID('Person id.'), maxItems: 50, description: 'The people the card is assigned to (replaces the list; [] removes all).' },
         swimlane_id: { type: ['integer', 'null'], description: 'Swimlane id, or null for no swimlane.' },
+        priority: PRIORITY('New priority.'), color: COLOR('Colour of the card, or null for none.'),
+        blocked: { type: 'boolean', description: 'true marks the card as blocked, false clears it.' }, blocked_reason: STR('Why the card is blocked (with blocked: true).', { maxLength: 300 }),
         base_updated_at: STR('updated_at of the card as you read it; the change is refused if the card changed since.'),
       }, ['card_id']),
       async run(B, input, ctx) {
@@ -377,8 +418,16 @@
         if (input.due_date !== undefined) patch.dueDate = input.due_date;
         if (input.people !== undefined) patch.people = input.people;
         if (input.swimlane_id !== undefined) patch.swimlaneId = input.swimlane_id;
+        if (input.priority !== undefined) patch.priority = input.priority;
+        if (input.color !== undefined) patch.color = input.color;
+        if (input.blocked !== undefined) patch.blocked = input.blocked ? (input.blocked_reason || '') : null;
+        else if (input.blocked_reason !== undefined) patch.blocked = input.blocked_reason;
         if (!Object.keys(patch).length) throw err('INVALID_INPUT', 'nothing to change: give at least one field');
-        await B.updateCard(input.card_id, patch);
+        try { await B.updateCard(input.card_id, patch); }
+        catch (e) {
+          if (e && typeof e.code === 'string' && e.code.startsWith('CONTRACT_') && patch.swimlaneId != null) throw await contractFailure(B, e, input.card_id, before.lane, patch.swimlaneId);
+          throw e;
+        }
         const after = await findCard(B, input.card_id, ctx);
         return result(`Updated ${cardLine(after.item)}`, after.item);
       },
@@ -424,7 +473,7 @@
         if (input.swimlane_id !== undefined) options.swimlaneId = input.swimlane_id;
         try { await B.moveCard(input.card_id, lane.id, null, options); }
         catch (e) {
-          if (e && typeof e.code === 'string' && e.code.startsWith('CONTRACT_')) throw await contractFailure(B, e, input.card_id, lane);
+          if (e && typeof e.code === 'string' && e.code.startsWith('CONTRACT_')) throw await contractFailure(B, e, input.card_id, lane, input.swimlane_id);
           throw e;
         }
         const after = await findCard(B, input.card_id, ctx);

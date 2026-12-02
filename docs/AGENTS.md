@@ -28,14 +28,18 @@ Backend lehnt jede betroffene Funktion ab. Es gibt für einen Agenten keinen and
 | Karte **anlegen** in einer Spalte mit Vertrag | Abgelehnt (`CONTRACT_AGENT_CREATE`): sonst käme er mit «löschen und im Ziel neu anlegen» am Vertrag vorbei. Er legt sie in einer Spalte ohne Vertrag an und verschiebt sie. |
 | Vertrag ändern oder entfernen, WIP-Limite ändern, Umgang mit Limiten ändern | Abgelehnt (`AGENT_NOT_ALLOWED`). |
 | Spalte unterteilen, Unterteilung aufheben, Spalte löschen, Struktur übernehmen | Abgelehnt (`AGENT_NOT_ALLOWED`): dabei wandern Karten ohne Prüfung des Vertrags. |
-| **WIP-Limite** im Modus «durchsetzen» | Gilt wie in der App (`WIP_LIMIT`). |
+| **WIP-Limite** im Modus «durchsetzen» | Gilt wie in der App (`WIP_LIMIT`), ebenso die Limite einer Bahn quer (`SWIMLANE_WIP`) und die Limite je Person (`PERSON_WIP`). |
+| **Regeln einer Bahn quer** (Serviceklasse: mindestens N Personen, Termin gesetzt, Termin nicht vergangen oder N Tage voraus, Mindestpriorität, keine Spalte überspringen, nicht zurück) | Gelten wie der Vertrag der Spalte (`CONTRACT_PEOPLE`, `CONTRACT_DUE`, `CONTRACT_DUE_PAST`, `CONTRACT_DUE_DAYS`, `CONTRACT_PRIORITY`, `CONTRACT_NO_SKIP`, `CONTRACT_NO_BACKWARD`). Der Agent kann sie erfüllen (Personen zuteilen, Termin setzen); die Meldung nennt die Bahn. |
+| Karte aus einer Bahn mit Regeln **herausnehmen** oder in eine andere legen | Abgelehnt (`AGENT_NOT_ALLOWED`): die Bahn ist die Klasse der Karte; wer sie wechselt, wählt die Regeln. |
+| Karte **anlegen**, wo der Vertrag einer Bahn gilt | Abgelehnt (`CONTRACT_AGENT_CREATE`), wie bei einer Spalte mit Vertrag. Links von der Spalte, ab der die Regel gilt, geht es. |
+| Regeln oder Limiten einer Bahn ändern, Bahn löschen, Bahnen aus- oder einschalten, Einstellungen des Boards (Limite je Person, Farben) | Abgelehnt (`AGENT_NOT_ALLOWED`). Name und Farbe einer Bahn sind keine Regel. |
 
 Eine Ablehnung ist so formuliert, dass der Agent sie versteht und weiss, was er tun kann. Beispiel, `move_card` in «Erledigt»
 (Vertrag: Checkliste erledigt, «Abgenommen»):
 
 ```
-Error (CONTRACT_CHECKLIST_DONE): The card cannot be moved into "Erledigt": the transition contract of that lane is not met.
-Not met: all checklist items must be done. Fix the card (update_card, append_to_card, check_item) and call move_card again.
+Error (CONTRACT_CHECKLIST_DONE): The card cannot be moved into "Erledigt": the transition contract is not met.
+Not met: all checklist items must be done. Fix the card (update_card, append_to_card, check_item) and try again.
 After that, the contract also has items that only a person can confirm: "Abgenommen". An agent cannot confirm them and there is
 no way around it: tell the user which items are open and ask them to move the card in the FollowUp app.
 ```
@@ -51,14 +55,14 @@ Namen und Beschreibungen sind Englisch, weil Agenten sie lesen. Inhalte bleiben,
 
 | Werkzeug | Tut |
 | --- | --- |
-| `get_overview` | Board, Bahnen (Spalten und Unterstatus) mit `lane_id`, Zahl der Karten, Limiten und Verträgen; Personen und Bahnen quer mit ihren Kennungen; Zahl der überfälligen Karten |
-| `list_cards` | Karten, gefiltert nach Text (Titel, Beschreibung, Personen), Bahn, Person, Bahn quer, Termin (`overdue`, `today`, `week`, `has`, `none`) |
+| `get_overview` | Board, Bahnen (Spalten und Unterstatus) mit `lane_id`, Zahl der Karten, Limiten und Verträgen; Personen (mit Karten in Arbeit, Limite je Person) und Bahnen quer mit ihren Kennungen, Regeln und Limiten (und ob sie eingeschaltet sind); Zahl der überfälligen Karten |
+| `list_cards` | Karten, gefiltert nach Text (Titel, Beschreibung, Personen), Bahn, Person, Bahn quer, Termin (`overdue`, `today`, `week`, `has`, `none`), Priorität, «blockiert» |
 | `get_card` | eine Karte mit Beschreibung (Markdown), den Punkten der Checkliste mit Nummer, Termin, Personen, Bahn quer, `updated_at` |
 | `get_history` | der Verlauf des Boards oder einer Karte |
 | `review_board` | der Board-Check: Hinweise zum Aufbau |
 | `export_board` | das Board als Markdown oder CSV |
-| `create_card` | neue Karte zuunterst in einer Bahn ohne Vertrag; mit Beschreibung, Termin, Personen, Bahn quer |
-| `update_card` | Titel, Beschreibung, Termin, Personen, Bahn quer; `base_updated_at` gegen gleichzeitige Änderungen (`CARD_CONFLICT`) |
+| `create_card` | neue Karte zuunterst in einer Bahn, in der kein Vertrag gilt; mit Beschreibung, Termin, Personen, Bahn quer, Priorität, Farbe |
+| `update_card` | Titel, Beschreibung, Termin, Personen, Priorität, blockiert (mit Grund), Farbe, Bahn quer; `base_updated_at` gegen gleichzeitige Änderungen (`CARD_CONFLICT`) |
 | `append_to_card` | Text an die Beschreibung anhängen (der sicherste Schreibweg) |
 | `check_item` | einen Punkt der Checkliste abhaken oder wieder öffnen |
 | `move_card` | Karte in eine Bahn (und Bahn quer) schieben, ans Ende oder vor eine Karte; Limite und Vertrag gelten |

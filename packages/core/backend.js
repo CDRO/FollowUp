@@ -12,15 +12,15 @@
 
   const METHODS = [
     // Board
-    'getBoard', 'setBoardName', 'setWipMode', 'counts',
+    'getBoard', 'setBoardName', 'setWipMode', 'setBoardSettings', 'counts',
     // Spalten
-    'createColumn', 'updateColumn', 'moveColumn', 'deleteColumn', 'splitColumn', 'unsplitColumn', 'setContract',
+    'createColumn', 'updateColumn', 'moveColumn', 'deleteColumn', 'splitColumn', 'unsplitColumn', 'setContract', 'sortColumnByPriority',
     // Karten
     'createCard', 'updateCard', 'moveCard', 'deleteCard', 'checkMove',
     // Personen
     'createPerson', 'updatePerson', 'deletePerson',
     // Bahnen (Swimlanes)
-    'createSwimlane', 'updateSwimlane', 'moveSwimlane', 'deleteSwimlane',
+    'createSwimlane', 'updateSwimlane', 'setSwimlaneContract', 'moveSwimlane', 'deleteSwimlane',
     // Verlauf
     'listHistory',
     // Struktur (Spalten ohne Karten)
@@ -30,7 +30,8 @@
   /** Methoden, die Daten ändern: danach meldet das Backend eine Änderung, damit die Hülle speichert. */
   const MUTATING = new Set([
     'setBoardName', 'setWipMode', 'createColumn', 'updateColumn', 'moveColumn', 'deleteColumn', 'splitColumn', 'unsplitColumn', 'setContract',
-    'createPerson', 'updatePerson', 'deletePerson', 'createSwimlane', 'updateSwimlane', 'moveSwimlane', 'deleteSwimlane',
+    'createPerson', 'updatePerson', 'deletePerson', 'createSwimlane', 'updateSwimlane', 'setSwimlaneContract', 'moveSwimlane', 'deleteSwimlane',
+    'setBoardSettings', 'sortColumnByPriority',
     'createCard', 'updateCard', 'moveCard', 'deleteCard', 'applyStructure',
   ]);
 
@@ -57,6 +58,18 @@
     INVALID_DATE: N_('Dieses Datum gibt es nicht. Erwartet wird Jahr-Monat-Tag, zum Beispiel 2026-12-31.'),
     PERSON_NOT_FOUND: N_('Person nicht gefunden.'),
     SWIMLANE_NOT_FOUND: N_('Bahn nicht gefunden.'),
+    CONTRACT_PEOPLE: N_('Vertrag von «{spalte}»: Der Karte müssen mindestens {n} Personen zugeteilt sein.'),
+    CONTRACT_DUE: N_('Vertrag von «{spalte}»: Die Karte braucht einen Termin.'),
+    CONTRACT_DUE_PAST: N_('Vertrag von «{spalte}»: Der Termin der Karte darf nicht in der Vergangenheit liegen.'),
+    CONTRACT_DUE_DAYS: N_('Vertrag von «{spalte}»: Der Termin der Karte muss mindestens {n} Tage voraus liegen.'),
+    CONTRACT_PRIORITY: N_('Vertrag von «{spalte}»: Die Priorität der Karte ist zu tief.'),
+    CONTRACT_NO_SKIP: N_('Vertrag von «{spalte}»: Die Karte darf keine Spalte überspringen.'),
+    CONTRACT_NO_BACKWARD: N_('Vertrag von «{spalte}»: Die Karte darf nicht zurück nach links.'),
+    SWIMLANE_WIP: N_('Die Bahn «{bahn}» ist voll (höchstens {limite} Karten gleichzeitig in Arbeit).'),
+    PERSON_WIP: N_('{person} hat schon {limite} Karten in Arbeit (Limite je Person).'),
+    INVALID_PRIORITY: N_('Unbekannte Priorität.'),
+    INVALID_COLOR: N_('Unbekannte Farbe.'),
+    INVALID_NUMBER: N_('Hier steht eine ganze Zahl ab 1, oder das Feld bleibt leer.'),
     CONTRACT_AGENT: N_('Vertrag von «{spalte}»: Diese Punkte bestätigt ein Mensch, kein Agent: {punkte}'),
     CONTRACT_AGENT_CREATE: N_('Die Spalte «{spalte}» hat einen Vertrag. Ein Agent legt Karten nur in Spalten ohne Vertrag an.'),
     AGENT_NOT_ALLOWED: N_('Das darf nur ein Mensch in der App, kein Agent: {aktion}'),

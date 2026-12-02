@@ -53,6 +53,7 @@
     const name = el('input', { type: 'text', name: 'name', maxlength: R.NAME_MAX, value: col ? col.name : '', autocomplete: 'off' });
     const wip = wipInput('wip', col ? col.wipLimit : null);
     const done = el('input', { type: 'checkbox', name: 'done', checked: !!(col && col.isDone) });
+    const color = sub ? null : swatches('color', 'accent', col ? col.color : null, t('Farbe'));
     return UI.dialog({
       title: sub ? t('Unterstatus bearbeiten') : col ? t('Spalte bearbeiten') : t('Neue Spalte'),
       submitLabel: col ? t('Speichern') : t('Anlegen'),
@@ -62,10 +63,11 @@
           ? t('Höchstens so viele Karten gleichzeitig in beiden Unterstatus zusammen. Leer: keine Limite.')
           : t('Höchstens so viele Karten gleichzeitig in dieser Spalte. Leer: keine Limite.')),
         sub ? null : UI.option(done, t('Erledigt-Spalte'), t('Karten in dieser Spalte gelten als erledigt.')),
+        color ? color.node : null,
       ],
       onSubmit: async () => {
         const data = { name: name.value, wipLimit: wipValue(wip) };
-        if (!sub) data.isDone = done.checked;
+        if (!sub) { data.isDone = done.checked; data.color = color.value(); }
         return col ? ctx.backend.updateColumn(col.id, data) : ctx.backend.createColumn(data);
       },
     });
@@ -124,53 +126,169 @@
     });
   }
 
+  // ---------- Prioritäten, Farben ----------
+
+  const PRIORITY_NAMES = { critical: () => t('Kritisch'), high: () => t('Hoch'), normal: () => t('Normal'), low: () => t('Niedrig') };
+  const priorityName = p => (PRIORITY_NAMES[p] || PRIORITY_NAMES.normal)();
+  /** Zeichen einer Priorität: Form statt Farbe, damit die Farbe der Karte frei bleibt. Normal hat keines. */
+  const PRIORITY_MARKS = { critical: '▲▲', high: '▲', normal: '', low: '▽' };
+
+  const accentName = id => global.NoNotesPalette.name(id);
+  function cardColorName(id) {
+    const hit = (global.NoNotesMarkdown.HIGHLIGHTS || []).find(h => h.id === id);
+    return hit ? global.NoNotesI18n.t(hit.name) : id; // i18n-dynamic: die Namen der Hervorhebungen
+  }
+
+  /** Eine Farbwahl als Reihe von Punkten (Radio): kind 'accent' (die acht Hauptfarben) oder 'card' (die 16 Kartenfarben),
+   *  dazu «keine». Ergibt { node, value() }. */
+  function swatches(name, kind, current, legend) {
+    const list = kind === 'card' ? R.CARD_COLORS : R.ACCENTS;
+    const attr = kind === 'card' ? 'data-card-color' : 'data-color';
+    const labelOf = kind === 'card' ? cardColorName : accentName;
+    const make = (id, title) => {
+      const input = el('input', { type: 'radio', name, value: id, checked: (current || '') === id, 'aria-label': title });
+      const props = { class: 'swatch' + (id ? '' : ' swatch-none'), title };
+      if (id) props[attr] = id;
+      return [input, el('label', props, input, el('span', { class: 'swatch-dot', 'aria-hidden': 'true' }))];
+    };
+    const items = [make('', t('Keine Farbe'))].concat(list.map(id => make(id, labelOf(id))));
+    const node = el('fieldset', { class: 'dialog-fieldset swatches', 'data-kind': kind }, el('legend', { text: legend }), el('div', { class: 'swatch-row' }, items.map(x => x[1])));
+    return { node, value: () => { const hit = items.find(x => x[0].checked); return hit && hit[0].value ? hit[0].value : null; } };
+  }
+
   // ---------- Vertrag zum Übergang ----------
 
-  const RULE_LABELS = {
-    description: () => t('Die Karte hat eine Beschreibung'),
-    checklist: () => t('Die Karte hat eine Checkliste'),
-    checklist_done: () => t('Alle Punkte der Checkliste sind erledigt'),
+  /** Eine Regel in Worten, mit ihrem Wert. r: der Name oder { rule, n, priority }. */
+  function ruleLabel(r) {
+    const x = typeof r === 'string' ? { rule: r } : r;
+    switch (x.rule) {
+      case 'description': return t('Die Karte hat eine Beschreibung');
+      case 'checklist': return t('Die Karte hat eine Checkliste');
+      case 'checklist_done': return t('Alle Punkte der Checkliste sind erledigt');
+      case 'min_people': return tn('Mindestens {n} Person ist zugeteilt', 'Mindestens {n} Personen sind zugeteilt', x.n);
+      case 'due_set': return t('Die Karte hat einen Termin');
+      case 'due_not_past': return t('Der Termin liegt nicht in der Vergangenheit');
+      case 'due_min_days': return tn('Der Termin liegt mindestens {n} Tag voraus', 'Der Termin liegt mindestens {n} Tage voraus', x.n);
+      case 'min_priority': return t('Die Priorität ist mindestens «{prioritaet}»', { prioritaet: priorityName(x.priority) });
+      case 'no_skip': return t('Die Karte überspringt keine Spalte');
+      case 'no_backward': return t('Die Karte geht nicht zurück nach links');
+      default: return String(x.rule);
+    }
+  }
+
+  /** Beschriftung einer Regel im Editor, wo ihr Wert in einem Feld daneben steht. */
+  const RULE_EDIT_LABELS = {
+    min_people: () => t('Mindestens so viele Personen sind zugeteilt:'),
+    due_min_days: () => t('Der Termin liegt mindestens so viele Tage voraus:'),
+    min_priority: () => t('Die Priorität ist mindestens:'),
   };
 
-  /** Der Vertrag in Worten, je Punkt eine Zeile (für Hinweise und die Vorschau einer Struktur). */
-  function contractLines(c) {
-    return c ? c.rules.map(r => RULE_LABELS[r]()).concat(c.confirm) : [];
+  /** Der Vertrag in Worten, je Punkt eine Zeile (für Hinweise und die Vorschau einer Struktur). lanes (wahlweise): Bahnen des
+   *  Boards, um «ab Spalte» zu nennen. */
+  function contractLines(c, lanes) {
+    if (!c) return [];
+    const from = id => { const hit = id == null ? null : (lanes || []).find(l => l.id === id); return hit ? ' ' + t('(ab «{spalte}»)', { spalte: hit.label }) : ''; };
+    return c.rules.map(r => ruleLabel(r) + from(typeof r === 'string' ? null : r.from)).concat(c.confirm.map(x => x + from(c.confirmFrom)));
+  }
+
+  /** Die Regeln eines Vertrags zum Ankreuzen. lanes: für den Vertrag einer Bahn quer die Bahnen der Spalten – jede Regel bekommt
+   *  dann «gilt ab Spalte». Ergibt { node, value() → Regeln }. */
+  function rulesEditor(current, lanes) {
+    const have = new Map((current || []).map(r => [R.ruleName(r), typeof r === 'string' ? { rule: r } : r]));
+    const rows = R.CONTRACT_RULES.map(rule => {
+      const now = have.get(rule);
+      const box = el('input', { type: 'checkbox', name: 'rule', value: rule, checked: !!now });
+      let param = null;
+      if (R.RULE_NUMBERS[rule]) param = el('input', { type: 'number', name: 'n-' + rule, min: R.RULE_NUMBERS[rule][0], max: R.RULE_NUMBERS[rule][1], step: 1, value: now && now.n ? String(now.n) : (rule === 'min_people' ? '2' : '3'), 'aria-label': ruleLabel({ rule, n: 2 }) });
+      if (rule === 'min_priority') param = el('select', { name: 'priority-' + rule, 'aria-label': t('Priorität') }, ['critical', 'high', 'normal'].map(p => el('option', { value: p, text: priorityName(p), selected: (now ? now.priority : 'high') === p })));
+      const from = lanes ? el('select', { name: 'from-' + rule, class: 'rule-from', 'aria-label': t('Gilt ab Spalte') },
+        el('option', { value: '', text: t('überall') }), lanes.map(l => el('option', { value: l.id, text: t('ab «{spalte}»', { spalte: l.label }), selected: !!now && now.from === l.id }))) : null;
+      if (param) param.addEventListener('input', () => { box.checked = true; });
+      const node = el('div', { class: 'rule-row' }, el('label', { class: 'rule-main' }, box, el('span', { text: RULE_EDIT_LABELS[rule] ? RULE_EDIT_LABELS[rule]() : ruleLabel(rule) })), param, from);
+      return { rule, box, param, from, node };
+    });
+    return {
+      node: el('fieldset', { class: 'dialog-fieldset rules-editor' }, el('legend', { text: t('FollowUp prüft') }), rows.map(r => r.node)),
+      value: () => rows.filter(r => r.box.checked).map(r => {
+        const out = { rule: r.rule };
+        if (R.RULE_NUMBERS[r.rule]) out.n = Number(r.param.value);
+        if (r.rule === 'min_priority') out.priority = r.param.value;
+        if (r.from && r.from.value !== '') out.from = Number(r.from.value);
+        return out;
+      }),
+    };
   }
 
   /** Vertrag einer Spalte oder eines Unterstatus bearbeiten: Regeln, die FollowUp prüft, und Punkte, die man bestätigt. */
   async function contract(ctx, lane, label) {
     const current = lane.contract || { rules: [], confirm: [] };
-    const boxes = R.CONTRACT_RULES.map(rule => [rule, el('input', { type: 'checkbox', name: 'rule', value: rule, checked: current.rules.includes(rule) })]);
-    const confirmText = el('textarea', { name: 'confirm', rows: 5, placeholder: t('Zum Beispiel: Von einer zweiten Person geprüft') });
+    const rules = rulesEditor(current.rules, null);
+    const confirmText = el('textarea', { name: 'confirm', rows: 4, placeholder: t('Zum Beispiel: Von einer zweiten Person geprüft') });
     confirmText.value = current.confirm.join('\n');
     return UI.dialog({
       title: t('Vertrag von «{spalte}»', { spalte: label }),
       lead: t('Der Vertrag hält fest, was eine Karte erfüllen muss, um in diese Spalte zu kommen. Ohne erfüllten Vertrag lässt sie sich nicht hineinschieben.'),
+      className: 'contract-edit',
       body: [
-        el('fieldset', { class: 'dialog-fieldset' },
-          el('legend', { text: t('FollowUp prüft') }),
-          boxes.map(([rule, box]) => el('label', { class: 'option compact' }, box, el('span', { text: RULE_LABELS[rule]() })))),
+        rules.node,
         UI.field(t('Beim Verschieben zu bestätigen'), confirmText, t('Ein Punkt pro Zeile. Wer eine Karte in die Spalte schiebt, hakt jeden Punkt ab.')),
       ],
       extra: lane.contract ? [{ label: t('Vertrag entfernen'), danger: true, run: () => ctx.backend.setContract(lane.id, null) }] : [],
-      onSubmit: () => ctx.backend.setContract(lane.id, { rules: boxes.filter(([, box]) => box.checked).map(([rule]) => rule), confirm: confirmText.value.split('\n') }),
+      onSubmit: () => ctx.backend.setContract(lane.id, { rules: rules.value(), confirm: confirmText.value.split('\n') }),
     });
   }
 
-  /** Verschiebt eine Karte und hält dabei den Vertrag der Zielspalte ein: nicht erfüllte Regeln melden sich als Fehler, die
-   *  übrigen Punkte bestätigt die Person in einem Dialog. Ergibt die Karte oder null (abgebrochen). */
+  /** Eine Bahn quer bearbeiten: Name, Farbe, ihre Limiten und ihr Vertrag. Der Vertrag gilt zusätzlich zu dem der Spalte für
+   *  die Karten dieser Bahn; jede Regel gilt überall oder erst ab einer Spalte. */
+  async function swimlane(ctx, lane, board) {
+    const lanes = laneList(board);
+    const current = lane.contract || { rules: [], confirm: [] };
+    const name = el('input', { type: 'text', name: 'name', maxlength: R.NAME_MAX, value: lane.name, autocomplete: 'off' });
+    const color = swatches('color', 'accent', lane.color, t('Farbe'));
+    const wip = wipInput('wip', lane.wipLimit);
+    const ignores = el('input', { type: 'checkbox', name: 'ignoresWip', checked: lane.ignoresWip });
+    const warn = el('input', { type: 'number', name: 'dueWarnDays', min: 1, max: 365, step: 1, inputmode: 'numeric', value: lane.dueWarnDays != null ? String(lane.dueWarnDays) : '' });
+    const rules = rulesEditor(current.rules, lanes);
+    const confirmText = el('textarea', { name: 'confirm', rows: 3, placeholder: t('Zum Beispiel: Mit der Kundin abgesprochen') });
+    confirmText.value = current.confirm.join('\n');
+    const confirmFrom = el('select', { name: 'confirmFrom', 'aria-label': t('Gilt ab Spalte') }, el('option', { value: '', text: t('überall') }),
+      lanes.map(l => el('option', { value: l.id, text: t('ab «{spalte}»', { spalte: l.label }), selected: current.confirmFrom === l.id })));
+    return UI.dialog({
+      title: t('Bahn «{bahn}»', { bahn: lane.name }),
+      wide: true,
+      className: 'swimlane-dialog',
+      body: [
+        el('div', { class: 'card-fields' }, UI.field(t('Name'), name), color.node),
+        el('fieldset', { class: 'dialog-fieldset' }, el('legend', { text: t('Limiten') }),
+          el('div', { class: 'limit-row' },
+            UI.field(t('WIP-Limite der Bahn'), wip, t('Höchstens so viele Karten dieser Bahn gleichzeitig in Arbeit (ohne die erste Spalte und Erledigt-Spalten). Leer: keine.')),
+            UI.field(t('Termin gilt als «bald»'), warn, t('So viele Tage vor dem Termin wird die Karte markiert. Leer: sieben.'))),
+          UI.option(ignores, t('Zählt nicht gegen die Limiten der Spalten'), t('Karten dieser Bahn dürfen in eine volle Spalte (Expedite).'))),
+        el('p', { class: 'dialog-lead', text: t('Der Vertrag der Bahn gilt zusätzlich zum Vertrag der Spalte, für die Karten dieser Bahn.') }),
+        rules.node,
+        el('div', { class: 'confirm-row' }, UI.field(t('Beim Verschieben zu bestätigen'), confirmText, t('Ein Punkt pro Zeile.')), UI.field(t('Gilt ab Spalte'), confirmFrom)),
+      ],
+      onSubmit: async () => {
+        await ctx.backend.updateSwimlane(lane.id, { name: name.value, color: color.value(), wipLimit: wipValue(wip), ignoresWip: ignores.checked, dueWarnDays: warn.value.trim() === '' ? null : warn.value.trim() });
+        return ctx.backend.setSwimlaneContract(lane.id, { rules: rules.value(), confirm: confirmText.value.split('\n'), confirmFrom: confirmFrom.value === '' ? null : Number(confirmFrom.value) });
+      },
+    });
+  }
+
+  /** Verschiebt eine Karte und hält dabei die Verträge ein (der Zielspalte und der Bahn quer): nicht erfüllte Regeln melden sich
+   *  als Fehler, die übrigen Punkte bestätigt die Person in einem Dialog. Ergibt die Karte oder null (abgebrochen). */
   async function moveCard(ctx, cardId, columnId, options) {
     const o = options || {}; // { beforeId, swimlaneId }: wohin in der Spalte, siehe moveCard im Backend
-    const check = await ctx.backend.checkMove(cardId, columnId);
+    const check = await ctx.backend.checkMove(cardId, columnId, 'swimlaneId' in o ? { swimlaneId: o.swimlaneId } : {});
     if (!check.needed || !check.ok || !check.confirm.length) return ctx.backend.moveCard(cardId, columnId, null, o); // nicht erfüllt: das Backend nennt die Regel
     const boxes = check.confirm.map(text => [text, el('input', { type: 'checkbox', name: 'confirm' })]);
     return UI.dialog({
-      title: t('Vertrag von «{spalte}»', { spalte: check.column }),
+      title: t('Vertrag von «{spalte}»', { spalte: check.auto.every(a => a.swimlane) && check.swimlane && !check.auto.length ? check.swimlane : check.column }),
       lead: t('Bestätige jeden Punkt, um die Karte zu verschieben.'),
       submitLabel: t('Verschieben'),
       className: 'contract-dialog',
       body: [el('ul', { class: 'contract-list' },
-        check.auto.map(a => el('li', { class: 'contract-auto', text: '✓ ' + RULE_LABELS[a.rule]() })),
+        check.auto.map(a => el('li', { class: 'contract-auto', text: '✓ ' + ruleLabel(a) })),
         boxes.map(([text, box]) => el('li', null, el('label', { class: 'option compact' }, box, el('span', { text })))))],
       onSubmit: async () => {
         if (!boxes.every(([, box]) => box.checked)) throw new Error(t('Bitte jeden Punkt bestätigen.'));
@@ -195,7 +313,14 @@
     const title = el('input', { type: 'text', name: 'title', maxlength: R.TITLE_MAX, value: c.title, autocomplete: 'off' });
     const columnSelect = el('select', { name: 'column' }, laneList(board).map(l => el('option', { value: l.id, text: l.label, selected: l.id === c.columnId })));
     const due = el('input', { type: 'date', name: 'due', value: c.dueDate || '' });
-    const swimlane = board.swimlanes.length ? el('select', { name: 'swimlane' },
+    const priority = el('select', { name: 'priority' }, R.PRIORITIES.map(p => el('option', { value: p, text: priorityName(p), selected: c.priority === p })));
+    const blocked = el('input', { type: 'checkbox', name: 'blocked', checked: c.blocked != null });
+    const reason = el('input', { type: 'text', name: 'blockedReason', maxlength: R.NAME_MAX, value: c.blocked || '', placeholder: t('Grund, zum Beispiel: wartet auf Antwort'), 'aria-label': t('Grund') });
+    reason.addEventListener('input', () => { if (reason.value.trim()) blocked.checked = true; });
+    const blockedNow = () => (blocked.checked ? reason.value.replace(/\s+/g, ' ').trim() : null);
+    const color = swatches('cardColor', 'card', c.color, t('Farbe'));
+    const colorHint = board.cardColors === 'manual' ? null : el('p', { class: 'hint', text: t('Dieses Board färbt Karten automatisch (Board-Einstellungen); die Farbe hier gilt, wenn «von Hand» gewählt ist.') });
+    const swimlane = board.swimlanes.length && board.swimlanesOn !== false ? el('select', { name: 'swimlane' },
       board.swimlanes.map(x => el('option', { value: x.id, text: x.name, selected: x.id === c.swimlaneId })),
       el('option', { value: '', text: t('Ohne Bahn'), selected: c.swimlaneId == null })) : null;
     const people = board.people.map(p => [p, el('input', { type: 'checkbox', name: 'person', value: p.id, checked: c.people.includes(p.id) })]);
@@ -226,11 +351,17 @@
       wide: true,
       className: 'card-dialog',
       isDirty: () => !!ed && (ed.get() !== c.description || title.value !== c.title || (due.value || null) !== c.dueDate || !same(chosenPeople(), c.people)
+        || priority.value !== c.priority || blockedNow() !== c.blocked || color.value() !== c.color
         || (!!swimlane && (swimlane.value === '' ? null : Number(swimlane.value)) !== c.swimlaneId)),
       onClose: () => { if (ed) ed.destroy(); },
       body: [
         el('div', { class: 'card-fields' }, UI.field(t('Titel'), title), UI.field(t('Spalte'), columnSelect)),
-        el('div', { class: 'card-fields card-fields-more' }, peopleField, el('div', { class: 'card-side' }, UI.field(t('Termin'), due), swimlane ? UI.field(t('Bahn'), swimlane) : null)),
+        el('div', { class: 'card-fields card-fields-more' },
+          el('div', { class: 'card-main' }, peopleField,
+            el('fieldset', { class: 'dialog-fieldset blocked-field' }, el('legend', { text: t('Blockiert') }),
+              el('div', { class: 'blocked-row' }, el('label', { class: 'person-choice' }, blocked, el('span', { text: t('Diese Karte ist blockiert') })), reason)),
+            color.node, colorHint),
+          el('div', { class: 'card-side' }, UI.field(t('Priorität'), priority), UI.field(t('Termin'), due), swimlane ? UI.field(t('Bahn'), swimlane) : null)),
         el('div', { class: 'dialog-field' }, el('span', { text: t('Beschreibung') }), host, progress),
         historyBox,
       ],
@@ -245,14 +376,16 @@
       onSubmit: async () => {
         // erst den Text sichern: der Vertrag der Zielspalte prüft die Karte, wie sie jetzt ist
         if (due.value === '' && due.validity && due.validity.badInput) throw R.fail('INVALID_DATE');
-        const patch = { title: title.value, description: ed.get(), dueDate: due.value || null, people: chosenPeople() };
-        if (swimlane) patch.swimlaneId = swimlane.value === '' ? null : Number(swimlane.value);
+        const patch = { title: title.value, description: ed.get(), dueDate: due.value || null, people: chosenPeople(), priority: priority.value, blocked: blockedNow(), color: color.value() };
         const saved = await ctx.backend.updateCard(c.id, patch);
-        Object.assign(c, { title: saved.title, description: saved.description, dueDate: saved.dueDate, people: saved.people, swimlaneId: saved.swimlaneId });
+        Object.assign(c, { title: saved.title, description: saved.description, dueDate: saved.dueDate, people: saved.people, priority: saved.priority, blocked: saved.blocked, color: saved.color });
         const target = Number(columnSelect.value);
-        if (target !== c.columnId) {
-          const moved = await moveCard(ctx, c.id, target, {});
+        const lane = swimlane ? (swimlane.value === '' ? null : Number(swimlane.value)) : c.swimlaneId;
+        if (target !== c.columnId || lane !== c.swimlaneId) {
+          // Spalte oder Bahn wechseln: über das Verschieben, damit die Verträge gelten und ihre Punkte bestätigt werden können
+          const moved = await moveCard(ctx, c.id, target, lane !== c.swimlaneId ? { swimlaneId: lane } : {});
           if (!moved) return undefined; // Vertrag nicht bestätigt: der Dialog bleibt offen
+          Object.assign(c, { columnId: moved.columnId, swimlaneId: moved.swimlaneId });
         }
         return saved;
       },
@@ -298,6 +431,15 @@
     'column.contract': d => t('Vertrag von «{spalte}» geändert', { spalte: d.name }),
     'column.contract.remove': d => t('Vertrag von «{spalte}» entfernt', { spalte: d.name }),
     'structure.apply': d => t('Struktur von «{quelle}» übernommen ({n} Spalten)', { quelle: d.from || '?', n: d.columns }),
+    'card.priority': d => t('Priorität geändert von «{von}» auf «{nach}»', { von: priorityName(d.from), nach: priorityName(d.to) }),
+    'card.blocked': d => (d.reason ? t('blockiert: {grund}', { grund: d.reason }) : t('blockiert')),
+    'card.unblocked': () => t('nicht mehr blockiert'),
+    'column.sort': d => t('«{spalte}» nach Priorität geordnet', { spalte: d.name }),
+    'swimlane.wip': d => t('WIP-Limite der Bahn «{bahn}» geändert von {von} auf {nach}', { bahn: d.name, von: d.from == null ? t('keine') : d.from, nach: d.to == null ? t('keine') : d.to }),
+    'swimlanes.off': () => t('Bahnen ausgeschaltet'),
+    'swimlanes.on': () => t('Bahnen eingeschaltet'),
+    'swimlane.contract': d => t('Regeln der Bahn «{bahn}» geändert', { bahn: d.name }),
+    'swimlane.contract.remove': d => t('Regeln der Bahn «{bahn}» entfernt', { bahn: d.name }),
     'swimlane.create': d => t('Bahn «{bahn}» angelegt', { bahn: d.name }),
     'swimlane.delete': d => t('Bahn «{bahn}» gelöscht', { bahn: d.name }),
   };
@@ -368,15 +510,17 @@
         return el('li', { 'data-id': item.id }, input,
           spec.move ? el('button', { type: 'button', class: 'small ghost', title: t('Nach oben'), 'aria-label': t('Nach oben'), disabled: i === 0, text: '↑', on: { click: () => run(() => spec.move(item.id, i - 1)) } }) : null,
           spec.move ? el('button', { type: 'button', class: 'small ghost', title: t('Nach unten'), 'aria-label': t('Nach unten'), disabled: i === items.length - 1, text: '↓', on: { click: () => run(() => spec.move(item.id, i + 1)) } }) : null,
+          spec.edit ? el('button', { type: 'button', class: 'small', text: spec.editLabel, on: { click: () => run(() => spec.edit(item)) } }) : null,
           el('button', { type: 'button', class: 'small danger', text: t('Löschen'), on: { click: () => run(() => spec.remove(item)) } }));
       }) : [el('li', { class: 'hint', text: spec.empty })]));
     };
     const add = () => run(async () => { await spec.create(name.value); name.value = ''; name.focus(); });
     name.addEventListener('keydown', ev => { if (ev.key === 'Enter') { ev.preventDefault(); add(); } });
     await draw();
+    const head = spec.head ? await spec.head(run) : null;
     return UI.dialog({
       title: spec.title, lead: spec.lead, cancelLabel: t('Schliessen'), onSubmit: null,
-      body: [list, el('div', { class: 'manage-add' }, name, el('button', { type: 'button', text: spec.addLabel, on: { click: add } })), error],
+      body: [head, list, el('div', { class: 'manage-add' }, name, el('button', { type: 'button', text: spec.addLabel, on: { click: add } })), error],
     });
   }
 
@@ -397,12 +541,19 @@
   async function swimlanes(ctx) {
     return manageList({
       title: t('Bahnen'),
-      lead: t('Bahnen teilen das Board in Zeilen quer über alle Spalten, zum Beispiel je Projekt, Kunde oder Dringlichkeit. Karten ohne Bahn stehen zuunterst.'),
+      lead: t('Bahnen teilen das Board in Zeilen quer über alle Spalten, zum Beispiel je Projekt, Kunde oder Dringlichkeit. Karten ohne Bahn stehen zuunterst. Eine Bahn kann eigene Limiten und Regeln haben (Expedite, Fixed Date).'),
+      head: async run => {
+        const on = el('input', { type: 'checkbox', name: 'swimlanesOn', checked: (await ctx.backend.getBoard()).swimlanesOn !== false });
+        on.addEventListener('change', () => run(() => ctx.backend.setBoardSettings({ swimlanesOn: on.checked })));
+        return UI.option(on, t('Bahnen verwenden'), t('Ausgeschaltet zeigt das Board eine einzige Zeile. Zuteilung, Regeln und Limiten der Bahnen bleiben gespeichert, gelten aber nicht, bis du die Bahnen wieder einschaltest.'));
+      },
       addLabel: t('Bahn anlegen'), placeholder: t('Name der Bahn'), empty: t('Noch keine Bahnen: das Board hat eine einzige Zeile.'),
       list: async () => (await ctx.backend.getBoard()).swimlanes,
       create: n => ctx.backend.createSwimlane({ name: n }),
       rename: (id, n) => ctx.backend.updateSwimlane(id, { name: n }),
       move: (id, index) => ctx.backend.moveSwimlane(id, index),
+      editLabel: t('Farbe, Limiten, Regeln…'),
+      edit: async item => { const board = await ctx.backend.getBoard(); await swimlane(ctx, board.swimlanes.find(x => x.id === item.id), board); },
       remove: async item => { if (await UI.confirm(t('Die Bahn «{name}» löschen? Ihre Karten bleiben in ihren Spalten, ohne Bahn.', { name: item.name }), t('Löschen'), { danger: true, title: t('Bahn löschen') })) await ctx.backend.deleteSwimlane(item.id); },
     });
   }
@@ -436,11 +587,23 @@
     const warn = el('input', { type: 'radio', name: 'wipMode', value: 'warn', checked: board.wipMode !== 'block' });
     const block = el('input', { type: 'radio', name: 'wipMode', value: 'block', checked: board.wipMode === 'block' });
     const author = el('input', { type: 'text', name: 'author', maxlength: R.NAME_MAX, value: ctx.shell.author(), autocomplete: 'name' });
+    const accent = swatches('accent', 'accent', board.accent, t('Hauptfarbe des Boards'));
+    accent.node.querySelector('.swatch-none').hidden = true; // ein Board hat immer eine Hauptfarbe
+    const COLOR_MODES = { manual: () => t('von Hand (je Karte)'), swimlane: () => t('nach Bahn'), priority: () => t('nach Priorität'), person: () => t('nach Person') };
+    const cardColors = el('select', { name: 'cardColors' }, R.CARD_COLOR_MODES.map(m => el('option', { value: m, text: COLOR_MODES[m](), selected: board.cardColors === m })));
+    const count = (inputName, value, max) => el('input', { type: 'number', name: inputName, min: 1, max, step: 1, inputmode: 'numeric', value: value != null ? String(value) : '' });
+    const personWip = count('personWip', board.personWip, 99);
+    const agingDays = count('agingDays', board.agingDays, 365);
     return UI.dialog({
       title: t('Board-Einstellungen'),
+      wide: true,
       body: [
         UI.field(t('Name des Boards'), name),
         UI.field(t('Dein Name'), author, t('Steht im Verlauf neben deinen Änderungen. Gilt für diesen Browser, nicht für das Board.')),
+        el('div', { class: 'card-fields' }, accent.node, UI.field(t('Karten einfärben'), cardColors, t('Die Farbe einer Karte: von Hand gewählt oder aus Bahn, Priorität oder Person abgeleitet.'))),
+        el('div', { class: 'limit-row' },
+          UI.field(t('Limite je Person'), personWip, t('Höchstens so viele Karten je Person gleichzeitig in Arbeit. Leer: keine.')),
+          UI.field(t('Karte liegt lange'), agingDays, t('Ab so vielen Tagen in derselben Spalte wird eine Karte in Arbeit markiert. Leer: aus.'))),
         el('fieldset', { class: 'dialog-fieldset' },
           el('legend', { text: t('WIP-Limiten') }),
           UI.option(warn, t('Hinweisen'), t('Eine überfüllte Spalte wird rot. Karten lassen sich trotzdem hineinlegen.')),
@@ -450,6 +613,7 @@
         ctx.shell.setAuthor(author.value);
         await ctx.backend.setBoardName(name.value);
         await ctx.backend.setWipMode(block.checked ? 'block' : 'warn');
+        await ctx.backend.setBoardSettings({ accent: accent.value() || board.accent, cardColors: cardColors.value, personWip: personWip.value.trim() === '' ? null : personWip.value.trim(), agingDays: agingDays.value.trim() === '' ? null : agingDays.value.trim() });
         return true;
       },
     });
@@ -610,5 +774,5 @@
     });
   }
 
-  global.FollowUpDialogs = { simpleStructure, structureChips, laneList, contractLines, column, split, unsplit, contract, moveCard, deleteColumn, card, history, people, swimlanes, exportBoard, settings, newBoard, pickTemplate, review, applyStructure, backups };
+  global.FollowUpDialogs = { simpleStructure, structureChips, laneList, contractLines, column, split, unsplit, contract, swimlane, moveCard, deleteColumn, card, history, people, swimlanes, exportBoard, settings, priorityName, PRIORITY_MARKS, ruleLabel, swatches, accentName, newBoard, pickTemplate, review, applyStructure, backups };
 })(window);

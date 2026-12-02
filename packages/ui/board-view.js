@@ -1,6 +1,6 @@
 /* FollowUp – die Board-Ansicht: Spalten nebeneinander, Karten darin, Ziehen mit der Maus, Bewegen mit der Tastatur.
    render(container, board, ctx, focus, view) zeichnet das ganze Board neu und gibt { shown, total } zurück (Karten nach dem Filter).
-   ctx: { backend, act(fn, focus), moveCard(id, laneId, options), openCard, deleteCard, editColumn, editContract, deleteColumn,
+   ctx: { backend, act(fn, focus), moveCard(id, laneId, options), openCard, deleteCard, editColumn, editContract, editSwimlane, deleteColumn,
    splitColumn, unsplitColumn, addColumn, simpleStart, pickTemplate, pickStructure }; view: { filter, today }.
 
    Eine unterteilte Spalte zeigt ihre zwei Unterstatus nebeneinander unter einem Kopf, getrennt durch eine gestrichelte Linie.
@@ -38,15 +38,20 @@
     return cards.find(c => { const r = c.getBoundingClientRect(); return y <= r.top + r.height / 2; }) || null;
   }
 
+  /** Zähler einer Spalte: gegen die Limite zählen die Karten ohne die der Bahnen, die nicht zählen (Expedite); die stehen als «+n». */
   function wipText(col) {
-    return col.wipLimit == null ? String(col.count) : `${col.count} / ${col.wipLimit}`;
+    if (col.wipLimit == null) return String(col.count);
+    const extra = col.count - col.counted;
+    return `${col.counted} / ${col.wipLimit}` + (extra > 0 ? ` +${extra}` : '');
   }
 
   function wipTitle(col) {
-    const n = col.count;
-    if (col.wipLimit == null) return tn('{n} Karte', '{n} Karten', n);
-    if (col.wipState === 'over') return t('{n} Karten, WIP-Limite {limite} überschritten', { n, limite: col.wipLimit });
-    return t('{n} von höchstens {limite} Karten', { n, limite: col.wipLimit });
+    const n = col.counted;
+    if (col.wipLimit == null) return tn('{n} Karte', '{n} Karten', col.count);
+    const extra = col.count - col.counted;
+    const more = extra > 0 ? ' ' + tn('(dazu {n} Karte, die nicht gegen die Limite zählt)', '(dazu {n} Karten, die nicht gegen die Limite zählen)', extra) : '';
+    if (col.wipState === 'over') return t('{n} Karten, WIP-Limite {limite} überschritten', { n, limite: col.wipLimit }) + more;
+    return t('{n} von höchstens {limite} Karten', { n, limite: col.wipLimit }) + more;
   }
 
   function wipBadge(col) {
@@ -81,7 +86,7 @@
   /** Marke «Vertrag» im Kopf einer Bahn: zeigt, dass der Eintritt geregelt ist; der Titel nennt die Punkte. */
   function contractMark(lane, ctx) {
     if (!lane.contract) return null;
-    const lines = global.FollowUpDialogs.contractLines(lane.contract);
+    const lines = global.FollowUpDialogs.contractLines(lane.contract, ctx.lanes);
     return el('button', { type: 'button', class: 'contract-mark ghost small', title: t('Vertrag: {punkte}', { punkte: lines.join(' · ') }),
       'aria-label': t('Vertrag von «{spalte}» bearbeiten', { spalte: lane.name }), text: '§', on: { click: () => ctx.editContract(lane) } });
   }
@@ -92,7 +97,7 @@
   function render(container, board, ctx, focus, view) {
     const v = view || {};
     const today = v.today || R.isoDate();
-    const grid = board.swimlanes.length > 0;
+    const grid = board.swimlanes.length > 0 && board.swimlanesOn !== false;
     const state = {
       container, board, ctx, grid, today, shown: 0, total: 0,
       names: Object.fromEntries(board.people.map(p => [p.id, p.name])),
@@ -100,7 +105,9 @@
       filter: R.cleanFilter(v.filter),
       all: lanes(board),
       rows: grid ? board.swimlanes.concat([{ id: null, name: t('Ohne Bahn') }]) : [{ id: null, name: '' }],
+      soon: new Map(board.swimlanesOn === false ? [] : board.swimlanes.map(x => [x.id, x.dueWarnDays])), // «bald» je Bahn quer
     };
+    ctx.lanes = global.FollowUpDialogs.laneList(board);
     const scroll = { left: container.scrollLeft, top: container.scrollTop,
       tops: new Map([...container.querySelectorAll('[data-lane]')].map(c => [hostKey(c), c.querySelector('.cards').scrollTop])) };
     // Angefangene Eingaben in «Karte hinzufügen» überstehen das Neuzeichnen (auch wenn es von aussen kommt); nur das Feld, aus
@@ -128,7 +135,7 @@
     }
     if (grid) {
       container.style.gridTemplateColumns = `repeat(${state.all.length}, var(--col-w))`;
-      container.style.gridTemplateRows = `auto auto repeat(${state.rows.length}, auto auto)`;
+      container.style.gridTemplateRows = `auto auto repeat(${state.rows.length}, auto max-content)`; // max-content: eine Zeile ist so hoch wie ihre vollste Zelle, auch wenn das Board höher wird als das Fenster
     }
     let leaf = 0;
     board.columns.forEach((col, colIndex) => {
@@ -141,8 +148,14 @@
     if (grid) {
       state.rows.forEach((row, k) => {
         const count = state.all.reduce((n, lane) => n + lane.cards.filter(c => c.swimlaneId === row.id).length, 0);
-        const title = el('div', { class: 'swimlane-title' + (row.id == null ? ' swimlane-none' : ''), 'data-swimlane': row.id == null ? '' : row.id },
-          el('h2', { class: 'swimlane-name', text: row.name }), el('span', { class: 'swimlane-count', text: tn('{n} Karte', '{n} Karten', count) }));
+        const D = global.FollowUpDialogs;
+        const labels = D.laneList(board);
+        const title = el('div', { class: 'swimlane-title' + (row.id == null ? ' swimlane-none' : ''), 'data-swimlane': row.id == null ? '' : row.id, 'data-color': row.color || null },
+          el('h2', { class: 'swimlane-name', text: row.name }), el('span', { class: 'swimlane-count', text: tn('{n} Karte', '{n} Karten', count) }),
+          row.id != null && row.wipLimit != null ? el('span', { class: 'wip swimlane-wip', 'data-state': row.wipState, title: t('{n} von höchstens {limite} Karten dieser Bahn in Arbeit', { n: row.count, limite: row.wipLimit }), text: `${row.count} / ${row.wipLimit}` }) : null,
+          row.id != null && row.ignoresWip ? el('span', { class: 'swimlane-flag', title: t('Karten dieser Bahn zählen nicht gegen die Limiten der Spalten'), text: t('ohne Spaltenlimite') }) : null,
+          row.id != null && row.contract ? el('button', { type: 'button', class: 'contract-mark ghost small', title: t('Regeln der Bahn: {punkte}', { punkte: D.contractLines(row.contract, labels).join(' · ') }),
+            'aria-label': t('Regeln der Bahn «{bahn}» bearbeiten', { bahn: row.name }), text: '§', on: { click: () => ctx.editSwimlane(row) } }) : null);
         title.style.gridRow = String(3 + 2 * k);
         container.append(title);
       });
@@ -185,7 +198,7 @@
   function fillHost(state, lane, row, host) {
     const { container, ctx, grid } = state;
     const mine = grid ? lane.cards.filter(c => c.swimlaneId === row.id) : lane.cards;
-    const cards = mine.filter(c => R.matchCard(c, state.filter, { today: state.today, isDone: lane.isDone, names: state.names }));
+    const cards = mine.filter(c => R.matchCard(c, state.filter, { today: state.today, isDone: lane.isDone, names: state.names, soonDays: state.soon.get(c.swimlaneId) }));
     state.total += mine.length;
     state.shown += cards.length;
     const where = grid && row.id != null ? t('Karten in «{spalte}», Bahn «{bahn}»', { spalte: lane.name, bahn: row.name }) : t('Karten in «{spalte}»', { spalte: lane.name });
@@ -246,6 +259,7 @@
       { label: t('Bearbeiten…'), run: () => ctx.editColumn(col) },
       split ? { label: t('Unterteilung aufheben'), run: () => ctx.unsplitColumn(col) } : { label: t('Unterteilen…'), run: () => ctx.splitColumn(col) },
       split ? null : { label: t('Vertrag…'), run: () => ctx.editContract(col) },
+      split ? null : { label: t('Nach Priorität ordnen'), disabled: col.count < 2, run: () => ctx.act(() => ctx.backend.sortColumnByPriority(col.id), { column: col.id }) },
       { label: t('Nach links'), disabled: colIndex === 0, run: () => move(-1) },
       { label: t('Nach rechts'), disabled: colIndex === columns.length - 1, run: () => move(1) },
       { label: t('Löschen…'), danger: true, run: () => ctx.deleteColumn(col) },
@@ -258,12 +272,13 @@
       wipBadge(col),
       menu);
 
-    const section = el('section', { class: 'column' + (split ? ' column-split' : ''), 'data-id': col.id, 'data-wip-state': col.wipState, 'aria-label': col.name }, header);
+    const section = el('section', { class: 'column' + (split ? ' column-split' : ''), 'data-id': col.id, 'data-wip-state': col.wipState, 'data-color': col.color || null, 'aria-label': col.name }, header);
     if (split) {
       section.append(el('div', { class: 'subcolumns' }, col.subs.map((sub, subIndex) => {
         const subMenu = menuButton(sub, t('Menü des Unterstatus «{status}»', { status: sub.name }), () => [
           { label: t('Bearbeiten…'), run: () => ctx.editColumn(sub) },
           { label: t('Vertrag…'), run: () => ctx.editContract(sub, col) },
+          { label: t('Nach Priorität ordnen'), disabled: sub.count < 2, run: () => ctx.act(() => ctx.backend.sortColumnByPriority(sub.id), { column: sub.id }) },
           { label: subIndex === 0 ? t('Nach rechts') : t('Nach links'), run: () => ctx.act(() => ctx.backend.moveColumn(sub.id, 1 - subIndex), { column: sub.id }) },
           { label: t('Unterteilung aufheben'), run: () => ctx.unsplitColumn(col) },
         ]);
@@ -310,19 +325,26 @@
   function cardNode(state, lane, row, cards, card, cardIndex) {
     const { container, ctx, grid, all } = state;
     const laneIndex = all.indexOf(lane);
+    const D = global.FollowUpDialogs;
     const text = excerpt(card.description);
-    const due = R.dueState(card.dueDate, state.today, lane.isDone);
+    const due = R.dueState(card.dueDate, state.today, lane.isDone, state.soon.get(card.swimlaneId));
     const people = card.people.map(id => state.people.get(id)).filter(Boolean);
+    const mark = D.PRIORITY_MARKS[card.priority];
     const meta = [
+      card.blocked != null ? el('span', { class: 'card-blocked', title: card.blocked ? t('Blockiert: {grund}', { grund: card.blocked }) : t('Blockiert'), text: card.blocked ? t('Blockiert: {grund}', { grund: card.blocked }) : t('Blockiert') }) : null,
       card.checklist.total ? el('span', { class: 'card-checklist', 'data-done': String(card.checklist.done === card.checklist.total),
         title: t('Checkliste: {erledigt} von {alle} erledigt', { erledigt: card.checklist.done, alle: card.checklist.total }),
         text: `☑ ${card.checklist.done}/${card.checklist.total}` }) : null,
       card.dueDate ? el('span', { class: 'card-due', 'data-state': due, title: dueTitle(due, card.dueDate), text: formatDate(card.dueDate, true, state.today) }) : null,
+      card.aging ? el('span', { class: 'card-aging', title: tn('Seit {n} Tag in dieser Spalte', 'Seit {n} Tagen in dieser Spalte', card.age), text: tn('{n} Tag', '{n} Tage', card.age) }) : null,
       people.length ? el('span', { class: 'card-people', 'aria-label': t('Personen: {namen}', { namen: people.map(p => p.name).join(', ') }) },
-        people.map(p => el('span', { class: 'person-badge', title: p.name, 'data-person': p.id, text: p.initials }))) : null,
+        people.map(p => el('span', { class: 'person-badge' + (p.overloaded ? ' person-over' : ''), title: p.overloaded ? t('{name}: {n} Karten in Arbeit, über der Limite je Person', { name: p.name, n: p.load }) : p.name, 'data-person': p.id, 'data-card-color': p.color, text: p.initials }))) : null,
     ].filter(Boolean);
-    const node = el('li', { class: 'card', tabindex: '0', draggable: 'true', 'data-id': card.id, 'aria-keyshortcuts': 'Enter Alt+ArrowLeft Alt+ArrowRight Alt+ArrowUp Alt+ArrowDown Delete' },
-      el('span', { class: 'card-title', text: card.title }),
+    const node = el('li', { class: 'card' + (card.blocked != null ? ' card-is-blocked' : ''), tabindex: '0', draggable: 'true', 'data-id': card.id, 'data-priority': card.priority,
+      'data-card-color': R.cardColor(card, state.board) || null, 'aria-keyshortcuts': 'Enter Alt+ArrowLeft Alt+ArrowRight Alt+ArrowUp Alt+ArrowDown Delete' },
+      el('span', { class: 'card-head' },
+        mark ? el('span', { class: 'card-priority', 'data-priority': card.priority, title: t('Priorität: {prioritaet}', { prioritaet: D.priorityName(card.priority) }), 'aria-label': t('Priorität: {prioritaet}', { prioritaet: D.priorityName(card.priority) }), text: mark }) : null,
+        el('span', { class: 'card-title', text: card.title })),
       text ? el('span', { class: 'card-text', text }) : null,
       meta.length ? el('span', { class: 'card-meta' }, meta) : null);
 

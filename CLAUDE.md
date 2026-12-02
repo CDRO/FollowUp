@@ -2,7 +2,7 @@
 
 FollowUp is a Kanban task tool on the technical setup of SteeringBoard and NoNotes: no server, no installation, one local HTML
 page, **one board per SQLite file**, plain HTML/CSS/JS, offline. `docs/ARCHITECTURE.md` and `docs/BACKEND.md` describe the
-product as built; `docs/plan/README.md` says where it stands, what comes next and which decisions were taken.
+product as built (`docs/PLUGINS.md`: plugins and themes; `docs/AGENTS.md`: agents); `docs/plan/README.md` says where it stands, what comes next and which decisions were taken.
 
 ## Hard rules
 
@@ -29,6 +29,8 @@ product as built; `docs/plan/README.md` says where it stands, what comes next an
 10. Agents never get around the rules of the board. What an agent may not do is refused in `packages/data/db.js` (`isAgent`,
     `humansOnly`), not in the tool catalog; a function that moves cards between lanes or changes contracts, limits or structure
     needs that check and a test with the agent backend. Tool names, descriptions and error texts for agents are English.
+11. Colours are identifiers in the data and tokens in the stylesheet: no colour values in `board-view.js` or the dialogs. A new
+    card colour, accent or theme must pass the contrast tests in `test/core.cjs`; a theme never loads anything from the network.
 
 ## Commands
 

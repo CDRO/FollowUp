@@ -36,14 +36,16 @@ unterteilte Spalte trägt selbst keine Karten; ihre Limite gilt für beide Unter
 
 ### Board
 
-- `getBoard()` → `{ id, name, schema, wipMode, structureFrom, structureAt, people: [{ id, name, position, initials }], swimlanes: [{ id, name, position }], columns: [{ id, parentId, name, position, wipLimit, isDone, count, wipState, contract, cards: [{ id, columnId, position, title, description, checklist: { total, done }, dueDate, swimlaneId, people: [id…], createdAt, updatedAt }], subs: [] }] }`.
+- `getBoard()` → `{ id, name, schema, wipMode, accent, cardColors, personWip, agingDays, swimlanesOn, structureFrom, structureAt, people: [{ id, name, position, initials, color, load, overloaded }], swimlanes: [{ id, name, position, color, wipLimit, ignoresWip, dueWarnDays, contract, count, wipState }], columns: [{ id, parentId, name, position, wipLimit, isDone, color, count, counted, wipState, contract, cards: [{ id, columnId, position, title, description, checklist: { total, done }, dueDate, swimlaneId, people: [id…], priority, blocked, color, enteredAt, age, aging, createdAt, updatedAt }], subs: [] }] }`.
+  `priority` ist `critical`, `high`, `normal` oder `low`; `blocked` ist `null` (nicht blockiert) oder der Grund (auch leer); `color` einer Karte eine der 16 Farben (`FollowUpRules.CARD_COLORS`) oder `null`, die einer Spalte oder Bahn eine der acht Hauptfarben (`FollowUpRules.ACCENTS`) oder `null`; welche Farbe eine Karte zeigt, gibt `FollowUpRules.cardColor(card, board)` nach `cardColors`. `age` sind die Tage seit `enteredAt` (dem Wechsel in ihre Spalte), `aging` ist `true` ab `agingDays`, für Karten in Arbeit. `counted` einer Spalte sind ihre Karten ohne die der Bahnen mit `ignoresWip`; dagegen rechnet `wipState`. `count` einer Bahn und `load` einer Person zählen die Karten **in Arbeit**: in allen Spalten ausser der ersten und den Erledigt-Spalten; `overloaded` heisst über `personWip`.
   `contract` ist `{ rules, confirm }` oder `null`; `checklist` zählt die Punkte `- [ ] …` der Beschreibung (`FollowUpRules.checklist`).
   `subs` ist leer oder nennt die zwei Unterstatus in derselben Form (mit `parentId`, eigenen `cards`, `isDone` der Spalte); eine
-  unterteilte Spalte hat `cards: []`, ihr `count` ist die Summe. `wipState` gegen `count`: `none` (keine Limite), `ok`, `full`
+  unterteilte Spalte hat `cards: []`, ihr `count` ist die Summe. `wipState` gegen `counted`: `none` (keine Limite), `ok`, `full`
   (genau erreicht), `over`.
 - `setBoardName(name)` → der bereinigte Name (leer ist erlaubt: «Unbenanntes Board»).
 - `setWipMode(mode)` – `warn` (hinweisen: eine überfüllte Spalte wird rot) oder `block` (durchsetzen: in eine volle Spalte kommt
   keine Karte). Sonst `INVALID_WIP_MODE`.
+- `setBoardSettings({ accent, cardColors, personWip, agingDays, swimlanesOn })` → `{ accent, cardColors, personWip, agingDays, swimlanesOn }`; nur die genannten Felder. `swimlanesOn: false` schaltet die Bahnen quer aus: Zuteilung, Regeln und Limiten der Bahnen bleiben gespeichert, gelten aber nicht (kein Vertrag einer Bahn, kein `SWIMLANE_WIP`, `ignoresWip` wirkt nicht), bis sie wieder eingeschaltet sind; `getBoard` nennt `swimlanesOn`. `accent`: Hauptfarbe des Boards (eine der `ACCENTS`), `cardColors`: wonach Karten eingefärbt werden (`manual`, `swimlane`, `priority`, `person`), `personWip`: höchstens so viele Karten in Arbeit je Person (oder `null`), `agingDays`: ab so vielen Tagen in einer Spalte gilt eine Karte als liegengeblieben (oder `null`). `INVALID_COLOR`, `INVALID_NUMBER`.
 - `counts()` → `{ columns, cards }` (`columns` ohne Unterstatus).
 
 ### Spalten
@@ -61,28 +63,38 @@ unterteilte Spalte trägt selbst keine Karten; ihre Limite gilt für beide Unter
   kommen in den linken. `ALREADY_SPLIT`, `SUB_NOT_SPLITTABLE`, `NAME_REQUIRED`, `INVALID_WIP`.
 - `unsplitColumn(id)` → die Spalte ohne Unterstatus. Die Karten beider liegen wieder in der Spalte, die des linken zuerst.
   `NOT_SPLIT`.
+- `sortColumnByPriority(id)` → die Spalte. Ordnet die Karten einer Bahn (Spalte oder Unterstatus) nach Priorität, die dringendsten zuoberst; gleiche bleiben in ihrer Reihenfolge. `COLUMN_IS_SPLIT`.
 - `setContract(id, { rules, confirm })` → die Spalte. Setzt den **Vertrag zum Übergang** einer Bahn (Spalte oder Unterstatus):
   `rules` sind Regeln, die FollowUp prüft (`description`: die Karte hat eine Beschreibung; `checklist`: sie hat eine Checkliste;
-  `checklist_done`: alle Punkte der Checkliste sind erledigt), `confirm` sind bis zu 20 freie Punkte, die die Person beim
+  `checklist_done`: alle Punkte der Checkliste sind erledigt; `min_people` mit `n`: mindestens so viele Personen sind zugeteilt;
+  `due_set`: die Karte hat einen Termin; `due_not_past`: er liegt nicht in der Vergangenheit; `due_min_days` mit `n`: er liegt
+  mindestens so viele Tage voraus; `min_priority` mit `priority`: die Priorität ist mindestens diese; `no_skip`: die Karte
+  überspringt keine Bahn; `no_backward`: sie geht nicht zurück nach links). Eine Regel ist ihr Name oder `{ rule, n, priority }`. `confirm` sind bis zu 20 freie Punkte, die die Person beim
   Verschieben bestätigt. `null` oder ein leerer Vertrag nimmt ihn weg. Eine unterteilte Spalte trägt keinen (`COLUMN_IS_SPLIT`);
   beim Unterteilen geht der Vertrag an den linken Unterstatus, beim Aufheben kommt dessen Vertrag zurück.
 
 ### Karten
 
-- `createCard(columnId, { title, description, dueDate, swimlaneId, people })` → die Karte, zuunterst; `columnId` ist eine Bahn (sonst `COLUMN_IS_SPLIT`).
+- `createCard(columnId, { title, description, dueDate, swimlaneId, people, priority, color, blocked })` → die Karte, zuunterst; `columnId` ist eine Bahn (sonst `COLUMN_IS_SPLIT`).
   `TITLE_REQUIRED`, `COLUMN_NOT_FOUND`; im Modus `block` `WIP_LIMIT`, wenn die Bahn voll ist oder, bei einem Unterstatus, seine
-  Spalte über beide zusammen.
-- `updateCard(id, { title, description, dueDate, swimlaneId, people })` – nur die genannten Felder: `dueDate` ist `JJJJ-MM-TT`
+  Spalte über beide zusammen; ebenso `SWIMLANE_WIP` und `PERSON_WIP`. `INVALID_PRIORITY`, `INVALID_COLOR`. Ein Vertrag gilt
+  beim Anlegen nicht (für einen Agenten schon, siehe unten).
+- `updateCard(id, { title, description, dueDate, swimlaneId, people, priority, color, blocked })` – nur die genannten Felder: `blocked` ist der Grund (Text, auch leer, oder `true`) oder `null`/`false`; `dueDate` ist `JJJJ-MM-TT`
   oder `null` (`INVALID_DATE`), `swimlaneId` eine Bahn oder `null` (`SWIMLANE_NOT_FOUND`), `people` ersetzt die Zuteilung
-  (`PERSON_NOT_FOUND`). `CARD_NOT_FOUND`, `TITLE_REQUIRED`.
+  (`PERSON_NOT_FOUND`). `CARD_NOT_FOUND`, `TITLE_REQUIRED`, `INVALID_PRIORITY`, `INVALID_COLOR`. Wechselt die Karte die Bahn quer,
+  muss sie deren Vertrag erfüllen (`CONTRACT_…`, mit `confirmed: true` für Punkte zum Bestätigen); im Modus `block` gelten
+  `WIP_LIMIT` (wenn sie dadurch gegen die Limite der Spalte zählt), `SWIMLANE_WIP` und, auch beim Zuteilen einer Person, `PERSON_WIP`.
 - `moveCard(id, columnId, index, options)` – in die Spalte. `options.swimlaneId` nennt die Bahn quer, in die sie kommt (`null`:
   ohne Bahn; fehlt die Angabe, bleibt sie in ihrer). Die Stelle: `options.beforeId` (vor diese Karte der Zielspalte), sonst
   `index` unter den Karten der Zielspalte in derselben Bahn (gezählt ohne die Karte selbst), ohne beides ans Ende ihrer Bahn.
   Im Modus `block` lehnt eine volle andere Bahn ab (`WIP_LIMIT`), ebenso die volle Spalte eines Unterstatus – ausser die Karte
-  kommt aus deren anderem Unterstatus. Innerhalb derselben Bahn gilt die Limite nicht.
+  kommt aus deren anderem Unterstatus. Innerhalb derselben Bahn gilt die Limite nicht. Karten einer Bahn quer mit `ignoresWip`
+  zählen nicht und werden nie von `WIP_LIMIT` abgelehnt. Ebenfalls im Modus `block`: `SWIMLANE_WIP`, wenn die Bahn quer ihre
+  Limite der Karten in Arbeit erreicht hat und die Karte neu in Arbeit kommt, und `PERSON_WIP`, wenn eine ihrer Personen dadurch
+  über `personWip` käme.
 - `deleteCard(id)` → `{ deleted }`.
-- `checkMove(id, columnId)` → `{ needed, column, auto: [{ rule, ok }], confirm: [Text…], ok }`. Was der Vertrag der Bahn
-  `columnId` von dieser Karte verlangt, ohne etwas zu ändern. `needed` ist `false`, wenn die Bahn keinen Vertrag hat oder die
+- `checkMove(id, columnId, { swimlaneId })` → `{ needed, column, swimlane, auto: [{ rule, ok, n?, priority?, swimlane? }], confirm: [Text…], ok }`. Was der Vertrag der Bahn
+  `columnId` und der Vertrag der Bahn quer (`swimlaneId`; ohne Angabe die der Karte) von dieser Karte verlangen, ohne etwas zu ändern. Regeln der Bahn quer tragen `swimlane` (ihren Namen). `needed` ist `false`, wenn kein Vertrag gilt oder die
   Karte schon dort liegt; `ok`, wenn alle geprüften Regeln erfüllt sind.
 
 ### Personen
@@ -93,11 +105,12 @@ unterteilte Spalte trägt selbst keine Karten; ihre Limite gilt für beide Unter
 
 ### Bahnen (Swimlanes)
 
-Bahnen sind Zeilen quer über alle Spalten; jede Karte liegt in einer Bahn oder in keiner. Limiten zählen je Spalte über alle Bahnen.
+Bahnen sind Zeilen quer über alle Spalten; jede Karte liegt in einer Bahn oder in keiner. Limiten der Spalten zählen je Spalte über alle Bahnen (ausser denen mit `ignoresWip`). Eine Bahn ist eine Serviceklasse: Sie kann eine Farbe, eine eigene Limite und einen eigenen Vertrag tragen.
 Bahnen gehören nicht zur Struktur (`getStructure` nennt sie nicht).
 
-- `createSwimlane({ name })` → `{ id, name, position }`, zuunterst. `NAME_REQUIRED`.
-- `updateSwimlane(id, { name })` → die Bahn. `SWIMLANE_NOT_FOUND`, `NAME_REQUIRED`.
+- `createSwimlane({ name, color })` → die Bahn (wie in `getBoard`), zuunterst. `NAME_REQUIRED`, `INVALID_COLOR`.
+- `updateSwimlane(id, { name, color, wipLimit, ignoresWip, dueWarnDays })` → die Bahn; nur die genannten Felder. `wipLimit`: höchstens so viele Karten dieser Bahn in Arbeit (oder `null`); `ignoresWip`: ihre Karten zählen nicht gegen die Limiten der Spalten (Expedite); `dueWarnDays`: so viele Tage vor dem Termin gilt er als «bald» (Vorgabe 7). `SWIMLANE_NOT_FOUND`, `NAME_REQUIRED`, `INVALID_COLOR`, `INVALID_WIP`, `INVALID_NUMBER`.
+- `setSwimlaneContract(id, { rules, confirm, confirmFrom })` → die Bahn. Der **Vertrag der Bahn** gilt zusätzlich zum Vertrag der Spalte für die Karten dieser Bahn. Regeln wie bei `setContract`, jede mit `from` (Kennung einer Bahn von links nach rechts oder `null`): Die Regel gilt, wenn das Ziel diese Spalte oder eine rechts davon ist (`null`: überall). `confirmFrom` dasselbe für die Punkte zum Bestätigen. Geprüft wird, wenn die Karte die Spalte oder die Bahn quer wechselt. `null` nimmt ihn weg.
 - `moveSwimlane(id, index)` – an die Stelle `index` (0 = zuoberst).
 - `deleteSwimlane(id)` → `{ deleted, cards }`. Ihre Karten bleiben in ihren Spalten, ohne Bahn.
 
@@ -111,13 +124,16 @@ Jede ändernde Methode schreibt, was sie geändert hat. `action` und `data`: `ca
 `card.people` `{ added, removed }`, `card.delete` `{ column }`, `column.create` `{ name }`, `column.rename` `{ from, to }`,
 `column.wip` `{ name, from, to }`, `column.split` `{ name, subs }`, `column.unsplit` `{ name }`, `column.delete` `{ name, moved, to }`,
 `column.contract` / `column.contract.remove` `{ name }`, `structure.apply` `{ from, columns, moved }`, `swimlane.create` /
-`swimlane.delete` `{ name }`. Umordnen innerhalb einer Spalte steht nicht im Verlauf. `author` ist «Dein Name» des Browsers
+`swimlane.delete` `{ name }`, `card.priority` `{ from, to }`, `card.blocked` `{ reason }`, `card.unblocked`, `column.sort` `{ name }`,
+`swimlanes.off` / `swimlanes.on`, `swimlane.wip` `{ name, from, to }`, `swimlane.contract` / `swimlane.contract.remove` `{ name }`. Umordnen innerhalb einer Spalte steht nicht im Verlauf. `author` ist «Dein Name» des Browsers
 (`shell.setAuthor`); den Satz dazu bildet die Oberfläche in ihrer Sprache.
 
 **Verträge beim Verschieben:** `moveCard(id, columnId, index, { confirmed: true })` – kommt die Karte aus einer anderen Bahn und
 hat das Ziel einen Vertrag, müssen die geprüften Regeln erfüllt sein (`CONTRACT_DESCRIPTION`, `CONTRACT_CHECKLIST`,
-`CONTRACT_CHECKLIST_DONE`) und, wo der Vertrag Punkte zum Bestätigen hat, `confirmed: true` mitkommen (`CONTRACT_CONFIRM`). Die
-Limite wird vor dem Vertrag geprüft. Für `createCard`, `deleteColumn`, `splitColumn` und `applyStructure` gilt kein Vertrag.
+`CONTRACT_CHECKLIST_DONE`, `CONTRACT_PEOPLE`, `CONTRACT_DUE`, `CONTRACT_DUE_PAST`, `CONTRACT_DUE_DAYS`, `CONTRACT_PRIORITY`,
+`CONTRACT_NO_SKIP`, `CONTRACT_NO_BACKWARD`) und, wo der Vertrag Punkte zum Bestätigen hat, `confirmed: true` mitkommen (`CONTRACT_CONFIRM`). Die
+Limite wird vor dem Vertrag geprüft. Dazu kommt der Vertrag der Bahn quer (`setSwimlaneContract`); verlangt allein er etwas,
+nennt `params.spalte` die Bahn quer. Für `createCard`, `deleteColumn`, `splitColumn` und `applyStructure` gilt kein Vertrag.
 
 ### Struktur
 
@@ -161,6 +177,18 @@ Karten kommen nicht mit. Vorschlag, Prüfung und Vorschau der Zuordnung sind rei
 | `CONTRACT_CHECKLIST` | Vertrag der Zielspalte: die Karte braucht eine Checkliste (`params.spalte`). |
 | `CONTRACT_CHECKLIST_DONE` | Vertrag der Zielspalte: nicht alle Punkte der Checkliste sind erledigt (`params.spalte`). |
 | `CONTRACT_CONFIRM` | Vertrag der Zielspalte: seine Punkte sind nicht bestätigt (`params.spalte`). |
+| `CONTRACT_PEOPLE` | Vertrag: der Karte sind zu wenige Personen zugeteilt (`params.spalte`, `params.n`). |
+| `CONTRACT_DUE` | Vertrag: die Karte braucht einen Termin (`params.spalte`). |
+| `CONTRACT_DUE_PAST` | Vertrag: der Termin liegt in der Vergangenheit (`params.spalte`). |
+| `CONTRACT_DUE_DAYS` | Vertrag: der Termin liegt nicht weit genug voraus (`params.spalte`, `params.n`). |
+| `CONTRACT_PRIORITY` | Vertrag: die Priorität der Karte ist zu tief (`params.spalte`, `params.prioritaet`). |
+| `CONTRACT_NO_SKIP` | Vertrag: die Karte würde eine Bahn überspringen (`params.spalte`). |
+| `CONTRACT_NO_BACKWARD` | Vertrag: die Karte ginge zurück nach links (`params.spalte`). |
+| `SWIMLANE_WIP` | Die Bahn quer hat ihre Limite der Karten in Arbeit erreicht, die Limiten werden durchgesetzt (`params.bahn`, `params.limite`). |
+| `PERSON_WIP` | Eine Person käme über die Limite je Person, die Limiten werden durchgesetzt (`params.person`, `params.limite`). |
+| `INVALID_PRIORITY` | Die Priorität ist keine der vier Stufen. |
+| `INVALID_COLOR` | Die Farbe gibt es nicht (oder `cardColors` ist unbekannt). |
+| `INVALID_NUMBER` | Erwartet ist eine ganze Zahl ab 1 oder nichts. |
 | `INVALID_DATE` | Der Termin ist kein Datum `JJJJ-MM-TT`. |
 | `PERSON_NOT_FOUND` | Die Person gibt es nicht (mehr). |
 | `SWIMLANE_NOT_FOUND` | Die Bahn gibt es nicht (mehr). |
@@ -181,8 +209,13 @@ Karten kommen nicht mit. Vorschlag, Prüfung und Vorschau der Zuordnung sind rei
 - `moveCard` in eine Bahn, deren Vertrag Punkte zum Bestätigen hat, wird immer abgelehnt (`CONTRACT_AGENT`), auch mit
   `{ confirmed: true }`; die geprüften Regeln gelten wie für Menschen.
 - `createCard` in einer Bahn mit Vertrag wird abgelehnt (`CONTRACT_AGENT_CREATE`).
-- `setContract`, `setWipMode`, `splitColumn`, `unsplitColumn`, `deleteColumn`, `applyStructure` und `updateColumn` mit einer
-  anderen Limite werden abgelehnt (`AGENT_NOT_ALLOWED`).
+- `setContract`, `setSwimlaneContract`, `setWipMode`, `setBoardSettings`, `splitColumn`, `unsplitColumn`, `deleteColumn`,
+  `deleteSwimlane`, `applyStructure`, `updateColumn` mit einer anderen Limite und `updateSwimlane` mit anderen Limiten
+  (`wipLimit`, `ignoresWip`, `dueWarnDays`) werden abgelehnt (`AGENT_NOT_ALLOWED`).
+- Die Regeln der Bahn quer gelten für ihn wie die der Spalte; `createCard` wird auch abgelehnt (`CONTRACT_AGENT_CREATE`), wenn
+  für die neue Karte an dieser Stelle der Vertrag ihrer Bahn quer gilt. Eine Karte aus einer Bahn quer mit
+  Vertrag herausnehmen (`moveCard` oder `updateCard` mit anderer `swimlaneId`) wird abgelehnt (`AGENT_NOT_ALLOWED`): die Bahn
+  ist die Serviceklasse der Karte, und wer sie wechselt, wählt die Regeln.
 - Im Verlauf steht `actor.name` als Autor.
 
 ## Die Hülle

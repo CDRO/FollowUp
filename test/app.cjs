@@ -1077,8 +1077,8 @@ section('Drucken und Export', async () => {
   assert.equal(csv.charCodeAt(0), 0xFEFF);
   const rows = csv.slice(1).split('\r\n').filter(Boolean);
   assert.equal(rows.length, 4);
-  assert.equal(rows[0], 'Karte;Spalte;Unterstatus;Bahn;Termin;Personen;Checkliste erledigt;Checkliste Punkte;Beschreibung;Angelegt;Geändert');
-  assert.ok(csv.includes(`Offerte;Zu erledigen;;;${YESTERDAY};Anna Keller;1;2;"## Preise`), csv);
+  assert.equal(rows[0], 'Karte;Spalte;Unterstatus;Bahn;Priorität;Blockiert;Termin;Personen;Checkliste erledigt;Checkliste Punkte;Beschreibung;Angelegt;Geändert');
+  assert.ok(csv.includes(`Offerte;Zu erledigen;;;Normal;;${YESTERDAY};Anna Keller;1;2;"## Preise`), csv);
   await s.close();
 });
 
@@ -1179,6 +1179,291 @@ section('WebMCP: der Agent des Browsers arbeitet auf dem Board, Verträge gelten
   await page.reload();
   await ready(page);
   assert.deepEqual(await short(page), { 'Zu erledigen': [], 'In Arbeit': [], 'Erledigt': ['Vom Agenten'] });
+  await s.close();
+});
+
+// ---------- v0.6.0 ----------
+
+const rgb = hex => { const n = parseInt(hex.slice(1), 16); return `rgb(${n >> 16}, ${(n >> 8) & 255}, ${n & 255})`; };
+/** Kontrast (WCAG) zwischen Schrift und Grund eines Elements, wie der Browser sie zeichnet. grund: Selektor des Elements mit der Fläche. */
+const contrastOf = (locator, ground) => locator.evaluate((node, groundSel) => {
+  const parse = s => s.match(/[\d.]+/g).slice(0, 3).map(Number);
+  const lum = c => { const [r, g, b] = c.map(v => { const x = v / 255; return x <= 0.03928 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4); }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+  const probe = document.createElement('canvas').getContext('2d');
+  const solid = css => { probe.fillStyle = '#000'; probe.fillStyle = css; probe.fillRect(0, 0, 1, 1); return [...probe.getImageData(0, 0, 1, 1).data].slice(0, 3); }; // rechnet color-mix aus
+  const a = lum(solid(getComputedStyle(node).color)), b = lum(solid(getComputedStyle(node.closest(groundSel)).backgroundColor));
+  void parse;
+  return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+}, ground);
+
+section('Prioritäten, Blockiert und Farben: auf der Karte, im Filter, in den Einstellungen', async () => {
+  const s = await open();
+  const { page } = s;
+  await page.click('#emptySimpleBtn');
+  for (const t of ['eins', 'zwei', 'drei']) await addCard(page, 'Zu erledigen', t);
+  assert.equal(await card(page, 'eins').getAttribute('data-priority'), 'normal');
+  assert.equal(await card(page, 'eins').locator('.card-priority').count(), 0, 'Normal bleibt ohne Zeichen');
+
+  // im Dialog der Karte: Priorität, blockiert mit Grund, Farbe
+  await card(page, 'drei').click();
+  let d = dialog(page);
+  await d.locator('.nn-editor').waitFor();
+  await d.locator('select[name=priority]').selectOption('critical');
+  await d.locator('input[name=blocked]').check();
+  await d.locator('input[name=blockedReason]').fill('wartet auf Lieferant');
+  assert.equal(await d.locator('.swatches[data-kind=card] .swatch').count(), 17, 'sechzehn Farben und «keine»');
+  await d.locator('.swatch[data-card-color=rot] input').check({ force: true });
+  await d.locator('.nn-editor textarea').first().fill('Text, der auf der farbigen Karte lesbar bleiben muss.');
+  await d.locator('button[type=submit]').click();
+  await page.locator('dialog[open].card-dialog').waitFor({ state: 'detached' });
+  const c = card(page, 'drei');
+  assert.deepEqual([await c.getAttribute('data-priority'), await c.getAttribute('data-card-color')], ['critical', 'rot']);
+  assert.equal(await c.locator('.card-priority').textContent(), '▲▲');
+  assert.equal(await c.locator('.card-priority').getAttribute('title'), 'Priorität: Kritisch');
+  assert.equal(await c.locator('.card-blocked').textContent(), 'Blockiert: wartet auf Lieferant');
+  assert.equal(await c.evaluate(n => getComputedStyle(n).backgroundColor), rgb('#fad6d6'));
+  for (const part of ['.card-title', '.card-text']) assert.ok(await contrastOf(c.locator(part), '.card') >= 4.5, `${part} ist auf der farbigen Karte lesbar`);
+  await editPriority(page, 'zwei', 'high');
+  await editPriority(page, 'eins', 'low');
+  assert.deepEqual(await page.locator('.card-priority').allTextContents(), ['▽', '▲', '▲▲']);
+
+  // nach Priorität ordnen
+  await columnMenu(page, 'Zu erledigen', 'Nach Priorität ordnen');
+  await page.waitForFunction(() => document.querySelector('.card .card-title').textContent === 'drei');
+  assert.deepEqual(await short(page), { 'Zu erledigen': ['drei', 'zwei', 'eins'], 'In Arbeit': [], 'Erledigt': [] });
+
+  // Filter: Priorität und «nur blockierte»
+  await page.selectOption('#filterPriority', 'high');
+  await page.waitForFunction(() => document.querySelectorAll('.card').length === 1);
+  assert.equal(await page.locator('#filterCount').textContent(), '1 von 3 Karten');
+  await page.click('#filterResetBtn');
+  await page.check('#filterBlocked');
+  await page.waitForFunction(() => document.querySelectorAll('.card').length === 1);
+  assert.deepEqual(await page.locator('.card-title').allTextContents(), ['drei']);
+  await page.click('#filterResetBtn');
+  await page.waitForFunction(() => document.querySelectorAll('.card').length === 3);
+
+  // Board-Einstellungen: Hauptfarbe und «Karten einfärben nach Priorität»
+  await page.click('#boardNameBtn');
+  d = dialog(page);
+  await d.locator('.swatch[data-color=teal] input').check({ force: true });
+  await d.locator('select[name=cardColors]').selectOption('priority');
+  await d.locator('button[type=submit]').click();
+  await page.waitForFunction(() => getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() === '#0f766e');
+  assert.equal(await page.locator('#addColumnBtn').evaluate(n => getComputedStyle(n).backgroundColor), rgb('#0f766e'));
+  assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('.card')].map(n => n.dataset.cardColor || '')), ['rot', 'orange', 'grau']);
+
+  // eine Spalte bekommt eine Farbe
+  await columnMenu(page, 'In Arbeit', 'Bearbeiten');
+  d = dialog(page);
+  await d.locator('.swatch[data-color=violet] input').check({ force: true });
+  await d.locator('button[type=submit]').click();
+  await page.locator('.column[data-color=violet]').waitFor();
+  assert.equal(await column(page, 'In Arbeit').locator('.column-name').evaluate(n => getComputedStyle(n).color), rgb('#7c3aed'));
+
+  // bleibt nach dem Neuladen; der Verlauf nennt es
+  await saved(page);
+  await page.reload();
+  await ready(page);
+  assert.equal(await card(page, 'drei').locator('.card-blocked').textContent(), 'Blockiert: wartet auf Lieferant');
+  assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()), '#0f766e');
+  await menu(page, 'historyBtn');
+  const texts = await dialog(page).locator('.history-what').allTextContents();
+  for (const t of ['blockiert: wartet auf Lieferant', 'Priorität geändert von «Normal» auf «Kritisch»', '«Zu erledigen» nach Priorität geordnet']) assert.ok(texts.some(x => x.includes(t)), `Verlauf: ${t}\n${texts.join('\n')}`);
+  await s.close();
+});
+
+async function editPriority(page, title, value) {
+  await card(page, title).click();
+  const d = dialog(page);
+  await d.locator('.nn-editor').waitFor();
+  await d.locator('select[name=priority]').selectOption(value);
+  await d.locator('button[type=submit]').click();
+  await page.locator('dialog[open].card-dialog').waitFor({ state: 'detached' });
+}
+
+section('Bahnen: Regeln und Limiten je Bahn, Bahnen ausschalten', async () => {
+  const s = await open();
+  const { page } = s;
+  await page.click('#emptySimpleBtn');
+  await closeDialog(await manage(page, 'peopleBtn', ['Anna Keller', 'Beat Meier']));
+  let d = await manage(page, 'swimlanesBtn', ['Expedite', 'Fixer Termin']);
+  assert.equal(await d.locator('input[name=swimlanesOn]').isChecked(), true);
+
+  // Expedite: rot, höchstens eine Karte in Arbeit, ab «In Arbeit» mindestens zwei Personen
+  await d.locator('.manage-list li').nth(0).locator('button', { hasText: 'Farbe, Limiten, Regeln' }).click();
+  let e = page.locator('dialog[open].swimlane-dialog');
+  await e.locator('.swatch[data-color=red] input').check({ force: true });
+  await e.locator('input[name=wip]').fill('1');
+  await e.locator('input[name=ignoresWip]').check();
+  await e.locator('input[name=rule][value=min_people]').check();
+  await e.locator('input[name=n-min_people]').fill('2');
+  await e.locator('select[name=from-min_people]').selectOption({ label: 'ab «In Arbeit»' });
+  await e.locator('button[type=submit]').click();
+  await e.waitFor({ state: 'detached' });
+  // Fixer Termin: ab «In Arbeit» braucht die Karte einen Termin
+  await d.locator('.manage-list li').nth(1).locator('button', { hasText: 'Farbe, Limiten, Regeln' }).click();
+  e = page.locator('dialog[open].swimlane-dialog');
+  await e.locator('input[name=rule][value=due_set]').check();
+  await e.locator('select[name=from-due_set]').selectOption({ label: 'ab «In Arbeit»' });
+  await e.locator('button[type=submit]').click();
+  await e.waitFor({ state: 'detached' });
+  await closeDialog(d);
+  await page.locator('.board-lanes').waitFor();
+
+  const lanes = await page.evaluate(() => [...document.querySelectorAll('.swimlane-title')].map(x => x.dataset.swimlane));
+  const title = i => page.locator(`.swimlane-title[data-swimlane="${lanes[i]}"]`);
+  const cell = (col, i) => column(page, col).locator(`[data-swimlane="${lanes[i]}"]`);
+  assert.equal(await title(0).getAttribute('data-color'), 'red');
+  assert.equal(await title(0).locator('.swimlane-wip').textContent(), '0 / 1');
+  assert.equal(await title(0).locator('.swimlane-flag').textContent(), 'ohne Spaltenlimite');
+  assert.equal(await title(0).locator('.contract-mark').getAttribute('title'), 'Regeln der Bahn: Mindestens 2 Personen sind zugeteilt (ab «In Arbeit»)');
+  assert.equal(await title(1).locator('.contract-mark').getAttribute('title'), 'Regeln der Bahn: Die Karte hat einen Termin (ab «In Arbeit»)');
+  assert.ok(await contrastOf(title(0).locator('.swimlane-name'), '.swimlane-title') >= 4.5, 'der Name der farbigen Bahn ist lesbar');
+
+  const add = async (i, text) => {
+    const input = cell('Zu erledigen', i).locator('.add-card input');
+    await input.fill(text);
+    await input.press('Enter');
+    await card(page, text).waitFor();
+  };
+  await add(0, 'Server');
+  await add(1, 'Messe');
+  const refused = async (text, why) => {
+    await card(page, text).focus();
+    await page.keyboard.press('Alt+ArrowRight');
+    await page.waitForFunction(w => document.getElementById('status').textContent === w, why);
+    assert.equal(await cell('Zu erledigen', text === 'Server' ? 0 : 1).locator('.card', { hasText: text }).count(), 1, 'die Karte bleibt, wo sie ist');
+  };
+  await refused('Server', 'Vertrag von «Expedite»: Der Karte müssen mindestens 2 Personen zugeteilt sein.');
+  await refused('Messe', 'Vertrag von «Fixer Termin»: Die Karte braucht einen Termin.');
+  // erfüllt: dann geht es
+  await editCard(page, 'Server', { people: ['Anna Keller', 'Beat Meier'] });
+  await card(page, 'Server').focus();
+  await page.keyboard.press('Alt+ArrowRight');
+  await cell('In Arbeit', 0).locator('.card', { hasText: 'Server' }).waitFor();
+  assert.equal(await title(0).locator('.swimlane-wip').getAttribute('data-state'), 'full');
+  await editCard(page, 'Messe', { due: '2099-12-24' });
+  await card(page, 'Messe').focus();
+  await page.keyboard.press('Alt+ArrowRight');
+  await cell('In Arbeit', 1).locator('.card', { hasText: 'Messe' }).waitFor();
+  // die Bahn im Dialog wechseln heisst ihre Regeln erfüllen: die Meldung steht im Dialog, die Karte bleibt
+  await card(page, 'Messe').click();
+  d = dialog(page);
+  await d.locator('.nn-editor').waitFor();
+  await d.locator('select[name=swimlane]').selectOption({ label: 'Expedite' });
+  await d.locator('button[type=submit]').click();
+  await d.locator('.form-error', { hasText: 'mindestens 2 Personen' }).waitFor();
+  await d.locator('button', { hasText: 'Abbrechen' }).click();
+  await dialog(page).locator('button', { hasText: 'Verwerfen' }).click();
+  await page.locator('dialog[open]').waitFor({ state: 'detached' });
+  await cell('In Arbeit', 1).locator('.card', { hasText: 'Messe' }).waitFor();
+  // der Klick auf § öffnet die Regeln der Bahn
+  await title(0).locator('.contract-mark').click();
+  e = page.locator('dialog[open].swimlane-dialog');
+  assert.equal(await e.locator('input[name=n-min_people]').inputValue(), '2');
+  assert.equal(await e.locator('input[name=rule][value=min_people]').isChecked(), true);
+  await e.locator('button', { hasText: 'Abbrechen' }).click();
+
+  // Bahnen ausschalten: eine einzige Zeile, kein Feld «Bahn», keine Regeln; wieder ein: alles wie zuvor
+  await menu(page, 'swimlanesBtn');
+  d = dialog(page);
+  await d.locator('input[name=swimlanesOn]').uncheck();
+  await closeDialog(d);
+  await page.locator('.board-lanes').waitFor({ state: 'detached' });
+  assert.equal(await page.locator('.swimlane-title').count(), 0);
+  assert.deepEqual(await short(page), { 'Zu erledigen': [], 'In Arbeit': ['Server', 'Messe'], 'Erledigt': [] });
+  await addCard(page, 'Zu erledigen', 'frei');
+  await card(page, 'frei').click();
+  d = dialog(page);
+  await d.locator('.nn-editor').waitFor();
+  assert.equal(await d.locator('select[name=swimlane]').count(), 0);
+  await d.locator('button', { hasText: 'Abbrechen' }).click();
+  await menu(page, 'swimlanesBtn');
+  d = dialog(page);
+  assert.equal(await d.locator('input[name=swimlanesOn]').isChecked(), false);
+  assert.equal(await d.locator('.manage-list li').count(), 2, 'die Bahnen sind noch da');
+  await d.locator('input[name=swimlanesOn]').check();
+  await closeDialog(d);
+  await page.locator('.board-lanes').waitFor();
+  assert.equal(await cell('In Arbeit', 0).locator('.card', { hasText: 'Server' }).count(), 1, 'die Karten liegen wieder in ihren Bahnen');
+  assert.equal(await title(0).locator('.contract-mark').count(), 1);
+  await s.close();
+});
+
+section('Darstellung und Erweiterungen: Hell, Dunkel, Themes, ausschaltbar', async () => {
+  const s = await open();
+  const { page } = s;
+  await page.click('#emptySimpleBtn');
+  await addCard(page, 'Zu erledigen', 'eins');
+  const look = () => page.evaluate(() => ({ theme: document.documentElement.dataset.theme, id: document.documentElement.dataset.themeId || '',
+    bg: getComputedStyle(document.body).backgroundColor, board: getComputedStyle(document.getElementById('board')).backgroundImage, text: getComputedStyle(document.body).color }));
+  assert.deepEqual(await look(), { theme: 'light', id: '', bg: rgb('#f4f5f7'), board: 'none', text: rgb('#1c1e22') });
+  assert.deepEqual(await page.evaluate(() => FollowUpPlugins.all().map(p => [p.id, p.status])), [['themes', 'active']]);
+
+  // Dunkel: gilt sofort und bleibt nach dem Neuladen
+  await menu(page, 'appearanceBtn');
+  let d = dialog(page);
+  assert.equal(await d.locator('.theme-tile').count(), 25, '«Kein Theme» und 24 Themes');
+  await d.locator('input[name=themeMode][value=dark]').check();
+  assert.deepEqual(await look(), { theme: 'dark', id: '', bg: rgb('#101216'), board: 'none', text: rgb('#e7e9ee') });
+  assert.ok(await contrastOf(card(page, 'eins').locator('.card-title'), '.card') >= 4.5);
+  await closeDialog(d);
+  await saved(page);
+  await page.reload();
+  await ready(page);
+  assert.equal((await look()).theme, 'dark');
+
+  // ein Theme: Farben und Hintergrund des Boards; seine Fassung gilt
+  await menu(page, 'appearanceBtn');
+  d = dialog(page);
+  await d.locator('.theme-tile[data-theme-id=kork] input').check({ force: true });
+  let now = await look();
+  assert.deepEqual([now.theme, now.id], ['light', 'kork']);
+  assert.notEqual(now.board, 'none', 'das Theme legt einen Hintergrund hinter das Board');
+  assert.doesNotMatch(now.board, /url\("?https?:/, 'nichts aus dem Netz');
+  assert.notEqual(now.bg, rgb('#f4f5f7'));
+  assert.equal(await d.locator('input[name=themeMode][value=dark]').isDisabled(), true, 'das Theme bestimmt die Fassung');
+  assert.ok(await contrastOf(card(page, 'eins').locator('.card-title'), '.card') >= 4.5);
+  await d.locator('.theme-tile[data-theme-id=nordlicht] input').check({ force: true });
+  assert.deepEqual([(await look()).theme, (await look()).id], ['dark', 'nordlicht']);
+  await closeDialog(d);
+  await page.reload();
+  await ready(page);
+  await page.waitForFunction(() => document.documentElement.dataset.themeId === 'nordlicht');
+
+  // die Erweiterung ausschalten: die Themes sind weg, das Board hat wieder die gewählte Fassung
+  await menu(page, 'pluginsBtn');
+  d = dialog(page);
+  assert.equal(await d.locator('.plugin-name').textContent(), 'Themes 1.0.0');
+  await d.locator('input[data-plugin="themes.js"]').uncheck();
+  await page.waitForFunction(() => document.documentElement.dataset.themeId === '');
+  now = await look();
+  assert.deepEqual([now.theme, now.board], ['dark', 'none']);
+  await closeDialog(d);
+  await menu(page, 'appearanceBtn');
+  d = dialog(page);
+  assert.equal(await d.locator('.theme-tile').count(), 1);
+  assert.match(await d.locator('.theme-hint').textContent(), /Themes kommen aus der Erweiterung «Themes»/);
+  await d.locator('input[name=themeMode][value=light]').check();
+  await closeDialog(d);
+  await page.reload();
+  await ready(page);
+  assert.deepEqual(await page.evaluate(() => [FollowUpPlugins.all().length, FollowUpTheme.list().length, document.documentElement.dataset.theme]), [0, 0, 'light'], 'ausgeschaltet wird sie gar nicht geladen');
+  // wieder einschalten: ohne Neuladen sind die Themes zurück
+  await menu(page, 'pluginsBtn');
+  d = dialog(page);
+  await d.locator('input[data-plugin="themes.js"]').check();
+  await page.waitForFunction(() => FollowUpTheme.list().length === 24);
+  // eine Datei, die es nicht gibt, meldet sich als Fehler und stört nichts
+  await d.locator('input[type=text]').fill('gibt-es-nicht.js');
+  await d.locator('button', { hasText: 'Laden' }).click();
+  await d.locator('.form-error', { hasText: 'Datei nicht gefunden' }).waitFor();
+  await d.locator('input[data-plugin="gibt-es-nicht.js"]').click(); // ausschalten nimmt die kaputte Datei wieder aus der Liste
+  await d.locator('input[data-plugin="gibt-es-nicht.js"]').waitFor({ state: 'detached' });
+  assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('followup.plugins'))), ['themes.js']);
+  await closeDialog(d);
+  s.errors.length = 0; // der Browser meldet die fehlende Datei in der Konsole
   await s.close();
 });
 

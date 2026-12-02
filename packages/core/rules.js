@@ -7,7 +7,8 @@
   const WIP_MODES = ['warn', 'block']; // hinweisen | durchsetzen
   const NAME_MAX = 80;
   const TITLE_MAX = 300;
-  const STRUCTURE_FORMAT = 3; // 2: Spalten mit zwei Unterstatus (subs); 3: Verträge zum Übergang (contract)
+  const STRUCTURE_FORMAT = 3;
+  const STRUCTURE_FORMAT_3 = 3; // 2: Spalten mit zwei Unterstatus (subs); 3: Verträge zum Übergang (contract)
   const SUB_COUNT = 2;       // eine unterteilte Spalte hat genau zwei Unterstatus
 
   function fail(code, params) {
@@ -91,38 +92,136 @@
     return lines.join('\n');
   }
 
+  // ---------- Prioritäten, Farben ----------
+
+  /** Vier feste Stufen, die dringendste zuerst. */
+  const PRIORITIES = ['critical', 'high', 'normal', 'low'];
+  const PRIORITY_DEFAULT = 'normal';
+  const priorityRank = p => { const i = PRIORITIES.indexOf(p); return i < 0 ? PRIORITIES.indexOf(PRIORITY_DEFAULT) : i; };
+  function cleanPriority(value) {
+    if (value == null || value === '') return PRIORITY_DEFAULT;
+    if (!PRIORITIES.includes(value)) throw fail('INVALID_PRIORITY');
+    return value;
+  }
+
+  /** Hauptfarben (Board, Spalte, Bahn): die acht der Palette von NoNotes. */
+  const ACCENTS = ['blue', 'teal', 'green', 'yellow', 'orange', 'red', 'violet', 'gray'];
+  /** Kartenfarben: die 16 Hervorhebungsfarben des Editors (zarte Füllung, der Text behält seine Farbe: immer lesbar). */
+  const CARD_COLORS = ['rot', 'orange', 'bernstein', 'gelb', 'limette', 'gruen', 'smaragd', 'tuerkis', 'cyan', 'himmelblau', 'blau', 'indigo', 'violett', 'purpur', 'pink', 'grau'];
+  /** Wonach Karten gefärbt werden: von Hand, nach Bahn, nach Priorität, nach Person. */
+  const CARD_COLOR_MODES = ['manual', 'swimlane', 'priority', 'person'];
+  const ACCENT_TO_CARD = { blue: 'blau', teal: 'tuerkis', green: 'gruen', yellow: 'gelb', orange: 'orange', red: 'rot', violet: 'violett', gray: 'grau' };
+  const PRIORITY_COLOR = { critical: 'rot', high: 'orange', normal: null, low: 'grau' };
+
+  /** Farbe aus einer Liste oder null (keine). Anderes meldet INVALID_COLOR. */
+  function cleanColor(value, list) {
+    if (value == null || value === '') return null;
+    if (!list.includes(value)) throw fail('INVALID_COLOR');
+    return value;
+  }
+
+  /** Die Farbe einer Karte nach der Einstellung des Boards: card { color, swimlaneId, priority, people }, board { cardColors,
+   *  swimlanes, people }. Ergibt eine Kennung aus CARD_COLORS oder null. */
+  function cardColor(card, board) {
+    const mode = board.cardColors;
+    if (mode === 'swimlane') {
+      if (board.swimlanesOn === false) return null;
+      const lane = (board.swimlanes || []).find(s => s.id === card.swimlaneId);
+      return lane && lane.color ? ACCENT_TO_CARD[lane.color] : null;
+    }
+    if (mode === 'priority') return PRIORITY_COLOR[card.priority] || null;
+    if (mode === 'person') {
+      const first = (board.people || []).find(p => (card.people || []).includes(p.id));
+      return first ? first.color : null;
+    }
+    return card.color || null;
+  }
+
   // ---------- Vertrag zum Übergang: was eine Karte erfüllen muss, um in eine Spalte zu kommen ----------
 
-  /** Regeln, die FollowUp selbst prüft, in fester Reihenfolge. */
-  const CONTRACT_RULES = ['description', 'checklist', 'checklist_done'];
+  /** Regeln, die FollowUp selbst prüft, in fester Reihenfolge. min_people und due_min_days tragen eine Zahl n, min_priority
+   *  eine Priorität. Im Vertrag einer Bahn (quer) kann jede Regel «gilt ab Spalte» tragen (from: Kennung der Spalte). */
+  const CONTRACT_RULES = ['description', 'checklist', 'checklist_done', 'min_people', 'due_set', 'due_not_past', 'due_min_days', 'min_priority', 'no_skip', 'no_backward'];
+  const RULE_NUMBERS = { min_people: [1, 50], due_min_days: [1, 365] };
   const CONFIRM_MAX = 20;
   const CONFIRM_TEXT_MAX = 200;
 
-  /** Bereinigt einen Vertrag: { rules: [<Regel>…], confirm: [<Punkt, den die Person bestätigt>…] }. Ohne Inhalt: null. */
-  function cleanContract(contract) {
+  const ruleName = r => (typeof r === 'string' ? r : r && r.rule);
+
+  /** Eine Regel bereinigt: der Name allein, oder { rule, n | priority, from } wo sie mehr trägt. Ungültiges: null. */
+  function cleanRule(raw, withFrom) {
+    const name = ruleName(raw);
+    if (!CONTRACT_RULES.includes(name)) return null;
+    const out = { rule: name };
+    if (RULE_NUMBERS[name]) {
+      const n = Number(raw && raw.n);
+      const [min, max] = RULE_NUMBERS[name];
+      if (!Number.isInteger(n) || n < min || n > max) return null;
+      out.n = n;
+    }
+    if (name === 'min_priority') {
+      if (!raw || !PRIORITIES.includes(raw.priority) || raw.priority === 'low') return null;
+      out.priority = raw.priority;
+    }
+    if (withFrom && raw && raw.from != null && raw.from !== '' && Number.isInteger(Number(raw.from))) out.from = Number(raw.from);
+    return Object.keys(out).length === 1 ? name : out;
+  }
+
+  /** Bereinigt einen Vertrag: { rules: [Regel…], confirm: [Punkt, den die Person bestätigt…] }. Ohne Inhalt: null.
+   *  options.swimlane: der Vertrag einer Bahn quer – Regeln dürfen from tragen, die Punkte zum Bestätigen confirmFrom. */
+  function cleanContract(contract, options) {
     const c = contract && typeof contract === 'object' ? contract : {};
-    const wanted = Array.isArray(c.rules) ? c.rules : [];
-    const rules = CONTRACT_RULES.filter(r => wanted.includes(r));
+    const swim = !!(options && options.swimlane);
+    const seenRules = new Set();
+    const rules = (Array.isArray(c.rules) ? c.rules : []).map(r => cleanRule(r, swim)).filter(Boolean)
+      .filter(r => { const key = `${ruleName(r)}|${typeof r === 'string' ? '' : r.from == null ? '' : r.from}`; return !seenRules.has(key) && seenRules.add(key); })
+      .sort((a, b) => CONTRACT_RULES.indexOf(ruleName(a)) - CONTRACT_RULES.indexOf(ruleName(b)));
     const seen = new Set();
     const confirm = (Array.isArray(c.confirm) ? c.confirm : []).map(x => cleanLine(x, CONFIRM_TEXT_MAX))
       .filter(x => x && !seen.has(x) && seen.add(x)).slice(0, CONFIRM_MAX);
-    return rules.length || confirm.length ? { rules, confirm } : null;
+    if (!rules.length && !confirm.length) return null;
+    const out = { rules, confirm };
+    if (swim && confirm.length && c.confirmFrom != null && c.confirmFrom !== '' && Number.isInteger(Number(c.confirmFrom))) out.confirmFrom = Number(c.confirmFrom);
+    return out;
   }
 
-  /** Prüft eine Karte ({ description }) gegen einen Vertrag: { auto: [{ rule, ok }], confirm: [Text…], ok }. ok: alle Regeln,
-   *  die FollowUp selbst prüft, sind erfüllt; die Punkte in confirm bestätigt die Person beim Verschieben. */
-  function checkContract(contract, card) {
-    const c = cleanContract(contract);
+  /** Prüft eine Karte gegen einen Vertrag: { auto: [{ rule, ok, n?, priority? }], confirm: [Text…], ok }.
+   *  card: { description, dueDate, people: [id…], priority }. ctx (wahlweise): { today, fromIndex, toIndex: Stellen der Spalte,
+   *  aus der die Karte kommt und in die sie geht (von links gezählt), indexOf(Spalte) → Stelle }. Regeln mit from gelten
+   *  erst ab jener Spalte. ok: alle geprüften Regeln sind erfüllt; die Punkte in confirm bestätigt die Person. */
+  function checkContract(contract, card, ctx) {
+    const c = contract && typeof contract === 'object' ? contract : null;
     if (!c) return { auto: [], confirm: [], ok: true };
+    const x = ctx || {};
     const text = String(card && card.description != null ? card.description : '');
     const list = checklist(text);
+    const today = x.today || isoDate();
+    const due = card && card.dueDate ? card.dueDate : null;
+    const moved = Number.isInteger(x.fromIndex) && Number.isInteger(x.toIndex);
+    const applies = from => from == null || !x.indexOf || x.indexOf(from) === undefined || !Number.isInteger(x.toIndex) || x.toIndex >= x.indexOf(from);
     const tests = {
       description: () => text.trim() !== '',
       checklist: () => list.total > 0,
       checklist_done: () => list.done === list.total,
+      min_people: r => ((card && card.people) || []).length >= r.n,
+      due_set: () => !!due,
+      due_not_past: () => !!due && due >= today,
+      due_min_days: r => !!due && due >= addDays(today, r.n),
+      min_priority: r => priorityRank(card && card.priority) <= priorityRank(r.priority),
+      no_skip: () => !moved || x.toIndex <= x.fromIndex + 1,
+      no_backward: () => !moved || x.toIndex >= x.fromIndex,
     };
-    const auto = c.rules.map(rule => ({ rule, ok: tests[rule]() }));
-    return { auto, confirm: c.confirm, ok: auto.every(a => a.ok) };
+    const auto = [];
+    for (const raw of c.rules || []) {
+      const r = typeof raw === 'string' ? { rule: raw } : raw;
+      if (!tests[r.rule] || !applies(r.from)) continue;
+      const entry = { rule: r.rule, ok: !!tests[r.rule](r) };
+      if (r.n != null) entry.n = r.n;
+      if (r.priority) entry.priority = r.priority;
+      auto.push(entry);
+    }
+    const confirm = applies(c.confirmFrom) ? (c.confirm || []).slice() : [];
+    return { auto, confirm, ok: auto.every(a => a.ok) };
   }
 
   /** Name einer Spalte, wie man sie auswählt: ein Unterstatus trägt den Namen seiner Spalte davor («Doing › Ready»). */
@@ -145,7 +244,9 @@
         return { name: subName, wipLimit: cleanWipLimit(x.wipLimit), contract: cleanContract(x.contract) };
       });
       // Karten liegen in den Unterstatus: eine unterteilte Spalte trägt selbst keinen Vertrag
-      return { name, wipLimit: cleanWipLimit(c.wipLimit), isDone: !!c.isDone, contract: subs.length ? null : cleanContract(c.contract), subs };
+      const out = { name, wipLimit: cleanWipLimit(c.wipLimit), isDone: !!c.isDone, contract: subs.length ? null : cleanContract(c.contract), subs };
+      if (c.color && ACCENTS.includes(c.color)) out.color = c.color; // nur wo gesetzt: ältere Strukturen bleiben, wie sie sind
+      return out;
     });
     if (!columns.length) throw fail('STRUCTURE_EMPTY');
     return { format: STRUCTURE_FORMAT, name: cleanName(s.name), wipMode: WIP_MODES.includes(s.wipMode) ? s.wipMode : 'warn', columns };
@@ -245,12 +346,26 @@
 
   /** Wie dringend ein Termin ist: 'none' (kein Termin), 'done' (die Karte liegt in einer Erledigt-Spalte), 'overdue', 'today',
    *  'soon' (in den nächsten sieben Tagen), 'later'. */
-  function dueState(due, today, isDone) {
+  function dueState(due, today, isDone, soonDays) {
     if (!due) return 'none';
     if (isDone) return 'done';
     if (due < today) return 'overdue';
     if (due === today) return 'today';
-    return due <= addDays(today, SOON_DAYS) ? 'soon' : 'later';
+    return due <= addDays(today, Number.isInteger(soonDays) && soonDays > 0 ? soonDays : SOON_DAYS) ? 'soon' : 'later';
+  }
+
+  /** Ganze Tage zwischen zwei Zeitpunkten (ISO), nie negativ. */
+  function daysBetween(fromIso, toIso) {
+    const ms = new Date(toIso).getTime() - new Date(fromIso).getTime();
+    return Number.isFinite(ms) && ms > 0 ? Math.floor(ms / 86400000) : 0;
+  }
+
+  /** Eine Zahl von 1 bis max oder null (aus); anderes meldet INVALID_NUMBER. */
+  function cleanCount(value, max) {
+    if (value == null || value === '') return null;
+    const n = Number(value);
+    if (!Number.isInteger(n) || n < 1 || n > (max || 999)) throw fail('INVALID_NUMBER');
+    return n;
   }
 
   // ---------- Personen ----------
@@ -267,16 +382,17 @@
 
   const DUE_FILTERS = ['overdue', 'today', 'week', 'has', 'none'];
 
-  /** Bereinigt einen Filter: { q: Suchtext, person: null | 'none' | <id>, due: '' | 'overdue' | 'today' | 'week' | 'has' | 'none' }. */
+  /** Bereinigt einen Filter: { q: Suchtext, person: null | 'none' | <id>, due: '' | 'overdue' | 'today' | 'week' | 'has' | 'none',
+   *  priority: '' | eine Priorität, blocked: nur blockierte Karten }. */
   function cleanFilter(filter) {
     const f = filter && typeof filter === 'object' ? filter : {};
     const person = f.person === 'none' ? 'none' : f.person == null || f.person === '' || !Number.isInteger(Number(f.person)) ? null : Number(f.person);
-    return { q: cleanLine(f.q, 200), person, due: DUE_FILTERS.includes(f.due) ? f.due : '' };
+    return { q: cleanLine(f.q, 200), person, due: DUE_FILTERS.includes(f.due) ? f.due : '', priority: PRIORITIES.includes(f.priority) ? f.priority : '', blocked: !!f.blocked };
   }
 
   function filterActive(filter) {
     const f = cleanFilter(filter);
-    return !!(f.q || f.person != null || f.due);
+    return !!(f.q || f.person != null || f.due || f.priority || f.blocked);
   }
 
   /** Passt die Karte zum Filter? card: { title, description, dueDate, people: [id…] }; ctx: { today, isDone, names: { <id>: Name } }.
@@ -286,14 +402,16 @@
     const c = ctx || {};
     const people = card.people || [];
     if (f.person === 'none' ? people.length > 0 : f.person != null && !people.includes(f.person)) return false;
+    if (f.priority && (card.priority || PRIORITY_DEFAULT) !== f.priority) return false;
+    if (f.blocked && card.blocked == null) return false;
     if (f.due) {
-      const state = dueState(card.dueDate, c.today || isoDate(), !!c.isDone);
+      const state = dueState(card.dueDate, c.today || isoDate(), !!c.isDone, c.soonDays);
       if (f.due === 'has' ? !card.dueDate : f.due === 'none' ? !!card.dueDate
         : f.due === 'week' ? !['overdue', 'today', 'soon'].includes(state) : state !== f.due) return false;
     }
     if (f.q) {
       const names = people.map(id => (c.names && c.names[id]) || '').join(' ');
-      const text = `${card.title}\n${card.description || ''}\n${names}`.toLowerCase();
+      const text = `${card.title}\n${card.description || ''}\n${names}\n${card.blocked || ''}`.toLowerCase();
       if (!f.q.toLowerCase().split(' ').every(word => text.includes(word))) return false;
     }
     return true;
@@ -302,7 +420,9 @@
   global.FollowUpRules = {
     SOON_DAYS, DUE_FILTERS, cleanDate, isoDate, addDays, dueState, initials, cleanFilter, filterActive, matchCard,
     WIP_MODES, NAME_MAX, TITLE_MAX, STRUCTURE_FORMAT, SUB_COUNT,
-    CONTRACT_RULES, CONFIRM_MAX, CONFIRM_TEXT_MAX,
+    CONTRACT_RULES, RULE_NUMBERS, CONFIRM_MAX, CONFIRM_TEXT_MAX, ruleName,
+    PRIORITIES, PRIORITY_DEFAULT, priorityRank, cleanPriority, ACCENTS, CARD_COLORS, CARD_COLOR_MODES, ACCENT_TO_CARD, PRIORITY_COLOR, cleanColor, cardColor,
+    daysBetween, cleanCount,
     fail, cleanName, cleanTitle, cleanWipLimit, wipState, wipAllows, leafLabel,
     checklist, checklistItems, setChecklistItem, cleanContract, checkContract,
     cleanStructure, structureLeaves, suggestMapping, checkMapping, previewMapping,

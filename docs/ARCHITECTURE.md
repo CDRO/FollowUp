@@ -101,6 +101,33 @@ Zeile «Ohne Bahn». Ein Feld trägt `data-lane` (Spalte oder Unterstatus) und `
 Bahnen; die Stelle einer Karte zählt unter den Karten ihrer Spalte in derselben Bahn (`moveCard` mit `swimlaneId`, `beforeId`).
 Bahnen gehören nicht zur Struktur.
 
+Seit v0.6.0 ist eine Bahn eine **Serviceklasse**: Sie trägt eine Farbe, eine eigene Limite (`wip_limit`: Karten «in Arbeit»),
+`ignores_wip` (ihre Karten zählen nicht gegen Spaltenlimiten), `due_warn_days` und einen eigenen Vertrag (`contract`), dessen
+Regeln je «ab Spalte» gelten (`from`). `db.js` prüft ihn in `contractCheck` zusammen mit dem Vertrag der Spalte, wenn eine Karte
+die Spalte oder die Bahn wechselt. «In Arbeit» (`workLaneIds`) sind alle Spalten ausser der ersten und den Erledigt-Spalten; darauf
+beziehen sich die Limite der Bahn, die Limite je Person (`meta.person_wip`) und das Alter einer Karte (`cards.entered_at`,
+`meta.aging_days`). `meta.swimlanes_off` schaltet die Bahnen als Ganzes aus: das Board zeichnet eine Zeile, Regeln und Limiten der
+Bahnen ruhen, die Zuteilung bleibt.
+
+## Prioritäten, Farben, Darstellung, Erweiterungen
+
+Eine Karte hat eine **Priorität** (`cards.priority`: `critical`, `high`, `normal`, `low`), kann **blockiert** sein
+(`cards.blocked`: der Grund) und eine **Farbe** tragen (`cards.color`). `FollowUpRules.cardColor(card, board)` sagt, welche Farbe
+sie zeigt: die eigene oder eine aus Bahn, Priorität oder Person (`meta.card_colors`).
+
+Farben sind Daten, das Stylesheet dazu entsteht zur Laufzeit: `packages/core/colors.js` (`FollowUpColors`, ohne Dokument) kennt
+die Grundfarben beider Fassungen, die 16 Füllungen der Karten, rechnet Kontraste (WCAG) und schreibt CSS; `packages/ui/theme.js`
+(`FollowUpTheme`) setzt `data-theme="light|dark"` am Wurzelelement und das Stylesheet `#followupTheme` aus drei Teilen:
+Grundfarben, Hauptfarbe des Boards (`meta.accent`, aus der Palette des Kerns `NoNotesPalette`), gewähltes Theme. Elemente tragen
+nur Kennungen (`data-color` an Spalten und Bahnen, `data-card-color` an Karten und Kürzeln); `board.css` benutzt die Variablen
+`--c-accent`, `--c-ink`, `--c-tint` und `--card-fill`. Die Schrift einer farbigen Karte bleibt `--text`, blasse Angaben sind
+dunkler gemischt. Fassung, Theme und eingeschaltete Erweiterungen gelten je Browser (`localStorage`), nicht je Board.
+
+**Erweiterungen** (`docs/PLUGINS.md`): `packages/core/plugins.js` (Kopie des Kerns) lädt Skripte aus `plugins/`; `app.js` gibt
+jeder einen kleinen Kontext (Themes, Ereignisse, `getBoard`, `notify`). Die 24 Themes sind die Erweiterung `plugins/themes.js`;
+jedes Theme wird beim Anbieten geprüft (`validateTheme`: nur Hex-Farben, Hintergrund nur aus Verläufen und eingebettetem SVG,
+Lesbarkeit).
+
 ## Suche und Filter
 
 Die Leiste über dem Board hält den Filter `{ q, person, due }` in `app.js` (nur in der Seite, nicht in der Datei).

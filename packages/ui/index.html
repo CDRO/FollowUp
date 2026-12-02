@@ -48,6 +48,8 @@
           <button type="button" id="printBtn" role="menuitem"><svg class="mi" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 6V2.5h7V6 M4.5 11.5h-2V6h11v5.5h-2 M4.5 9.5h7v4h-7z"/></svg>Drucken…<span class="key" data-i18n-skip>Ctrl+P</span></button>
           <button type="button" id="exportBtn" role="menuitem"><svg class="mi" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 1.5h5l3 3v10H4z M9 1.5v3h3 M6 8h4 M6 10.5h4"/></svg>Exportieren…</button>
           <div class="sep" role="separator"></div>
+          <button type="button" id="appearanceBtn" role="menuitem"><svg class="mi" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.5a6.5 6.5 0 1 0 0 13z M8 1.5a6.5 6.5 0 0 1 0 13"/></svg>Darstellung…</button>
+          <button type="button" id="pluginsBtn" role="menuitem"><svg class="mi" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 2.5h4v2.2a1.6 1.6 0 1 1 0 3.1V10h-2.2a1.6 1.6 0 1 0-3.1 0H2.5V6h2.2a1.6 1.6 0 1 0 0-3.1z" transform="translate(1.5 2)"/></svg>Erweiterungen…</button>
           <button type="button" id="helpBtn" role="menuitem"><svg class="mi" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 14.5A6.5 6.5 0 1 0 8 1.5a6.5 6.5 0 0 0 0 13z M6.2 6.3a1.9 1.9 0 1 1 2.6 1.8c-.6.3-.8.6-.8 1.2 M8 11.4v.1"/></svg>Hilfe<span class="key" data-i18n-skip>F1</span></button>
           <div class="menu-lang" id="langRow" hidden>
             <label for="langSelect">Sprache</label>
@@ -72,6 +74,16 @@
           <option value="none">Ohne Termin</option>
         </select>
       </label>
+      <label class="filter-field"><span>Priorität</span>
+        <select id="filterPriority">
+          <option value="">Alle Prioritäten</option>
+          <option value="critical">Kritisch</option>
+          <option value="high">Hoch</option>
+          <option value="normal">Normal</option>
+          <option value="low">Niedrig</option>
+        </select>
+      </label>
+      <label class="filter-check"><input type="checkbox" id="filterBlocked"> <span>Nur blockierte</span></label>
       <button type="button" id="filterResetBtn" class="small" hidden>Filter zurücksetzen</button>
       <span id="filterCount" class="filter-count" aria-live="polite" data-i18n-skip></span>
     </div>
@@ -133,8 +145,21 @@
       <p>Eine Karte kann einen Termin haben und einer oder mehreren Personen zugeteilt sein; beides setzt du im Dialog der Karte. Auf dem Board zeigt die Karte den Termin (rot, wenn er überschritten ist, ausser in einer Erledigt-Spalte) und die Kürzel der Personen. «Board ▾ › Personen…» legt die Personen des Boards an.</p>
       <p>«Board ▾ › Bahnen…» teilt das Board in Zeilen quer über alle Spalten, zum Beispiel je Projekt, Kunde oder Dringlichkeit. Karten ziehst du von Bahn zu Bahn wie von Spalte zu Spalte; Karten ohne Bahn stehen zuunterst. WIP-Limiten zählen je Spalte über alle Bahnen.</p>
 
+      <h3>Prioritäten, Blockiert, Alter</h3>
+      <p>Jede Karte hat eine Priorität: Kritisch, Hoch, Normal oder Niedrig. Das Board zeigt sie mit einem Zeichen vor dem Titel (<kbd>▲▲</kbd>, <kbd>▲</kbd>, <kbd>▽</kbd>; Normal bleibt ohne Zeichen) und einem Balken am linken Rand. «Nach Priorität ordnen» im Menü <kbd>⋯</kbd> einer Spalte legt die dringendsten Karten nach oben.</p>
+      <p>Eine Karte, an der gerade niemand weiterkommt, markierst du im Dialog der Karte als blockiert, mit dem Grund. Liegt eine Karte in Arbeit länger in einer Spalte, als du in den Board-Einstellungen festlegst («Karte liegt lange»), zeigt sie die Zahl der Tage.</p>
+
+      <h3>Regeln und Limiten der Bahnen</h3>
+      <p>Eine Bahn kann eigene Regeln tragen, die zusätzlich zum Vertrag der Spalte gelten: «Board ▾ › Bahnen…», dann «Farbe, Limiten, Regeln…». Jede Regel gilt ab der Spalte, die du wählst. Beispiele: In der Bahn «Expedite» braucht eine Karte mindestens zwei Personen, um nach «Bereit» zu kommen; in der Bahn «Fixer Termin» braucht sie einen Termin. Weitere Regeln: der Termin liegt nicht in der Vergangenheit oder mindestens einige Tage voraus, eine Mindestpriorität, keine Spalte überspringen, nicht zurück nach links. Das Zeichen <kbd>§</kbd> im Titel der Bahn zeigt die Regeln.</p>
+      <p>Eine Bahn kann eine eigene Limite haben (höchstens so viele Karten gleichzeitig in Arbeit), von den Limiten der Spalten ausgenommen sein (Expedite fährt an der Schlange vorbei) und früher vor einem Termin warnen. In den Board-Einstellungen steht dazu die Limite je Person. «In Arbeit» sind alle Spalten ausser der ersten und den Erledigt-Spalten.</p>
+      <p>«Bahnen verwenden» im Dialog «Bahnen» schaltet alle Bahnen aus und wieder ein. Ausgeschaltet zeigt das Board eine einzige Zeile; Zuteilung, Regeln und Limiten bleiben gespeichert, gelten aber nicht.</p>
+
+      <h3>Farben und Themes</h3>
+      <p>Das Board hat eine Hauptfarbe; Spalten und Bahnen können eine eigene Farbe tragen, Karten eine von sechzehn. In den Board-Einstellungen wählst du, ob Karten von Hand, nach Bahn, nach Priorität oder nach Person eingefärbt werden. Die Schrift behält ihre Farbe, so bleibt jede Karte lesbar.</p>
+      <p>«Board ▾ › Darstellung…» schaltet zwischen Hell, Dunkel und der Einstellung des Systems und bietet Themes: Farbwelten mit einem Hintergrund für das Board. Die Themes kommen aus einer Erweiterung, die sich unter «Board ▾ › Erweiterungen…» ausschalten lässt. Darstellung und Erweiterungen gelten für diesen Browser, die Farben des Boards stehen in seiner Datei.</p>
+
       <h3>Suchen und filtern</h3>
-      <p>Die Leiste über dem Board sucht in Titel, Beschreibung und Personen (<kbd>/</kbd> setzt den Cursor hinein) und filtert nach Person und Termin. Der Filter blendet Karten nur aus; Zähler und Limiten rechnen weiter mit allen Karten.</p>
+      <p>Die Leiste über dem Board sucht in Titel, Beschreibung und Personen (<kbd>/</kbd> setzt den Cursor hinein) und filtert nach Person, Termin, Priorität und «blockiert». Der Filter blendet Karten nur aus; Zähler und Limiten rechnen weiter mit allen Karten.</p>
 
       <h3>Verlauf, Drucken, Export</h3>
       <p>«Board ▾ › Verlauf…» zeigt, was sich auf dem Board geändert hat; der Verlauf einer einzelnen Karte steht in ihrem Dialog. «Dein Name» in den Board-Einstellungen steht neben deinen Änderungen. «Drucken…» druckt die Karten nach Spalten, wahlweise mit Beschreibungen, so wie der Filter sie zeigt. «Exportieren…» gibt das Board als Markdown-Dokument oder als Tabelle (CSV).</p>
@@ -166,17 +191,22 @@
   <script src="../../vendor/nonotes/packages/core/i18n.js"></script>
   <!-- LANG-PACKS -->
   <!-- NONOTES-EDITOR-SCRIPTS -->
+  <script src="../../vendor/nonotes/packages/core/palette.js"></script>
   <script src="../core/rules.js"></script>
+  <script src="../core/colors.js"></script>
+  <script src="../core/plugins.js"></script>
   <script src="../core/templates.js"></script>
   <script src="../core/export.js"></script>
   <script src="../core/backend.js"></script>
   <!-- EDITION-SCRIPTS -->
   <script src="../agent/catalog.js"></script>
   <script src="../../vendor/nonotes/packages/agent/webmcp.js"></script>
+  <script src="theme.js"></script>
   <script src="components.js"></script>
   <script src="dialogs.js"></script>
   <script src="board-view.js"></script>
   <script src="print.js"></script>
   <script src="app.js"></script>
+  <script src="../../plugins/plugins.js"></script>
 </body>
 </html>

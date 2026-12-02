@@ -393,14 +393,15 @@ section('Verträge: Regeln', () => {
   assert.deepEqual(R.cleanContract({ rules: ['checklist_done', 'egal', 'description'], confirm: [' Geprüft  von B ', 'Geprüft von B', '', 'Abgenommen'] }),
     { rules: ['description', 'checklist_done'], confirm: ['Geprüft von B', 'Abgenommen'] });
   assert.equal(R.cleanContract({ confirm: Array.from({ length: 30 }, (x, i) => 'Punkt ' + i) }).confirm.length, R.CONFIRM_MAX);
-  const all = { rules: R.CONTRACT_RULES, confirm: ['ok?'] };
+  const BASIC = ['description', 'checklist', 'checklist_done'];
+  const all = { rules: BASIC, confirm: ['ok?'] };
   const run = description => R.checkContract(all, { description }).auto.map(a => a.ok);
   assert.deepEqual(run(''), [false, false, true]);
   assert.deepEqual(run('  \n'), [false, false, true]);
   assert.deepEqual(run('Text'), [true, false, true]);
   assert.deepEqual(run('- [ ] a\n- [x] b'), [true, true, false]);
   assert.deepEqual(run('- [x] a\n- [x] b'), [true, true, true]);
-  assert.deepEqual(R.checkContract(all, { description: '- [x] a' }), { auto: R.CONTRACT_RULES.map(rule => ({ rule, ok: true })), confirm: ['ok?'], ok: true });
+  assert.deepEqual(R.checkContract(all, { description: '- [x] a' }), { auto: BASIC.map(rule => ({ rule, ok: true })), confirm: ['ok?'], ok: true });
   assert.deepEqual(R.checkContract(null, { description: '' }), { auto: [], confirm: [], ok: true });
   // die Struktur trägt Verträge; eine unterteilte Spalte selbst keinen
   const s = R.cleanStructure({ columns: [{ name: 'A', contract: { rules: ['description'] } },
@@ -417,7 +418,7 @@ section('Verträge: Karten verschieben', () => {
   assert.deepEqual(DB.getBoard(db).columns.map(c => !!c.contract), [false, true, true]);
 
   // was der Vertrag verlangt, ohne etwas zu ändern
-  assert.deepEqual(DB.checkMove(db, a.id, arbeit.id), { needed: true, column: 'In Arbeit', auto: [{ rule: 'description', ok: false }, { rule: 'checklist_done', ok: true }], confirm: [], ok: false });
+  assert.deepEqual(DB.checkMove(db, a.id, arbeit.id), { needed: true, column: 'In Arbeit', auto: [{ rule: 'description', ok: false }, { rule: 'checklist_done', ok: true }], confirm: [], ok: false, swimlane: '' });
   assert.equal(DB.checkMove(db, a.id, offen.id).needed, false, 'in der eigenen Spalte gilt kein Vertrag');
   assert.equal(throwsCode(() => DB.moveCard(db, a.id, arbeit.id), 'CONTRACT_DESCRIPTION').params.spalte, 'In Arbeit');
   assert.deepEqual(titles(db, 'Offen'), ['a', 'b'], 'die Karte bleibt, wo sie ist');
@@ -430,7 +431,7 @@ section('Verträge: Karten verschieben', () => {
   DB.createCard(db, arbeit.id, { title: 'neu' }); // anlegen: der Vertrag gilt für das Verschieben
 
   // Punkte, die die Person bestätigt
-  assert.deepEqual(DB.checkMove(db, a.id, fertig.id), { needed: true, column: 'Fertig', auto: [], confirm: ['Abgenommen', 'Dokumentiert'], ok: true });
+  assert.deepEqual(DB.checkMove(db, a.id, fertig.id), { needed: true, column: 'Fertig', swimlane: '', auto: [], confirm: ['Abgenommen', 'Dokumentiert'], ok: true });
   throwsCode(() => DB.moveCard(db, a.id, fertig.id), 'CONTRACT_CONFIRM');
   throwsCode(() => DB.moveCard(db, a.id, fertig.id, null, { confirmed: 'ja' }), 'CONTRACT_CONFIRM');
   DB.moveCard(db, a.id, fertig.id, null, { confirmed: true });
@@ -515,9 +516,9 @@ section('Regeln: Termine, Kürzel, Suche und Filter', () => {
   assert.equal(R.dueState('2026-11-30', today, true), 'done', 'in einer Erledigt-Spalte ist nichts überfällig');
   assert.deepEqual(['Anna Keller', 'beat', 'Zoë  de la Cruz', 'X', ''].map(R.initials), ['AK', 'BE', 'ZD', 'X', '?']);
 
-  assert.deepEqual(R.cleanFilter(null), { q: '', person: null, due: '' });
-  assert.deepEqual(R.cleanFilter({ q: '  zwei   Wörter ', person: '3', due: 'week' }), { q: 'zwei Wörter', person: 3, due: 'week' });
-  assert.deepEqual(R.cleanFilter({ person: 'none', due: 'egal' }), { q: '', person: 'none', due: '' });
+  assert.deepEqual(R.cleanFilter(null), { q: '', person: null, due: '', priority: '', blocked: false });
+  assert.deepEqual(R.cleanFilter({ q: '  zwei   Wörter ', person: '3', due: 'week' }), { q: 'zwei Wörter', person: 3, due: 'week', priority: '', blocked: false });
+  assert.deepEqual(R.cleanFilter({ person: 'none', due: 'egal' }), { q: '', person: 'none', due: '', priority: '', blocked: false });
   assert.equal(R.filterActive({}), false);
   assert.equal(R.filterActive({ due: 'has' }), true);
   const ctx = { today, isDone: false, names: { 1: 'Anna Keller', 2: 'Beat Meier' } };
@@ -539,7 +540,7 @@ section('Termine und Personen auf Karten', () => {
   assert.deepEqual([a.dueDate, a.swimlaneId, a.people], [null, null, []]);
   const anna = DB.createPerson(db, { name: ' Anna  Keller ' });
   const beat = DB.createPerson(db, { name: 'Beat Meier' });
-  assert.deepEqual(anna, { id: anna.id, name: 'Anna Keller', position: 0, initials: 'AK' });
+  assert.deepEqual([anna.name, anna.position, anna.initials, anna.load, anna.overloaded], ['Anna Keller', 0, 'AK', 0, false]);
   throwsCode(() => DB.createPerson(db, { name: ' ' }), 'NAME_REQUIRED');
   assert.deepEqual(DB.getBoard(db).people.map(p => [p.name, p.initials, p.position]), [['Anna Keller', 'AK', 0], ['Beat Meier', 'BM', 1]]);
 
@@ -571,7 +572,7 @@ section('Bahnen quer (Swimlanes)', () => {
   const alpha = DB.createSwimlane(db, { name: 'Kunde Alpha' });
   const intern = DB.createSwimlane(db, { name: 'Intern' });
   throwsCode(() => DB.createSwimlane(db, { name: '' }), 'NAME_REQUIRED');
-  assert.deepEqual(DB.getBoard(db).swimlanes, [{ id: alpha.id, name: 'Kunde Alpha', position: 0 }, { id: intern.id, name: 'Intern', position: 1 }]);
+  assert.deepEqual(DB.getBoard(db).swimlanes.map(x => [x.id, x.name, x.position]), [[alpha.id, 'Kunde Alpha', 0], [intern.id, 'Intern', 1]]);
   const cell = (colName, lane) => DB.getBoard(db).columns.find(c => c.name === colName).cards.filter(c => c.swimlaneId === lane).map(c => c.title);
 
   // neue Karten in einer Bahn; bestehende ohne Bahn
@@ -697,9 +698,9 @@ section('Export: Markdown und CSV', () => {
   const csv = X.toCsv(board);
   assert.equal(csv.charCodeAt(0), 0xFEFF, 'die Marke für UTF-8 steht davor');
   const rows = csv.slice(1).split('\r\n');
-  assert.equal(rows[0], 'Karte;Spalte;Unterstatus;Bahn;Termin;Personen;Checkliste erledigt;Checkliste Punkte;Beschreibung;Angelegt;Geändert');
-  assert.ok(csv.includes('a;Offen;;Alpha;2026-12-24;Anna Keller;1;2;"Erste Zeile\n\n- [x] eins\n- [ ] zwei; mit ""Zeichen""";'), csv);
-  assert.ok(rows.some(r => r.startsWith('c;In Arbeit;In Progress;;;;;;;')), 'leere Felder bleiben leer');
+  assert.equal(rows[0], 'Karte;Spalte;Unterstatus;Bahn;Priorität;Blockiert;Termin;Personen;Checkliste erledigt;Checkliste Punkte;Beschreibung;Angelegt;Geändert');
+  assert.ok(csv.includes('a;Offen;;Alpha;Normal;;2026-12-24;Anna Keller;1;2;"Erste Zeile\n\n- [x] eins\n- [ ] zwei; mit ""Zeichen""";'), csv);
+  assert.ok(rows.some(r => r.startsWith('c;In Arbeit;In Progress;;Normal;;;;;;;')), 'leere Felder bleiben leer');
   assert.equal(csv.match(/\r\n/g).length, 5, 'eine Kopfzeile und vier Karten');
   db.close();
 });
@@ -862,7 +863,7 @@ section('Agent: Werkzeugkatalog', async () => {
 
   // Vertrag nicht erfüllt: die Meldung sagt, was fehlt und was der Agent tun kann
   r = await bad('move_card', { card_id: a.id, lane_id: bereit.id }, 'CONTRACT_DESCRIPTION');
-  assert.equal(text(r), 'Error (CONTRACT_DESCRIPTION): The card cannot be moved into "Bereit": the transition contract of that lane is not met. Not met: the card must have a description. Fix the card (update_card, append_to_card, check_item) and call move_card again.');
+  assert.equal(text(r), 'Error (CONTRACT_DESCRIPTION): The card cannot be moved into "Bereit": the transition contract is not met. Not met: the card must have a description. Fix the card (update_card, append_to_card, check_item) and try again.');
   assert.deepEqual(r.structuredContent.error.unmet_rules, [{ rule: 'description', meaning: 'the card must have a description' }]);
   assert.equal(r.structuredContent.error.can_agent_resolve, true);
   await ok('append_to_card', { card_id: a.id, text: 'Beschreibung\n\n- [ ] eins\n- [ ] zwei' });
@@ -878,14 +879,14 @@ section('Agent: Werkzeugkatalog', async () => {
   assert.match(text(r), /^Done: "zwei" — checklist 2\/2/);
   await bad('check_item', { card_id: a.id, index: 3 }, 'CHECKLIST_ITEM_NOT_FOUND');
   r = await bad('move_card', { card_id: a.id, lane_id: abnahme.id }, 'CONTRACT_AGENT');
-  assert.equal(text(r), 'Error (CONTRACT_AGENT): The card cannot be moved into "Abnahme": the transition contract of that lane is not met. The contract has items that only a person can confirm: "Abgenommen". An agent cannot confirm them and there is no way around it: tell the user which items are open and ask them to move the card in the FollowUp app.');
+  assert.equal(text(r), 'Error (CONTRACT_AGENT): The card cannot be moved into "Abnahme": the transition contract is not met. The contract has items that only a person can confirm: "Abgenommen". An agent cannot confirm them and there is no way around it: tell the user which items are open and ask them to move the card in the FollowUp app.');
   // ein erfundenes Feld zum Bestätigen gibt es nicht
   for (const extra of [{ confirmed: true }, { confirm: ['Abgenommen'] }, { options: { confirmed: true } }]) {
     r = await bad('move_card', Object.assign({ card_id: a.id, lane_id: abnahme.id }, extra), 'INVALID_INPUT');
     assert.match(text(r), /unknown field/);
   }
   r = await bad('create_card', { lane_id: erledigt.id, title: 'direkt ins Ziel' }, 'CONTRACT_AGENT_CREATE');
-  assert.match(text(r), /Create the card in a lane without a contract .* and move it with move_card, which checks the contract\.$/);
+  assert.match(text(r), /Create the card in a lane where no contract applies .* and move it with move_card, which checks the contract\.$/);
   assert.deepEqual((await human.getBoard()).columns.map(c => c.count), [1, 1, 0, 0], 'keine Karte ist am Vertrag vorbeigekommen');
 
   // schreiben, wo es erlaubt ist
@@ -1066,6 +1067,474 @@ section('Backend-Vertrag', () => {
   assert.equal(B.errorText(R.fail('WIP_LIMIT', { spalte: 'X', limite: 2 })), 'Die Spalte «X» ist voll (WIP-Limite 2).');
 });
 
+// ---------- v0.6.0: Prioritäten, Regeln und Limiten der Bahnen, Farben, Themes ----------
+
+for (const f of ['vendor/nonotes/packages/core/palette.js', 'packages/core/colors.js']) require(path.join(ROOT, f));
+const C = globalThis.FollowUpColors;
+
+section('Regeln: Prioritäten, Farben, Regeln eines Vertrags', () => {
+  assert.deepEqual(R.PRIORITIES, ['critical', 'high', 'normal', 'low']);
+  assert.deepEqual(R.PRIORITIES.map(R.priorityRank), [0, 1, 2, 3]);
+  assert.equal(R.cleanPriority(''), 'normal');
+  assert.equal(R.cleanPriority('high'), 'high');
+  throwsCode(() => R.cleanPriority('dringend'), 'INVALID_PRIORITY');
+  assert.equal(R.cleanColor('', R.ACCENTS), null);
+  assert.equal(R.cleanColor('teal', R.ACCENTS), 'teal');
+  throwsCode(() => R.cleanColor('teal', R.CARD_COLORS), 'INVALID_COLOR');
+  assert.equal(R.CARD_COLORS.length, 16);
+  assert.equal(R.ACCENTS.length, 8);
+  assert.ok(Object.values(R.ACCENT_TO_CARD).every(c => R.CARD_COLORS.includes(c)));
+
+  // Regeln mit Angaben; «gilt ab Spalte» gibt es nur im Vertrag einer Bahn quer
+  const raw = { rules: ['description', { rule: 'min_people', n: '2', from: 3 }, { rule: 'min_priority', priority: 'high' }, { rule: 'due_min_days' }, { rule: 'min_people', n: 0 }, 'unbekannt'], confirm: [' A ', ''], confirmFrom: 4 };
+  assert.deepEqual(R.cleanContract(raw), { rules: ['description', { rule: 'min_people', n: 2 }, { rule: 'min_priority', priority: 'high' }], confirm: ['A'] });
+  assert.deepEqual(R.cleanContract(raw, { swimlane: true }), { rules: ['description', { rule: 'min_people', n: 2, from: 3 }, { rule: 'min_priority', priority: 'high' }], confirm: ['A'], confirmFrom: 4 });
+  assert.equal(R.cleanContract({ rules: [{ rule: 'due_min_days' }], confirm: [] }), null, 'eine Regel ohne ihre Zahl fällt weg');
+
+  const c = R.cleanContract({ rules: [{ rule: 'min_people', n: 2, from: 11 }, 'due_set', 'due_not_past', { rule: 'due_min_days', n: 3 }, { rule: 'min_priority', priority: 'high' }, 'no_skip', 'no_backward'], confirm: ['ok'], confirmFrom: 12 }, { swimlane: true });
+  const ctx = { today: '2026-12-02', fromIndex: 0, toIndex: 2, indexOf: id => ({ 10: 0, 11: 1, 12: 2 })[id] };
+  const failed = r => r.auto.filter(a => !a.ok).map(a => a.rule);
+  const all = R.checkContract(c, { description: '', dueDate: null, people: [1], priority: 'normal' }, ctx);
+  assert.deepEqual(failed(all), ['min_people', 'due_set', 'due_not_past', 'due_min_days', 'min_priority', 'no_skip']);
+  assert.deepEqual([all.confirm, all.ok], [['ok'], false]);
+  // eine Spalte weiter, alles erfüllt bis auf «drei Tage voraus»; die Bestätigung gilt erst ab der dritten Spalte
+  const near = R.checkContract(c, { description: '', dueDate: '2026-12-04', people: [1, 2], priority: 'critical' }, Object.assign({}, ctx, { toIndex: 1 }));
+  assert.deepEqual([failed(near), near.confirm], [['due_min_days'], []]);
+  assert.deepEqual(failed(R.checkContract(c, { description: '', dueDate: '2026-12-01', people: [1, 2], priority: 'high' }, Object.assign({}, ctx, { toIndex: 1 }))), ['due_not_past', 'due_min_days']);
+  // zurück nach links, vor die Spalte, ab der «zwei Personen» gilt: die Regel fehlt in der Prüfung
+  const back = R.checkContract(c, { description: '', dueDate: '2026-12-05', people: [], priority: 'high' }, Object.assign({}, ctx, { fromIndex: 2, toIndex: 0 }));
+  assert.deepEqual([back.auto.some(a => a.rule === 'min_people'), failed(back)], [false, ['no_backward']]);
+
+  // Farbe einer Karte je Einstellung des Boards
+  const board = { swimlanes: [{ id: 1, color: 'red' }, { id: 2, color: null }], people: [{ id: 5, color: 'cyan' }, { id: 6, color: 'pink' }] };
+  const card = { color: 'gelb', swimlaneId: 1, priority: 'critical', people: [6, 5] };
+  assert.equal(R.cardColor(card, Object.assign({ cardColors: 'manual' }, board)), 'gelb');
+  assert.equal(R.cardColor(card, Object.assign({ cardColors: 'swimlane' }, board)), 'rot');
+  assert.equal(R.cardColor(Object.assign({}, card, { swimlaneId: 2 }), Object.assign({ cardColors: 'swimlane' }, board)), null);
+  assert.equal(R.cardColor(card, Object.assign({ cardColors: 'priority' }, board)), 'rot');
+  assert.equal(R.cardColor(Object.assign({}, card, { priority: 'normal' }), Object.assign({ cardColors: 'priority' }, board)), null);
+  assert.equal(R.cardColor(card, Object.assign({ cardColors: 'person' }, board)), 'cyan', 'die erste Person in der Reihenfolge des Boards');
+
+  // «bald» je Bahn; Filter nach Priorität und «blockiert»
+  assert.deepEqual([R.dueState('2026-12-10', '2026-12-02', false), R.dueState('2026-12-10', '2026-12-02', false, 14)], ['later', 'soon']);
+  const m = (cardData, filter) => R.matchCard(Object.assign({ title: 't', description: '', people: [], dueDate: null, priority: 'normal', blocked: null }, cardData), R.cleanFilter(filter), { today: '2026-12-02', names: {} });
+  assert.deepEqual([m({ priority: 'high' }, { priority: 'high' }), m({}, { priority: 'high' }), m({ blocked: '' }, { blocked: true }), m({}, { blocked: true })], [true, false, true, false]);
+  assert.equal(R.filterActive(R.cleanFilter({ blocked: true })), true);
+});
+
+section('Prioritäten, Blockiert, Farben und Alter von Karten', () => {
+  const { db, offen, arbeit } = sample();
+  let now = '2026-12-02T08:00:00.000Z';
+  DB.configure({ now: () => now });
+  try {
+    const e = DB.createCard(db, offen.id, { title: 'e', priority: 'critical', color: 'rot' });
+    assert.deepEqual([e.priority, e.color, e.blocked, e.age, e.aging], ['critical', 'rot', null, 0, false]);
+    throwsCode(() => DB.createCard(db, offen.id, { title: 'x', priority: 'sofort' }), 'INVALID_PRIORITY');
+    throwsCode(() => DB.updateCard(db, e.id, { color: 'teal' }), 'INVALID_COLOR');
+    const [a, b] = DB.getBoard(db).columns[0].cards;
+    assert.equal(a.priority, 'normal', 'die Vorgabe');
+    DB.updateCard(db, b.id, { priority: 'high' });
+    DB.updateCard(db, a.id, { priority: 'low', blocked: 'wartet auf Lieferant' });
+    assert.equal(DB.getBoard(db).columns[0].cards[0].blocked, 'wartet auf Lieferant');
+    DB.updateCard(db, b.id, { blocked: true });
+    assert.equal(DB.getBoard(db).columns[0].cards[1].blocked, '', 'blockiert ohne Grund');
+    DB.updateCard(db, b.id, { blocked: null });
+    assert.equal(DB.getBoard(db).columns[0].cards[1].blocked, null);
+
+    // nach Priorität ordnen: die dringendsten zuoberst, gleiche behalten ihre Reihenfolge
+    const f = DB.createCard(db, offen.id, { title: 'f' });
+    assert.deepEqual(titles(db, 'Offen'), ['a', 'b', 'e', 'f']);
+    DB.sortColumnByPriority(db, offen.id);
+    assert.deepEqual(titles(db, 'Offen'), ['e', 'b', 'f', 'a']);
+    const actions = DB.listHistory(db).map(h => h.action);
+    for (const x of ['card.priority', 'card.blocked', 'card.unblocked', 'column.sort']) assert.ok(actions.includes(x), `im Verlauf: ${x}`);
+
+    // Alter: Tage seit dem Wechsel in die Spalte; markiert ab der Einstellung des Boards
+    // (markiert wird nur «in Arbeit»: nicht in der ersten Spalte, nicht in Erledigt)
+    DB.setBoardSettings(db, { agingDays: 3 });
+    DB.moveCard(db, f.id, arbeit.id);
+    now = '2026-12-06T08:00:00.000Z';
+    const aged = () => { const board = DB.getBoard(db); return [board.columns[0].cards.find(c => c.id === e.id), board.columns[1].cards.find(c => c.id === f.id)].map(c => c && [c.age, c.aging]); };
+    assert.deepEqual(aged(), [[4, false], [4, true]]);
+    DB.updateCard(db, f.id, { title: 'f neu' });
+    assert.deepEqual(aged()[1], [4, true], 'eine Änderung an der Karte setzt das Alter nicht zurück');
+    DB.moveCard(db, e.id, arbeit.id);
+    const moved = DB.getBoard(db).columns[1].cards.find(c => c.id === e.id);
+    assert.deepEqual([moved.age, moved.aging], [0, false], 'in der neuen Spalte beginnt die Zeit neu');
+    DB.setBoardSettings(db, { agingDays: null });
+    assert.ok(DB.getBoard(db).columns[1].cards.every(c => !c.aging));
+
+    // Einstellungen des Boards und Farben von Spalten
+    assert.deepEqual(DB.setBoardSettings(db, { accent: 'teal', cardColors: 'priority', personWip: '2' }), { accent: 'teal', cardColors: 'priority', personWip: 2, agingDays: null, swimlanesOn: true });
+    throwsCode(() => DB.setBoardSettings(db, { cardColors: 'bunt' }), 'INVALID_COLOR');
+    throwsCode(() => DB.setBoardSettings(db, { accent: 'rosa' }), 'INVALID_COLOR');
+    throwsCode(() => DB.setBoardSettings(db, { personWip: 0 }), 'INVALID_NUMBER');
+    assert.equal(DB.updateColumn(db, offen.id, { color: 'violet' }).color, 'violet');
+    const again = DB.open(SQL, DB.exportBytes(db));
+    const board = DB.getBoard(again);
+    assert.deepEqual([board.accent, board.cardColors, board.personWip, board.columns[0].color], ['teal', 'priority', 2, 'violet']);
+    assert.equal(R.cardColor(board.columns[1].cards.find(c => c.id === e.id), board), 'rot');
+    again.close();
+  } finally {
+    DB.configure({ now: () => new Date().toISOString() });
+    db.close();
+  }
+});
+
+/** Ein Board mit Serviceklassen: Backlog, Bereit, Doing (höchstens 1), Erledigt; Bahnen Expedite (ab «Bereit» zwei Personen,
+ *  höchstens eine Karte in Arbeit, zählt nicht gegen Spaltenlimiten), Fixer Termin (ab «Bereit» ein Termin), Standard. */
+function classBoard() {
+  const db = DB.create(SQL, { name: 'Klassen' });
+  const [backlog, bereit, doing, erledigt] = [{ name: 'Backlog' }, { name: 'Bereit' }, { name: 'Doing', wipLimit: 1 }, { name: 'Erledigt', isDone: true }].map(c => DB.createColumn(db, c));
+  const expedite = DB.createSwimlane(db, { name: 'Expedite', color: 'red' });
+  const fix = DB.createSwimlane(db, { name: 'Fixer Termin' });
+  const standard = DB.createSwimlane(db, { name: 'Standard' });
+  DB.updateSwimlane(db, expedite.id, { wipLimit: 1, ignoresWip: true });
+  DB.setSwimlaneContract(db, expedite.id, { rules: [{ rule: 'min_people', n: 2, from: bereit.id }] });
+  DB.setSwimlaneContract(db, fix.id, { rules: [{ rule: 'due_set', from: bereit.id }] });
+  const [anna, beat] = ['Anna', 'Beat'].map(name => DB.createPerson(db, { name }));
+  return { db, backlog, bereit, doing, erledigt, expedite, fix, standard, anna, beat };
+}
+
+section('Bahnen quer: Regeln je Serviceklasse', () => {
+  const { db, backlog, bereit, doing, expedite, fix, standard, anna, beat } = classBoard();
+  const lanes = DB.getBoard(db).swimlanes;
+  assert.deepEqual(lanes.map(s => [s.name, s.color, s.wipLimit, s.ignoresWip, s.contract && s.contract.rules]), [
+    ['Expedite', 'red', 1, true, [{ rule: 'min_people', n: 2, from: bereit.id }]], ['Fixer Termin', null, null, false, [{ rule: 'due_set', from: bereit.id }]], ['Standard', null, null, false, null]]);
+
+  // im Backlog gilt noch nichts: die Regeln gelten ab «Bereit»
+  const x = DB.createCard(db, backlog.id, { title: 'Server', swimlaneId: expedite.id, people: [anna.id] });
+  const f = DB.createCard(db, backlog.id, { title: 'Messe', swimlaneId: fix.id });
+  const s = DB.createCard(db, backlog.id, { title: 'Normal', swimlaneId: standard.id });
+
+  // Expedite: mindestens zwei Personen, um nach «Bereit» zu kommen
+  const check = DB.checkMove(db, x.id, bereit.id);
+  assert.deepEqual([check.needed, check.swimlane, check.ok, check.auto], [true, 'Expedite', false, [{ rule: 'min_people', ok: false, n: 2, swimlane: 'Expedite' }]]);
+  assert.deepEqual(throwsCode(() => DB.moveCard(db, x.id, bereit.id), 'CONTRACT_PEOPLE').params, { spalte: 'Expedite', n: 2, prioritaet: undefined });
+  throwsCode(() => DB.moveCard(db, x.id, doing.id), 'CONTRACT_PEOPLE'); // auch weiter rechts
+  DB.updateCard(db, x.id, { people: [anna.id, beat.id] });
+  DB.moveCard(db, x.id, bereit.id);
+
+  // Fixer Termin: ohne Termin nicht nach «Bereit»
+  throwsCode(() => DB.moveCard(db, f.id, bereit.id), 'CONTRACT_DUE');
+  DB.updateCard(db, f.id, { dueDate: '2027-01-15' });
+  DB.moveCard(db, f.id, bereit.id);
+  // Standard: keine Regel
+  assert.equal(DB.checkMove(db, s.id, bereit.id).needed, false);
+  DB.moveCard(db, s.id, bereit.id);
+
+  // die Bahn wechseln heisst die Regeln der neuen Bahn erfüllen: beim Verschieben und beim Bearbeiten
+  throwsCode(() => DB.moveCard(db, s.id, bereit.id, null, { swimlaneId: expedite.id }), 'CONTRACT_PEOPLE');
+  throwsCode(() => DB.updateCard(db, s.id, { swimlaneId: fix.id }), 'CONTRACT_DUE');
+  DB.updateCard(db, s.id, { swimlaneId: fix.id, dueDate: '2027-02-01' }); // im selben Schritt erfüllt
+  assert.equal(DB.getBoard(db).columns[1].cards.find(c => c.id === s.id).swimlaneId, fix.id);
+  // anlegen darf ein Mensch überall, wie bei den Verträgen der Spalten: der Vertrag gilt für den Übergang
+  DB.createCard(db, bereit.id, { title: 'neu', swimlaneId: fix.id });
+
+  // Vertrag der Spalte und Vertrag der Bahn gelten zusammen; Punkte zum Bestätigen ab einer Spalte
+  DB.setContract(db, doing.id, { rules: ['description'] });
+  DB.setSwimlaneContract(db, fix.id, { rules: [{ rule: 'due_set', from: bereit.id }, { rule: 'due_not_past', from: doing.id }], confirm: ['Termin mit Kundin bestätigt'], confirmFrom: doing.id });
+  DB.updateCard(db, f.id, { dueDate: '2020-01-01' });
+  const both = DB.checkMove(db, f.id, doing.id);
+  assert.deepEqual(both.auto.map(a => [a.rule, a.ok, a.swimlane || '']), [['description', false, ''], ['due_set', true, 'Fixer Termin'], ['due_not_past', false, 'Fixer Termin']]);
+  assert.deepEqual(both.confirm, ['Termin mit Kundin bestätigt']);
+  assert.equal(throwsCode(() => DB.moveCard(db, f.id, doing.id), 'CONTRACT_DESCRIPTION').params.spalte, 'Doing');
+  DB.updateCard(db, f.id, { description: 'Text' });
+  assert.equal(throwsCode(() => DB.moveCard(db, f.id, doing.id), 'CONTRACT_DUE_PAST').params.spalte, 'Fixer Termin');
+  DB.updateCard(db, f.id, { dueDate: '2099-01-01' });
+  throwsCode(() => DB.moveCard(db, f.id, doing.id), 'CONTRACT_CONFIRM');
+  DB.moveCard(db, f.id, doing.id, null, { confirmed: true });
+
+  // Reihenfolge: keine Spalte überspringen, nicht zurück
+  DB.setSwimlaneContract(db, standard.id, { rules: ['no_skip', 'no_backward'] });
+  const n = DB.createCard(db, backlog.id, { title: 'Schritt', swimlaneId: standard.id, description: 'Text' });
+  throwsCode(() => DB.moveCard(db, n.id, doing.id), 'CONTRACT_NO_SKIP');
+  DB.moveCard(db, n.id, bereit.id);
+  throwsCode(() => DB.moveCard(db, n.id, backlog.id), 'CONTRACT_NO_BACKWARD');
+  // Priorität und Tage voraus
+  DB.setSwimlaneContract(db, standard.id, { rules: [{ rule: 'min_priority', priority: 'high' }, { rule: 'due_min_days', n: 5 }] });
+  assert.equal(throwsCode(() => DB.moveCard(db, n.id, backlog.id), 'CONTRACT_DUE_DAYS').params.n, 5);
+  DB.updateCard(db, n.id, { dueDate: '2099-01-01' });
+  assert.equal(throwsCode(() => DB.moveCard(db, n.id, backlog.id), 'CONTRACT_PRIORITY').params.prioritaet, 'high');
+  DB.updateCard(db, n.id, { priority: 'critical' });
+  DB.moveCard(db, n.id, backlog.id);
+  DB.setSwimlaneContract(db, standard.id, null);
+  assert.equal(DB.getBoard(db).swimlanes[2].contract, null);
+  const actions = DB.listHistory(db).map(h => h.action);
+  assert.ok(actions.includes('swimlane.contract') && actions.includes('swimlane.contract.remove') && actions.includes('swimlane.wip'));
+  db.close();
+});
+
+section('Limiten: je Bahn, je Person, Bahn ohne Spaltenlimite', () => {
+  const { db, backlog, bereit, doing, erledigt, expedite, standard, anna, beat } = classBoard();
+  DB.setWipMode(db, 'block');
+  const mk = (title, lane, people, col) => DB.createCard(db, (col || backlog).id, { title, swimlaneId: lane ? lane.id : null, people: people || [] });
+  const s1 = mk('s1', standard), s2 = mk('s2', standard);
+  const x1 = mk('x1', expedite, [anna.id, beat.id]), x2 = mk('x2', expedite, [anna.id, beat.id]);
+
+  // Doing fasst eine Karte; Expedite fährt daran vorbei und zählt nicht
+  DB.moveCard(db, s1.id, doing.id);
+  throwsCode(() => DB.moveCard(db, s2.id, doing.id), 'WIP_LIMIT');
+  DB.moveCard(db, x1.id, doing.id);
+  let col = DB.getBoard(db).columns[2];
+  assert.deepEqual([col.count, col.counted, col.wipState], [2, 1, 'full']);
+
+  // die Bahn hat ihre eigene Limite: eine Karte in Arbeit (alles ausser der ersten Spalte und Erledigt)
+  assert.deepEqual(throwsCode(() => DB.moveCard(db, x2.id, bereit.id), 'SWIMLANE_WIP').params, { bahn: 'Expedite', limite: 1 });
+  let lane = DB.getBoard(db).swimlanes[0];
+  assert.deepEqual([lane.count, lane.wipState], [1, 'full']);
+  DB.moveCard(db, x1.id, erledigt.id);
+  assert.equal(DB.getBoard(db).swimlanes[0].count, 0, 'erledigt zählt nicht mehr');
+  DB.moveCard(db, x2.id, bereit.id);
+  // eine Karte in Arbeit in die volle Bahn wechseln geht nicht, im Backlog schon
+  throwsCode(() => DB.updateCard(db, s1.id, { swimlaneId: expedite.id, people: [anna.id, beat.id] }), 'SWIMLANE_WIP');
+  DB.updateCard(db, s2.id, { swimlaneId: expedite.id });
+  DB.updateCard(db, s2.id, { swimlaneId: standard.id });
+  // die Bahn verlassen, die nicht zählt: dann zählt die Karte gegen die Limite der Spalte
+  DB.moveCard(db, x2.id, doing.id);
+  throwsCode(() => DB.updateCard(db, x2.id, { swimlaneId: standard.id }), 'WIP_LIMIT');
+
+  // Limite je Person: höchstens zwei Karten in Arbeit
+  DB.setBoardSettings(db, { personWip: 2 });
+  DB.updateCard(db, s1.id, { people: [anna.id] });
+  let people = DB.getBoard(db).people;
+  assert.deepEqual(people.map(p => [p.name, p.load, p.overloaded]), [['Anna', 2, false], ['Beat', 1, false]]);
+  const s3 = mk('s3', standard, [anna.id]);
+  assert.deepEqual(throwsCode(() => DB.moveCard(db, s3.id, bereit.id), 'PERSON_WIP').params, { person: 'Anna', limite: 2 });
+  throwsCode(() => DB.updateCard(db, s2.id, { people: [anna.id] }) && DB.moveCard(db, s2.id, bereit.id), 'PERSON_WIP');
+  const s4 = mk('s4', standard, [], bereit);
+  throwsCode(() => DB.updateCard(db, s4.id, { people: [anna.id] }), 'PERSON_WIP'); // zuteilen einer Karte in Arbeit
+  DB.updateCard(db, s4.id, { people: [beat.id] });
+  throwsCode(() => DB.createCard(db, bereit.id, { title: 'neu', people: [anna.id] }), 'PERSON_WIP');
+  // im Modus «hinweisen» wird nichts abgelehnt, die Person ist als überlastet markiert
+  DB.setWipMode(db, 'warn');
+  DB.moveCard(db, s3.id, bereit.id);
+  people = DB.getBoard(db).people;
+  assert.deepEqual(people.map(p => [p.name, p.load, p.overloaded]), [['Anna', 3, true], ['Beat', 2, false]]);
+  assert.ok(people.every(p => R.CARD_COLORS.includes(p.color)), 'jede Person hat eine Farbe');
+  throwsCode(() => DB.updateSwimlane(db, expedite.id, { wipLimit: 0 }), 'INVALID_WIP');
+  throwsCode(() => DB.updateSwimlane(db, expedite.id, { dueWarnDays: 'x' }), 'INVALID_NUMBER');
+  throwsCode(() => DB.updateSwimlane(db, expedite.id, { color: 'rot' }), 'INVALID_COLOR');
+  db.close();
+});
+
+section('Bahnen ausschalten: Regeln und Limiten ruhen, nichts geht verloren', async () => {
+  const { db, backlog, bereit, doing, expedite, fix, anna } = classBoard();
+  DB.setWipMode(db, 'block');
+  const x = DB.createCard(db, backlog.id, { title: 'Server', swimlaneId: expedite.id, people: [anna.id] });
+  const x2 = DB.createCard(db, backlog.id, { title: 'Zweite', swimlaneId: expedite.id });
+  const f = DB.createCard(db, backlog.id, { title: 'Messe', swimlaneId: fix.id });
+  throwsCode(() => DB.moveCard(db, x.id, bereit.id), 'CONTRACT_PEOPLE');
+  assert.equal(DB.getBoard(db).swimlanesOn, true);
+  assert.equal(DB.setBoardSettings(db, { swimlanesOn: false }).swimlanesOn, false);
+  // keine Regel, keine Limite der Bahn; die Karten behalten ihre Bahn
+  assert.equal(DB.checkMove(db, x.id, bereit.id).needed, false);
+  DB.moveCard(db, x.id, bereit.id);
+  DB.moveCard(db, x2.id, bereit.id); // die Limite der Bahn (1) ruht
+  DB.moveCard(db, f.id, doing.id);
+  // «zählt nicht gegen Spaltenlimiten» ruht auch: Doing (höchstens 1) ist voll
+  assert.deepEqual(throwsCode(() => DB.moveCard(db, x.id, doing.id), 'WIP_LIMIT').params, { spalte: 'Doing', limite: 1 });
+  let board = DB.getBoard(db);
+  assert.deepEqual([board.swimlanesOn, board.swimlanes.length, board.columns[2].counted, board.columns[1].cards.map(c => c.swimlaneId)], [false, 3, 1, [expedite.id, expedite.id]]);
+  assert.equal(R.cardColor(board.columns[1].cards[0], Object.assign({}, board, { cardColors: 'swimlane' })), null);
+  assert.ok(!globalThis.FollowUpExport.toMarkdown(board).includes('Bahn:'), 'der Export nennt keine Bahn');
+  // ein Agent schaltet nicht um und nimmt auch jetzt keine Karte aus einer Bahn mit Regeln
+  const agent = BL.create({ getDb: () => db, actor: { agent: true, name: 'Agent' } });
+  await rejects(agent.setBoardSettings({ swimlanesOn: true }), 'AGENT_NOT_ALLOWED');
+  await rejects(agent.updateCard(x.id, { swimlaneId: null }), 'AGENT_NOT_ALLOWED');
+  // bleibt über das Speichern; wieder eingeschaltet gelten Regeln und Limiten wie zuvor
+  const again = DB.open(SQL, DB.exportBytes(db));
+  assert.equal(DB.getBoard(again).swimlanesOn, false);
+  DB.setBoardSettings(again, { swimlanesOn: true });
+  board = DB.getBoard(again);
+  assert.deepEqual([board.swimlanesOn, board.swimlanes[0].count, board.swimlanes[0].wipState, board.swimlanes[0].contract.rules.length], [true, 2, 'over', 1]);
+  DB.moveCard(again, x.id, backlog.id);
+  throwsCode(() => DB.moveCard(again, x.id, bereit.id), 'SWIMLANE_WIP'); // die Limite kommt vor dem Vertrag
+  DB.moveCard(again, x2.id, backlog.id);
+  throwsCode(() => DB.moveCard(again, x.id, bereit.id), 'CONTRACT_PEOPLE');
+  assert.deepEqual(DB.listHistory(again).map(h => h.action).filter(a => a.startsWith('swimlanes.')), ['swimlanes.on', 'swimlanes.off']);
+  again.close(); db.close();
+});
+
+section('Schema 4 (v0.5.0) wird beim Öffnen angehoben', () => {
+  const old = new SQL.Database();
+  old.run(`CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT);
+    CREATE TABLE columns (id INTEGER PRIMARY KEY AUTOINCREMENT, parent_id INTEGER REFERENCES columns(id), name TEXT NOT NULL, position INTEGER NOT NULL, wip_limit INTEGER, is_done INTEGER NOT NULL DEFAULT 0, contract TEXT, created_at TEXT NOT NULL);
+    CREATE TABLE cards (id INTEGER PRIMARY KEY AUTOINCREMENT, column_id INTEGER NOT NULL REFERENCES columns(id), position INTEGER NOT NULL, title TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', due_date TEXT, swimlane_id INTEGER REFERENCES swimlanes(id), created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+    CREATE INDEX cards_column ON cards(column_id, position);
+    CREATE TABLE swimlanes (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, position INTEGER NOT NULL, created_at TEXT NOT NULL);
+    CREATE TABLE people (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, position INTEGER NOT NULL, created_at TEXT NOT NULL);
+    CREATE TABLE card_people (card_id INTEGER NOT NULL REFERENCES cards(id), person_id INTEGER NOT NULL REFERENCES people(id), PRIMARY KEY (card_id, person_id));
+    CREATE TABLE history (id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL, author TEXT NOT NULL DEFAULT '', action TEXT NOT NULL, card_id INTEGER, card_title TEXT, data TEXT);
+    CREATE INDEX history_card ON history(card_id, id);
+    INSERT INTO meta VALUES ('app', 'followup'), ('schema', '4'), ('board_id', 'b4'), ('board_name', 'Alt'), ('wip_mode', 'block'), ('created_at', 'x');
+    INSERT INTO columns (name, position, wip_limit, contract, created_at) VALUES ('Offen', 0, NULL, NULL, 'x'), ('Fertig', 1, 1, '{"rules":["description"],"confirm":["Abgenommen"]}', 'x');
+    INSERT INTO swimlanes (name, position, created_at) VALUES ('Alpha', 0, 'x');
+    INSERT INTO people (name, position, created_at) VALUES ('Anna', 0, 'x');
+    INSERT INTO cards (column_id, position, title, description, due_date, swimlane_id, created_at, updated_at) VALUES (1, 0, 'a', 'Text', '2026-12-24', 1, '2026-11-01T08:00:00.000Z', '2026-11-20T08:00:00.000Z');
+    INSERT INTO card_people VALUES (1, 1);
+    PRAGMA user_version = 4;`);
+  const db = DB.open(SQL, old.export());
+  old.close();
+  const board = DB.getBoard(db);
+  assert.deepEqual([board.schema, board.accent, board.cardColors, board.personWip, board.agingDays], [5, 'blue', 'manual', null, null]);
+  assert.deepEqual(board.swimlanes.map(s => [s.name, s.color, s.wipLimit, s.ignoresWip, s.dueWarnDays, s.contract]), [['Alpha', null, null, false, null, null]]);
+  const [a] = board.columns[0].cards;
+  assert.deepEqual([a.title, a.priority, a.blocked, a.color, a.enteredAt, a.dueDate, a.swimlaneId, a.people], ['a', 'normal', null, null, '2026-11-20T08:00:00.000Z', '2026-12-24', 1, [1]]);
+  assert.equal(board.columns[0].color, null);
+  assert.deepEqual(board.columns[1].contract, { rules: ['description'], confirm: ['Abgenommen'] }, 'der Vertrag von v0.5.0 gilt weiter');
+  // und alles Neue lässt sich schreiben
+  DB.updateCard(db, a.id, { priority: 'high', blocked: 'x', color: 'blau' });
+  DB.updateSwimlane(db, 1, { color: 'teal', wipLimit: 2 });
+  DB.setSwimlaneContract(db, 1, { rules: ['due_set'] });
+  DB.moveCard(db, a.id, 2, null, { confirmed: true });
+  const again = DB.open(SQL, DB.exportBytes(db));
+  assert.deepEqual(DB.getBoard(again).columns[1].cards.map(c => [c.priority, c.blocked, c.color]), [['high', 'x', 'blau']]);
+  again.close(); db.close();
+});
+
+section('Farben: jede Kartenfarbe bleibt lesbar, in beiden Fassungen', () => {
+  for (const scheme of ['light', 'dark']) {
+    const base = C.BASE[scheme];
+    for (const color of R.CARD_COLORS) {
+      const fill = C.cardFill(color, scheme);
+      assert.ok(C.contrast(base.text, fill) >= 4.5, `${scheme}/${color}: Schrift auf der Karte ${C.contrast(base.text, fill).toFixed(2)}`);
+      const faint = C.mix(base.text, fill, C.CARD_MUTED_MIX);
+      assert.ok(C.contrast(faint, fill) >= 4.5, `${scheme}/${color}: blasse Angaben auf der Karte ${C.contrast(faint, fill).toFixed(2)}`);
+    }
+    for (const id of R.ACCENTS) {
+      const v = globalThis.NoNotesPalette[scheme](id);
+      assert.ok(C.contrast(base.text, v.tint) >= 4.5, `${scheme}/${id}: Schrift auf dem Titel einer Bahn`);
+      assert.ok(C.contrast(v.ink, base.panel) >= 3, `${scheme}/${id}: Name einer farbigen Spalte`);
+    }
+  }
+  const css = C.baseCss(globalThis.NoNotesPalette);
+  assert.ok(css.includes(':root[data-theme="dark"] [data-card-color="rot"] { --card-fill: #421f1f; }'), css.slice(0, 300));
+  assert.equal(C.accentCss('blue', globalThis.NoNotesPalette), '', 'die Vorgabe braucht kein Stylesheet');
+  assert.ok(C.accentCss('teal', globalThis.NoNotesPalette).includes('--accent: #0f766e;'));
+});
+
+section('Erweiterung «Themes»: 24 geprüfte Themes; unlesbare und fremde Inhalte werden abgelehnt', () => {
+  let def = null;
+  const themes = [];
+  globalThis.FollowUpPlugins = { API: 1, register: d => { def = d; } };
+  try {
+    delete require.cache[path.join(ROOT, 'plugins/themes.js')];
+    require(path.join(ROOT, 'plugins/themes.js'));
+  } finally { delete globalThis.FollowUpPlugins; }
+  assert.deepEqual([def.id, def.api, typeof def.activate], ['themes', 1, 'function']);
+  def.activate({ themes: { add: list => { themes.push(...list); return []; } } });
+  assert.ok(themes.length >= 24, `${themes.length} Themes`);
+  assert.equal(new Set(themes.map(x => x.id)).size, themes.length, 'jede Kennung einmal');
+  assert.ok(themes.filter(x => x.scheme === 'light').length >= 8 && themes.filter(x => x.scheme === 'dark').length >= 8, 'helle und dunkle');
+  for (const theme of themes) {
+    assert.equal(C.validateTheme(theme), null, `Theme ${theme.id}`);
+    assert.ok(theme.background, `Theme ${theme.id} hat einen Hintergrund für das Board`);
+    assert.ok(theme.names && theme.names.en, `Theme ${theme.id} hat einen englischen Namen`);
+    const c = C.themeColors(theme);
+    for (const color of R.CARD_COLORS) assert.ok(C.contrast(c.text, C.cardFill(color, theme.scheme)) >= 4.5, `Theme ${theme.id}: Schrift auf Karte ${color}`);
+    assert.ok(C.contrast(c['accent-contrast'], c.accent) >= 4.5, `Theme ${theme.id}: Schrift auf der Hauptfarbe`);
+    const css = C.themeCss(theme);
+    assert.ok(css.startsWith(`:root[data-theme="${theme.scheme}"] {`) && css.includes('.board { background: '), `Theme ${theme.id}: Stylesheet`);
+    assert.doesNotMatch(css, /https?:|@import|<|expression/i, `Theme ${theme.id}: nichts aus dem Netz`);
+  }
+  const ok = { id: 'probe', name: 'Probe', scheme: 'light', colors: { bg: '#ffffff', panel: '#ffffff', text: '#111111' } };
+  assert.equal(C.validateTheme(ok), null);
+  const bad = patch => C.validateTheme(Object.assign({}, ok, patch));
+  assert.match(bad({ colors: { bg: '#ffffff', panel: '#ffffff', text: '#999999' } }), /not readable/);
+  assert.match(bad({ scheme: 'dark' }), /not readable/, 'dunkle Schrift auf den dunklen Karten');
+  assert.match(bad({ colors: { bg: '#fff', panel: '#fff', text: 'black' } }), /hex colour/);
+  assert.match(bad({ colors: { bg: '#fff', panel: '#fff', text: '#111', glow: '#fff' } }), /unknown colour/);
+  assert.match(bad({ background: 'url(https://example.org/bild.png)' }), /never an address/);
+  assert.match(bad({ background: 'red; } body { display: none' }), /not allowed/);
+  assert.match(bad({ id: 'X' }), /id is missing or invalid/);
+  assert.match(bad({ scheme: 'bunt' }), /scheme/);
+});
+
+section('Agent: Regeln und Limiten der Bahnen gelten hart', async () => {
+  const { db, backlog, bereit, doing, expedite, fix, standard, anna, beat } = classBoard();
+  const human = BL.create({ getDb: () => db });
+  const agent = BL.create({ getDb: () => db, actor: { agent: true, name: AG.actorName('Tina Muster') } });
+  const x = await human.createCard(backlog.id, { title: 'Server', swimlaneId: expedite.id, people: [anna.id] });
+  const f = await human.createCard(backlog.id, { title: 'Messe', swimlaneId: fix.id });
+
+  // die Regel der Bahn gilt; erfüllt der Agent sie, darf er schieben
+  assert.deepEqual((await rejects(agent.moveCard(x.id, bereit.id), 'CONTRACT_PEOPLE')).params, { spalte: 'Expedite', n: 2, prioritaet: undefined });
+  await rejects(agent.moveCard(f.id, bereit.id), 'CONTRACT_DUE');
+  // Umwege: die Karte aus der Bahn nehmen, direkt im Ziel anlegen, Regeln oder Limiten ändern, die Bahn löschen
+  for (const [what, call] of [
+    ['aus der Bahn nehmen (verschieben)', () => agent.moveCard(x.id, bereit.id, null, { swimlaneId: null })],
+    ['in eine andere Bahn (verschieben)', () => agent.moveCard(x.id, bereit.id, null, { swimlaneId: standard.id })],
+    ['aus der Bahn nehmen (bearbeiten)', () => agent.updateCard(x.id, { swimlaneId: null })],
+    ['in eine andere Bahn (bearbeiten)', () => agent.updateCard(f.id, { swimlaneId: standard.id })],
+    ['Regeln der Bahn ändern', () => agent.setSwimlaneContract(expedite.id, null)],
+    ['Limite der Bahn ändern', () => agent.updateSwimlane(expedite.id, { wipLimit: null })],
+    ['Bahn von Spaltenlimiten ausnehmen', () => agent.updateSwimlane(standard.id, { ignoresWip: true })],
+    ['Warnfrist ändern', () => agent.updateSwimlane(fix.id, { dueWarnDays: 30 })],
+    ['Bahn löschen', () => agent.deleteSwimlane(expedite.id)],
+    ['Einstellungen des Boards ändern', () => agent.setBoardSettings({ personWip: null })],
+  ]) {
+    const e = await rejects(call(), 'AGENT_NOT_ALLOWED');
+    assert.ok(e.params.aktion, what);
+  }
+  // ein Agent legt keine Karte dort an, wo ein Vertrag gilt, auch der einer Bahn: links davon schon
+  assert.deepEqual((await rejects(agent.createCard(bereit.id, { title: 'direkt', swimlaneId: fix.id, dueDate: '2099-01-01' }), 'CONTRACT_AGENT_CREATE')).params, { spalte: 'Bereit' });
+  await rejects(agent.createCard(doing.id, { title: 'direkt', swimlaneId: expedite.id, people: [anna.id, beat.id] }), 'CONTRACT_AGENT_CREATE');
+  await agent.deleteCard((await agent.createCard(backlog.id, { title: 'links', swimlaneId: fix.id })).id);
+  await agent.deleteCard((await agent.createCard(bereit.id, { title: 'ohne Regeln', swimlaneId: standard.id })).id);
+  const lanes = (await human.getBoard()).swimlanes;
+  assert.deepEqual(lanes.map(s => [s.name, s.wipLimit, s.ignoresWip, !!s.contract]), [['Expedite', 1, true, true], ['Fixer Termin', null, false, true], ['Standard', null, false, false]], 'nichts hat sich geändert');
+  // Name und Farbe einer Bahn sind keine Regel
+  await agent.updateSwimlane(standard.id, { name: 'Standard', color: 'green' });
+  // Punkte zum Bestätigen in der Bahn: für den Agenten zu
+  await human.setSwimlaneContract(fix.id, { rules: [{ rule: 'due_set', from: bereit.id }], confirm: ['Termin bestätigt'], confirmFrom: bereit.id });
+  await agent.updateCard(f.id, { dueDate: '2099-01-01' });
+  assert.deepEqual((await rejects(agent.moveCard(f.id, bereit.id, null, { confirmed: true }), 'CONTRACT_AGENT')).params, { spalte: 'Fixer Termin', punkte: 'Termin bestätigt' });
+  await human.moveCard(f.id, bereit.id, null, { confirmed: true });
+
+  // der Katalog erklärt die Ablehnung so, dass der Agent weiss, was fehlt
+  const catalog = AG.create(agent, {});
+  const moved = await catalog.call('move_card', { card_id: x.id, lane_id: bereit.id });
+  assert.equal(moved.isError, true);
+  assert.equal(moved.content[0].text, 'Error (CONTRACT_PEOPLE): The card cannot be moved into "Bereit" in the swimlane "Expedite": the transition contract is not met. Not met: at least 2 people must be assigned to the card (rule of the swimlane "Expedite"). Fix the card (update_card, append_to_card, check_item) and try again.');
+  assert.deepEqual(moved.structuredContent.error.unmet_rules, [{ rule: 'min_people', n: 2, meaning: 'at least 2 people must be assigned to the card (rule of the swimlane "Expedite")' }]);
+  assert.equal(moved.structuredContent.error.can_agent_resolve, true);
+  const out = await catalog.call('update_card', { card_id: x.id, swimlane_id: null });
+  assert.match(out.content[0].text, /^Error \(AGENT_NOT_ALLOWED\): Not allowed for an agent: move a card out of a swimlane that has rules\./);
+  // er richtet es: zweite Person, Priorität, blockiert; dann geht es
+  const fixed = await catalog.call('update_card', { card_id: x.id, people: [anna.id, beat.id], priority: 'critical', blocked: true, blocked_reason: 'waiting for the vendor' });
+  assert.equal(fixed.isError, undefined, fixed.content[0].text);
+  assert.deepEqual([fixed.structuredContent.priority, fixed.structuredContent.blocked, fixed.structuredContent.blocked_reason], ['critical', true, 'waiting for the vendor']);
+  assert.match(fixed.content[0].text, /priority critical — BLOCKED: waiting for the vendor/);
+  assert.equal((await catalog.call('move_card', { card_id: x.id, lane_id: bereit.id })).isError, undefined);
+  assert.equal((await catalog.call('update_card', { card_id: x.id, blocked: false, color: 'rot' })).structuredContent.blocked, false);
+  assert.equal((await catalog.call('update_card', { card_id: x.id, priority: 'urgent' })).isError, true, 'unbekannte Priorität: das Schema lehnt ab');
+
+  // Limiten: Bahn und Person, mit Erklärung
+  await human.setWipMode('block');
+  const x2 = await human.createCard(backlog.id, { title: 'Zweite', swimlaneId: expedite.id, people: [anna.id, beat.id] });
+  const full = await catalog.call('move_card', { card_id: x2.id, lane_id: bereit.id });
+  assert.match(full.content[0].text, /^Error \(SWIMLANE_WIP\): The swimlane "Expedite" is full: at most 1 of its cards may be in progress/);
+  assert.deepEqual([full.structuredContent.error.swimlane, full.structuredContent.error.wip_limit], ['Expedite', 1]);
+  await human.setBoardSettings({ personWip: 1 });
+  const s = await human.createCard(backlog.id, { title: 'Normal', swimlaneId: standard.id, people: [anna.id] });
+  const busy = await catalog.call('move_card', { card_id: s.id, lane_id: doing.id });
+  assert.match(busy.content[0].text, /^Error \(PERSON_WIP\): Anna already has 1 cards in progress, which is the limit per person/);
+
+  // Übersicht und Suche nennen Regeln, Limiten, Priorität und «blockiert»
+  const o = (await catalog.call('get_overview', {})).structuredContent;
+  assert.deepEqual([o.limit_per_person, o.swimlanes_enabled], [1, true]);
+  assert.deepEqual(o.swimlanes[0], { id: expedite.id, name: 'Expedite', cards_in_progress: 1, wip_limit: 1, wip_state: 'full', exempt_from_lane_limits: true,
+    rules: { checked_rules: [{ rule: 'min_people', n: 2, from_lane_id: bereit.id, meaning: 'at least 2 people must be assigned to the card' }], items_a_person_confirms: [] } });
+  assert.match((await catalog.call('get_overview', {})).content[0].text, /\[swimlane \d+\] Expedite — 1 of at most 1 cards in progress — its cards do not count against lane limits — rules: at least 2 people must be assigned to the card \(from lane \d+ onward\)/);
+  await catalog.call('update_card', { card_id: s.id, blocked: true });
+  assert.deepEqual((await catalog.call('list_cards', { blocked: true })).structuredContent.items.map(i => i.title), ['Normal']);
+  assert.deepEqual((await catalog.call('list_cards', { priority: 'critical' })).structuredContent.items.map(i => i.title), ['Server']);
+  const names = catalog.list().map(tool => tool.name);
+  for (const n of ['set_swimlane_contract', 'update_swimlane', 'set_board_settings', 'delete_swimlane']) assert.ok(!names.includes(n), `kein Werkzeug ${n}`);
+  db.close();
+});
+
 // ---------- Quelltext: Schichten und Sprachpaket ----------
 
 const read = f => fs.readFileSync(path.join(ROOT, f), 'utf8');
@@ -1073,7 +1542,8 @@ const jsIn = dir => fs.readdirSync(path.join(ROOT, dir)).filter(f => f.endsWith(
 
 section('Schichten', () => {
   for (const f of jsIn('packages/core')) {
-    assert.doesNotMatch(read(f), /\b(indexedDB|document\.|FollowUpDB|FollowUpStorage|initSqlJs)\b/, `${f}: core kennt weder Daten noch Speicher noch Dokument`);
+    // plugins.js (Kopie des Kerns) lädt die Skripte der Erweiterungen und braucht dafür das Dokument
+    assert.doesNotMatch(read(f), f.endsWith('/plugins.js') ? /\b(indexedDB|FollowUpDB|FollowUpStorage|initSqlJs)\b/ : /\b(indexedDB|document\.|FollowUpDB|FollowUpStorage|initSqlJs)\b/, `${f}: core kennt weder Daten noch Speicher noch Dokument`);
   }
   for (const f of jsIn('packages/ui')) {
     const src = read(f);

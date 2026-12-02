@@ -7,6 +7,8 @@
   const { t, tn } = I18n;
   const UI = global.FollowUpUI;
   const Dialogs = global.FollowUpDialogs;
+  const Theme = global.FollowUpTheme;
+  const Plugins = global.FollowUpPlugins;
   const el = UI.el;
   const $ = id => document.getElementById(id);
 
@@ -14,7 +16,8 @@
   let backend = null;
   let board = null;
   let noteTimer = null;
-  let filter = { q: '', person: null, due: '' }; // Suche und Filter: gelten für die Ansicht und den Druck, nicht für die Daten
+  let pluginsReady = false;
+  let filter = { q: '', person: null, due: '', priority: '', blocked: false }; // Suche und Filter: gelten für die Ansicht und den Druck, nicht für die Daten
   const banners = new Map();
 
   // ---------- Statusleiste, Leisten ----------
@@ -104,8 +107,10 @@
     document.title = `${name} – FollowUp`;
     const cards = board.columns.reduce((n, c) => n + c.count, 0);
     $('counts').textContent = `${tn('{n} Spalte', '{n} Spalten', board.columns.length)} · ${tn('{n} Karte', '{n} Karten', cards)}`;
+    global.FollowUpTheme.setAccent(board.accent);
     drawFilter();
     const seen = global.FollowUpBoardView.render($('board'), board, viewCtx, focus, { filter });
+    emit('board:rendered', { board });
     const active = global.FollowUpRules.filterActive(filter);
     $('filterCount').textContent = active ? t('{n} von {alle} Karten', { n: seen.shown, alle: seen.total }) : '';
     $('filterResetBtn').hidden = !active;
@@ -124,6 +129,8 @@
       el('option', { value: 'none', text: t('Ohne Person') }));
     select.value = filter.person == null ? '' : String(filter.person);
     $('filterDue').value = filter.due;
+    $('filterPriority').value = filter.priority;
+    $('filterBlocked').checked = filter.blocked;
     if ($('searchInput').value !== filter.q && document.activeElement !== $('searchInput')) $('searchInput').value = filter.q;
   }
 
@@ -135,7 +142,9 @@
     });
     $('filterPerson').addEventListener('change', () => { const v = $('filterPerson').value; filter.person = v === '' ? null : v === 'none' ? 'none' : Number(v); apply(); });
     $('filterDue').addEventListener('change', () => { filter.due = $('filterDue').value; apply(); });
-    $('filterResetBtn').addEventListener('click', () => { filter = { q: '', person: null, due: '' }; $('searchInput').value = ''; apply(); });
+    $('filterPriority').addEventListener('change', () => { filter.priority = $('filterPriority').value; apply(); });
+    $('filterBlocked').addEventListener('change', () => { filter.blocked = $('filterBlocked').checked; apply(); });
+    $('filterResetBtn').addEventListener('click', () => { filter = { q: '', person: null, due: '', priority: '', blocked: false }; $('searchInput').value = ''; apply(); });
   }
 
   /** Eine Änderung am Board: ausführen, neu zeichnen, Fokus setzen. Nach einem Fehler bleibt die Eingabe im Feld
@@ -181,6 +190,7 @@
       await refresh({ column: lane.id });
     }),
     pickTemplate: () => guard(pickTemplate),
+    editSwimlane: lane => guard(async () => { await Dialogs.swimlane(dialogCtx, lane, board); await refresh(); }),
     openCard: card => guard(async () => {
       const result = await Dialogs.card(dialogCtx, card, board);
       await refresh(result && !result.deleted ? { card: card.id } : undefined);
@@ -203,6 +213,158 @@
     simpleStart: () => act(() => backend.applyStructure(Dialogs.simpleStructure(), {})),
     pickStructure: () => guard(pickStructure),
   };
+
+  // ---------- Darstellung (Fassung, Theme) und Erweiterungen ----------
+
+  const KEY_PLUGINS = 'followup.plugins';
+  const DEFAULT_PLUGINS = ['themes.js']; // die mitgelieferten Themes sind eingeschaltet, bis die Person sie ausschaltet
+
+  function chosenPlugins() {
+    try {
+      const raw = global.localStorage.getItem(KEY_PLUGINS);
+      const list = raw == null ? DEFAULT_PLUGINS : JSON.parse(raw);
+      return Array.isArray(list) ? list.filter(f => typeof f === 'string' && Plugins.cleanFile(f)) : DEFAULT_PLUGINS.slice();
+    } catch (e) { return DEFAULT_PLUGINS.slice(); }
+  }
+  function storePlugins(list) {
+    try { global.localStorage.setItem(KEY_PLUGINS, JSON.stringify(list)); } catch (e) { /* gilt dann für die Sitzung */ }
+  }
+
+  /** Was eine Erweiterung von der App bekommt (docs/PLUGINS.md). Schnittstelle 1: nur Neues kommt dazu. */
+  function pluginContext(entry) {
+    return {
+      api: Plugins.API,
+      id: entry.id,
+      version: global.FOLLOWUP_VERSION,
+      language: () => I18n.language(),
+      themes: {
+        add: list => Theme.add(entry.id, list),
+        remove: () => Theme.removeOwner(entry.id),
+      },
+      on: (event, fn) => Plugins.on(entry.id, event, fn),
+      getBoard: () => backend.getBoard(),
+      notify: text => notify(String(text)),
+    };
+  }
+
+  function emit(event, data) {
+    if (pluginsReady) Plugins.emit(event, data).catch(e => global.console.warn(e));
+  }
+
+  async function startPlugins() {
+    await Plugins.loadAll(chosenPlugins());
+    await Plugins.activateAll(pluginContext);
+    pluginsReady = true;
+    emit('ready', { board });
+  }
+
+  async function setPlugin(file, on) {
+    const list = chosenPlugins().filter(f => f !== file);
+    if (on) list.push(file);
+    storePlugins(list);
+    let entry = Plugins.all().find(p => p.file === file);
+    if (on) {
+      if (!entry) { entry = await Plugins.load(file); await Plugins.activateAll(pluginContext); }
+      else await Plugins.activate(entry, pluginContext);
+    } else if (entry) {
+      Plugins.disable(entry);
+      if (entry.id) Theme.removeOwner(entry.id);
+    }
+    return Plugins.all().find(p => p.file === file) || null;
+  }
+
+  function pluginState(entry) {
+    if (!entry) return '';
+    if (entry.status === 'error') return t('Fehler: {grund}', { grund: entry.error });
+    if (entry.status === 'off' && entry.needsReload) return t('Ausgeschaltet; ganz weg ist sie nach dem Neuladen der Seite.');
+    if (entry.error) return t('Fehler: {grund}', { grund: entry.error });
+    return '';
+  }
+
+  async function pluginsDialog() {
+    const list = el('div', { class: 'plugin-list' });
+    const draw = () => {
+      const loaded = Plugins.all();
+      const known = Plugins.available();
+      for (const p of loaded) if (!known.some(k => k.file === p.file)) known.push({ file: p.file, name: p.name, description: p.description, version: p.version });
+      const chosen = chosenPlugins();
+      list.replaceChildren(...(known.length ? known.map(k => {
+        const entry = loaded.find(p => p.file === k.file);
+        const fixed = !!(entry && entry.fixed);
+        const box = el('input', { type: 'checkbox', checked: fixed || chosen.includes(k.file), disabled: fixed, 'data-plugin': k.file });
+        box.addEventListener('change', () => guard(async () => { await setPlugin(k.file, box.checked); draw(); }));
+        const state = pluginState(entry);
+        return el('label', { class: 'option plugin-option' }, box, el('span', null,
+          el('span', { class: 'plugin-name', text: (entry && entry.valid ? entry.name : k.name) + (k.version ? ' ' + k.version : '') }),
+          (entry && entry.valid ? entry.description : k.description) ? el('small', { text: entry && entry.valid ? entry.description : k.description }) : null,
+          el('small', { class: 'plugin-file', text: fixed ? t('{datei} (fest eingebaut)', { datei: k.file }) : k.file }),
+          state ? el('small', { class: 'form-error', text: state }) : null));
+      }) : [el('p', { class: 'hint', text: t('Im Ordner «plugins» liegt keine Erweiterung.') })]));
+    };
+    draw();
+    const file = el('input', { type: 'text', placeholder: 'meine-erweiterung.js', 'aria-label': t('Dateiname im Ordner «plugins»'), autocomplete: 'off' });
+    const add = el('button', { type: 'button', class: 'small', text: t('Laden'), on: { click: () => guard(async () => {
+      const name = Plugins.cleanFile(file.value);
+      if (!name) { notify(t('Bitte den Namen einer .js-Datei im Ordner «plugins» eingeben.')); return; }
+      await setPlugin(name, true);
+      file.value = '';
+      draw();
+    }) } });
+    await UI.dialog({
+      title: t('Erweiterungen'),
+      lead: t('Eine Erweiterung ist eine Skriptdatei im Ordner «plugins» neben der App. Sie läuft mit allen Rechten der Seite und kann das Board lesen: Schalte nur ein, was du kennst. Die Wahl gilt für diesen Browser.'),
+      cancelLabel: t('Schliessen'),
+      onSubmit: null,
+      body: [list, el('fieldset', { class: 'dialog-fieldset' }, el('legend', { text: t('Weitere Datei laden') }), el('div', { class: 'manage-add' }, file, add))],
+    });
+  }
+
+  async function appearanceDialog() {
+    const modeNames = { system: t('Wie das System'), light: t('Hell'), dark: t('Dunkel') };
+    const modes = Theme.MODES.map(m => {
+      const input = el('input', { type: 'radio', name: 'themeMode', value: m, checked: Theme.mode() === m });
+      input.addEventListener('change', () => { if (input.checked) Theme.setMode(m); });
+      return el('label', { class: 'mode-choice' }, input, el('span', { text: modeNames[m] }));
+    });
+    const gallery = el('div', { class: 'theme-gallery', role: 'radiogroup', 'aria-label': t('Theme') });
+    const hint = el('p', { class: 'hint theme-hint' });
+    const tile = (id, label, colors, background, scheme) => {
+      const input = el('input', { type: 'radio', name: 'themeId', value: id, checked: (Theme.active() ? Theme.active().id : '') === id, 'aria-label': label });
+      input.addEventListener('change', () => { if (input.checked) { Theme.choose(id || null); drawHint(); } });
+      const preview = el('span', { class: 'theme-preview', 'aria-hidden': 'true' },
+        el('span', { class: 'theme-preview-col' }, el('span', { class: 'theme-preview-card' }), el('span', { class: 'theme-preview-card theme-preview-accent' })),
+        el('span', { class: 'theme-preview-col' }, el('span', { class: 'theme-preview-card' })));
+      if (colors) {
+        preview.style.background = background || colors.bg;
+        preview.style.backgroundColor = colors.bg;
+        for (const col of preview.querySelectorAll('.theme-preview-col')) col.style.background = colors.column;
+        for (const card of preview.querySelectorAll('.theme-preview-card')) { card.style.background = colors.panel; card.style.borderColor = colors.border; }
+        preview.querySelector('.theme-preview-accent').style.background = colors.accent;
+      }
+      return el('label', { class: 'theme-tile' + (id ? '' : ' theme-none'), 'data-theme-id': id, 'data-scheme': scheme || null }, input, preview, el('span', { class: 'theme-name', text: label }));
+    };
+    function drawHint() {
+      const active = Theme.active();
+      hint.textContent = active
+        ? (active.scheme === 'dark' ? t('Dieses Theme ist dunkel; «Hell / Dunkel» gilt wieder, wenn kein Theme gewählt ist.') : t('Dieses Theme ist hell; «Hell / Dunkel» gilt wieder, wenn kein Theme gewählt ist.'))
+        : (Theme.list().length ? t('Ein Theme setzt die Farben und den Hintergrund des Boards. Die Farben der Karten, Spalten und Bahnen bleiben.')
+          : t('Themes kommen aus der Erweiterung «Themes»: «Board ▾ › Erweiterungen…».'));
+      for (const m of modes) m.querySelector('input').disabled = !!active;
+    }
+    const themes = Theme.list();
+    const plain = global.FollowUpColors.BASE[Theme.mode() === 'dark' ? 'dark' : 'light'];
+    gallery.replaceChildren(tile('', t('Kein Theme'), Object.assign({ column: global.FollowUpColors.mix(plain.panel, plain.bg, 0.55) }, plain), '', null), ...themes.map(x => tile(x.id, x.label, x.resolved, x.background, x.scheme)));
+    drawHint();
+    await UI.dialog({
+      title: t('Darstellung'),
+      lead: t('Gilt für diesen Browser. Die Hauptfarbe und die Farben der Karten gehören zum Board und stehen in den Board-Einstellungen.'),
+      cancelLabel: t('Schliessen'),
+      onSubmit: null,
+      wide: true,
+      body: [el('fieldset', { class: 'dialog-fieldset' }, el('legend', { text: t('Hell / Dunkel') }), el('div', { class: 'mode-row' }, modes)),
+        el('fieldset', { class: 'dialog-fieldset' }, el('legend', { text: t('Theme') }), gallery, hint)],
+    });
+  }
 
   // ---------- Menü, Tasten, Sprache ----------
 
@@ -227,6 +389,8 @@
     item('disconnectBtn', async () => { await shell.disconnect(); notify(t('Dateiverbindung getrennt. Das Board liegt weiter im Browser.')); });
     item('downloadBtn', () => shell.downloadCopy());
     item('backupsBtn', () => Dialogs.backups(dialogCtx));
+    item('appearanceBtn', appearanceDialog);
+    item('pluginsBtn', pluginsDialog);
     item('helpBtn', openHelp);
     $('addColumnBtn').addEventListener('click', viewCtx.addColumn);
     $('boardNameBtn').addEventListener('click', () => guard(async () => { if (await Dialogs.settings(dialogCtx, board)) await refresh(); }));
@@ -302,11 +466,12 @@
 
   async function boot() {
     I18n.init();
+    Theme.init();
     I18n.translateDom(document.body);
     $('version').textContent = global.FOLLOWUP_VERSION && global.FOLLOWUP_VERSION !== 'dev' ? global.FOLLOWUP_VERSION : '';
     const host = {
       onState: drawState,
-      renderAll: () => guard(() => refresh()),
+      renderAll: () => guard(async () => { await refresh(); emit('board:replaced', { board }); }),
       showBanner, hideBanner, notify,
       confirm: (text, okLabel) => UI.confirm(text, okLabel, { danger: true }),
     };
@@ -321,6 +486,7 @@
       setupLanguage();
       $('app').hidden = false;
       await refresh();
+      await startPlugins().catch(e => global.console.warn('Erweiterungen', e)); // i18n-ignore
       await attachAgent().catch(e => global.console.warn('WebMCP', e));
       document.body.dataset.ready = 'true';
     } catch (e) { bootError(e); }

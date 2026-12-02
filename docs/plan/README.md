@@ -22,6 +22,11 @@ the board and of each card, printing and export as Markdown and CSV (schema 4).
 **v0.5.0** (2026-12-01): AI agents – the tool catalog (16 tools), WebMCP in the page for the browser's agent, the local MCP
 program `agent/followup-mcp.cjs` on the board file; contracts, limits and structure are enforced for agents in the data layer.
 
+**v0.6.0** (2026-12-02): priorities (four fixed levels), blocked with a reason, card age; rules and limits per swimlane (classes
+of service, each rule from a chosen column), limit per person, swimlanes that can be switched off; colours (board accent, column,
+swimlane, sixteen card colours, colouring by swimlane, priority or person); light/dark/system; the plugin host with the plugin
+«Themes» (24 themes); schema 5.
+
 ## Next packages (from the project description, in the proposed order)
 
 | Package | Content |
@@ -30,7 +35,7 @@ program `agent/followup-mcp.cjs` on the board file; contracts, limits and struct
 | ~~K2 Transition contracts~~ | built in v0.3.0 |
 | ~~K3 Builder tools~~ | built in v0.3.0 |
 | ~~K4 Project management~~ | built in v0.4.0 |
-| Ideas, not ordered | Images on cards; `@person` in the text; a calendar file (.ics) of the due dates; undo from the history; swimlanes in the structure; archive for done cards; cycle-time figures from the history; French and Italian. |
+| Ideas, not ordered | Swimlanes with their rules in the structure and in templates; a contract rule «not blocked»; switching single swimlanes off; Images on cards; `@person` in the text; a calendar file (.ics) of the due dates; undo from the history; swimlanes in the structure; archive for done cards; cycle-time figures from the history; French and Italian. |
 | OPS | Tests in CI (the release workflow runs none, by the owner's wish); release notes per version as in SteeringBoard; the i18n tool of the core (`tools/i18n.cjs`) once there are more languages. |
 
 ## Decisions
@@ -122,6 +127,33 @@ Answers and choices of v0.5.0:
   and marked destructive.
 - **D47** The local program serves one board file per server (one board is one file); several boards are several entries.
 - **D48** A refused tool call writes nothing; the local program rereads the file after a refusal.
+
+Answers and choices of v0.6.0:
+
+- **D49** (owner) Priorities are four fixed levels: critical, high, normal, low. Shown by a mark and a bar, not by colour alone.
+- **D50** (owner) A swimlane carries its own contract in addition to the column's; every rule has «applies from column».
+- **D51** (owner) All proposed rules and limits are built: min people, due date set / not past / N days ahead, min priority, no
+  skipping, no moving back; WIP limit per swimlane, swimlane exempt from column limits, limit per person; aging mark, blocked
+  with a reason, earlier due warning per swimlane.
+- **D52** (owner) Colours: board accent (the eight NoNotes colours, stored in the file), colour per column and swimlane, sixteen
+  card colours, «colour cards by»; mode system/light/dark. Themes are a plugin that can be switched off, with 24 themes.
+- **D53** (owner) Swimlanes can be deactivated. Built as one switch for the board («Bahnen verwenden» in the swimlane dialog),
+  not per swimlane: off shows one row, and assignment, rules and limits stay stored but do not apply. Only a person switches it.
+- **D54** «In progress» for the swimlane limit, the limit per person and the aging mark means every column except the first and
+  the done columns. These limits are enforced only in the mode «durchsetzen», like column limits; in «hinweisen» they are shown.
+- **D55** A contract applies to a transition, so a person may create a card anywhere (as before); an agent may not create one
+  where a contract applies, including a swimlane's rules at that column, and may not take a card out of a swimlane with rules
+  (the swimlane is the class of the card; whoever changes it chooses the rules). This holds also while swimlanes are off.
+- **D56** The limit is checked before the contract (as in v0.3.0); a rule with an invalid number or priority is dropped.
+- **D57** Card text keeps the text colour; card fills are the highlight colours of nonotes-editor. Every fill, every accent tint
+  and every theme is tested for WCAG contrast (4.5 text, 3 faint). A theme that fails is refused when it is offered.
+- **D58** A theme gives hex colours and a background made of gradients and embedded SVG only: no network address, no CSS of its
+  own. Mode, theme and enabled plugins are per browser (`localStorage`); the accent and all colours on the board are in the file.
+- **D59** The plugin host is the core's (`packages/core/plugins.js`, a copy named `FollowUpPlugins`); the context given to a
+  plugin is FollowUp's own and small: themes, events, `getBoard`, `notify`. A person's colour is derived from their position.
+- **D60** No change of the structure format: swimlanes (and so their rules) are still not part of a structure; a column's colour is.
+- **D61** In a board with swimlanes a row is as tall as its fullest cell (`max-content`); before, rows were squeezed when the
+  board grew taller than the window.
 
 ## Not verified by tests
 

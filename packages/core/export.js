@@ -18,7 +18,7 @@
    *  [{ card, column, sub, lane (Bezeichnung «Spalte › Unterstatus»), isDone, swimlane (Name oder ''), people: [Name…] }]. */
   function cards(board) {
     const names = new Map(board.people.map(p => [p.id, p.name]));
-    const lanes = new Map(board.swimlanes.map(s => [s.id, s.name]));
+    const lanes = new Map(board.swimlanesOn === false ? [] : board.swimlanes.map(s => [s.id, s.name])); // ausgeschaltete Bahnen stehen nicht im Export
     const out = [];
     for (const col of board.columns) {
       for (const lane of (col.subs.length ? col.subs : [col])) {
@@ -31,10 +31,18 @@
     return out;
   }
 
-  /** Die Angaben einer Karte in einer Zeile: Termin, Personen, Bahn, Checkliste (nur was es gibt). */
+  /** Name einer Priorität in der Sprache der Oberfläche. */
+  function priorityName(id) {
+    const t = I18n.t;
+    return ({ critical: t('Kritisch'), high: t('Hoch'), normal: t('Normal'), low: t('Niedrig') })[id] || id;
+  }
+
+  /** Die Angaben einer Karte in einer Zeile: Priorität, Blockiert, Termin, Personen, Bahn, Checkliste (nur was es gibt). */
   function metaLine(entry) {
     const t = I18n.t;
     const parts = [];
+    if (entry.card.priority && entry.card.priority !== R.PRIORITY_DEFAULT) parts.push(t('Priorität: {prioritaet}', { prioritaet: priorityName(entry.card.priority) }));
+    if (entry.card.blocked != null) parts.push(entry.card.blocked ? t('Blockiert: {grund}', { grund: entry.card.blocked }) : t('Blockiert'));
     if (entry.card.dueDate) parts.push(t('Termin {datum}', { datum: formatDate(entry.card.dueDate) }));
     if (entry.people.length) parts.push(t('Personen: {namen}', { namen: entry.people.join(', ') }));
     if (entry.swimlane) parts.push(t('Bahn: {bahn}', { bahn: entry.swimlane }));
@@ -80,9 +88,9 @@
    *  direkt), Datumsangaben als JJJJ-MM-TT, davor die Marke für UTF-8. */
   function toCsv(board) {
     const t = I18n.t;
-    const head = [t('Karte'), t('Spalte'), t('Unterstatus'), t('Bahn'), t('Termin'), t('Personen'), t('Checkliste erledigt'), t('Checkliste Punkte'),
+    const head = [t('Karte'), t('Spalte'), t('Unterstatus'), t('Bahn'), t('Priorität'), t('Blockiert'), t('Termin'), t('Personen'), t('Checkliste erledigt'), t('Checkliste Punkte'),
       t('Beschreibung'), t('Angelegt'), t('Geändert')];
-    const rows = cards(board).map(e => [e.card.title, e.column, e.sub, e.swimlane, e.card.dueDate || '', e.people.join(', '),
+    const rows = cards(board).map(e => [e.card.title, e.column, e.sub, e.swimlane, priorityName(e.card.priority), e.card.blocked == null ? '' : (e.card.blocked || t('Ja')), e.card.dueDate || '', e.people.join(', '),
       e.card.checklist.total ? e.card.checklist.done : '', e.card.checklist.total || '', e.card.description, e.card.createdAt, e.card.updatedAt]);
     return '﻿' + [head].concat(rows).map(r => r.map(csvField).join(';')).join('\r\n') + '\r\n';
   }
@@ -93,5 +101,5 @@
     return `${name}.${extension}`;
   }
 
-  global.FollowUpExport = { cards, metaLine, formatDate, toMarkdown, toCsv, fileName };
+  global.FollowUpExport = { cards, metaLine, priorityName, formatDate, toMarkdown, toCsv, fileName };
 })(typeof window !== 'undefined' ? window : globalThis);

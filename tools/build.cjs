@@ -2,7 +2,7 @@
 /* FollowUp – Build einer Ausprägung. Kopie von vendor/nonotes/tools/build.cjs (NoNotes v4.8.0), angepasst und gekürzt:
    Präfix @nonotes/ (Submodul vendor/nonotes), Dateien des Kerns nach js/nonotes/, seine Sprachpakete nach lang/nonotes/ (vor
    dem eigenen Paket derselben Sprache), vendor/nonotes/vendor/** nach vendor/**, FOLLOWUP_VERSION, Ausgabe dist/FollowUp,
-   LICENSE geht mit; die Dateien des Pakets nonotes-editor (seine files.cjs) nach js/nonotes/ und css/, seine Lizenz nach
+   LICENSE geht mit; plugins/ mit dem Verzeichnis der Erweiterungen (FollowUpPlugins.catalog) wie im Kern, ohne --plugins; die Dateien des Pakets nonotes-editor (seine files.cjs) nach js/nonotes/ und css/, seine Lizenz nach
    js/nonotes/nonotes-editor-LICENSE.txt, gefunden mit require.resolve von unserer Wurzel; ohne Erweiterungen und Vorlagen-Ordner.
    Liste aller Kopien: tools/SYNC.md.
 
@@ -28,11 +28,12 @@
        "include": ["README.md", "NOTICE", "LICENSE", "docs", "vendor/sql.js"] }
    @nonotes/ = vendor/nonotes, @core/ = Wurzel dieses Projekts, sonst relativ zum Ordner der Ausprägung.
 
-   Ergebnis, genau das, was im ZIP liegt:  index.html  css/  js/  lang/  vendor/  agent/  docs/  README.md  NOTICE  LICENSE */
+   Ergebnis, genau das, was im ZIP liegt:  index.html  css/  js/  lang/  vendor/  plugins/  agent/  docs/  README.md  NOTICE  LICENSE */
 'use strict';
 
 const fs = require('node:fs');
 const path = require('node:path');
+const vm = require('node:vm');
 
 const ROOT = path.resolve(__dirname, '..');
 const NONOTES = path.join(ROOT, 'vendor', 'nonotes');
@@ -58,6 +59,59 @@ function copy(src, dest) {
 
 const posix = p => p.split(path.sep).join('/');
 
+/** Alle Dateien unter dir (absolute Pfade), ohne versteckte. */
+function walk(dir) {
+  const out = [];
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    if (entry.name.startsWith('.') || entry.name === 'node_modules') continue;
+    const abs = path.join(dir, entry.name);
+    if (entry.isDirectory()) out.push(...walk(abs));
+    else out.push(abs);
+  }
+  return out;
+}
+
+/** Angaben einer Erweiterung, ohne Browser: das Skript läuft in einem leeren Kontext, register() wird aufgefangen.
+    Lässt sich die Datei so nicht lesen, bleibt nur ihr Name; ob sie läuft, zeigt sich beim Einschalten in der App. */
+function pluginEntry(abs, file) {
+  let def = null;
+  const sandbox = {
+    console: { log() {}, info() {}, warn() {}, error() {} },
+    document: {},
+    FollowUpPlugins: { API: 1, register(d) { if (!def) def = d; } },
+  };
+  sandbox.window = sandbox;
+  sandbox.self = sandbox;
+  try { vm.runInNewContext(fs.readFileSync(abs, 'utf8'), sandbox, { filename: file, timeout: 2000 }); }
+  catch (e) { return { file }; }
+  if (!def || typeof def !== 'object') return { file };
+  const str = v => (typeof v === 'string' ? v.trim() : '');
+  const map = m => (m && typeof m === 'object' && !Array.isArray(m) ? Object.fromEntries(Object.entries(m).filter(([, v]) => typeof v === 'string' && v.trim()).map(([k, v]) => [k.toLowerCase(), v.trim()])) : null);
+  const names = map(def.names), descriptions = map(def.descriptions);
+  return Object.assign({
+    file, id: str(def.id), name: str(def.name) || str(def.id) || file, version: str(def.version),
+    api: Number.isInteger(def.api) ? def.api : null, description: str(def.description),
+  }, names && Object.keys(names).length ? { names } : {}, descriptions && Object.keys(descriptions).length ? { descriptions } : {});
+}
+
+/** Verzeichnis aller .js im Zielordner plugins/ (ausser plugins.js), das vor die Liste in plugins/plugins.js kommt. */
+function writePluginCatalog(outPlugins) {
+  const listFile = path.join(outPlugins, 'plugins.js');
+  if (!fs.existsSync(listFile)) return 0;
+  const files = walk(outPlugins).map(abs => posix(path.relative(outPlugins, abs))).filter(f => f.endsWith('.js') && f !== 'plugins.js').sort();
+  const rows = files.map(f => '  ' + JSON.stringify(pluginEntry(path.join(outPlugins, f), f)));
+  const head = `/* Von tools/build.cjs erzeugt: die Erweiterungen im Ordner plugins/ mit ihren Angaben. Ein- und ausschalten unter
+   Board ▾ › Erweiterungen…; die Wahl merkt sich der Browser. Dieser Block wird bei jedem Build neu erzeugt. */
+FollowUpPlugins.catalog([
+${rows.join(',\n')}
+]);
+
+/* Immer geladen, ohne Schalter: die Liste aus plugins/plugins.js des Projekts. */
+`;
+  fs.writeFileSync(listFile, head + fs.readFileSync(listFile, 'utf8'));
+  return files.length;
+}
+
 /** Das Paket nonotes-editor: seine Dateiliste (files.cjs), gefunden von unserer Wurzel aus. */
 function editorPackage() {
   let file;
@@ -73,7 +127,7 @@ function destOf(abs, editorRoot) {
   if (rel.startsWith('vendor/nonotes/vendor/')) return rel.slice('vendor/nonotes/'.length);
   if (rel.startsWith('vendor/nonotes/lang/')) return 'lang/nonotes/' + path.basename(abs);
   if (rel.startsWith('vendor/nonotes/')) return 'js/nonotes/' + path.basename(abs);
-  if (rel.startsWith('lang/')) return rel;
+  if (rel.startsWith('lang/') || rel.startsWith('plugins/')) return rel;
   return 'js/' + path.basename(abs);
 }
 
@@ -163,17 +217,20 @@ function main() {
   for (const f of ['README.md', 'NOTICE', 'LICENSE']) if (include.has(f) && fs.existsSync(path.join(ROOT, f))) place(path.join(ROOT, f), f);
   const docsDir = path.join(ROOT, 'docs');
   if (include.has('docs') && fs.existsSync(docsDir)) for (const f of fs.readdirSync(docsDir).filter(f => f.endsWith('.md')).sort()) place(path.join(docsDir, f), `docs/${f}`);
+  const pluginsDir = path.join(ROOT, 'plugins');
+  if (include.has('plugins') && fs.existsSync(pluginsDir)) for (const abs of walk(pluginsDir)) place(abs, posix(path.relative(ROOT, abs)));
+  const pluginCount = writePluginCatalog(path.join(out, 'plugins'));
   if (include.has('vendor/sql.js')) {
     const sqlDir = path.join(NONOTES, 'vendor', 'sql.js');
     for (const f of fs.readdirSync(sqlDir)) if (!/\.zip$/i.test(f)) place(path.join(sqlDir, f), `vendor/sql.js/${f}`);
   }
 
   // Verweise prüfen: jede in der index.html genannte Datei muss im Ziel liegen.
-  for (const m of html.matchAll(/(?:src|href)="((?:js|css|lang|vendor)\/[^"]+)"/g)) {
+  for (const m of html.matchAll(/(?:src|href)="((?:js|css|lang|vendor|plugins)\/[^"]+)"/g)) {
     if (!fs.existsSync(path.join(out, m[1]))) throw new Error(`Verweis ohne Datei im Ziel: ${m[1]}`);
   }
   if (/<!-- [A-Z-]+ -->/.test(html)) throw new Error('In der index.html ist ein Platzhalter übrig');
-  console.log(`Gebaut: ${path.relative(ROOT, out)} (Ausprägung ${manifest.id || args.edition}, Version ${version}, nonotes-editor ${editor.version}, ${copied.size} Dateien)`);
+  console.log(`Gebaut: ${path.relative(ROOT, out)} (Ausprägung ${manifest.id || args.edition}, Version ${version}, nonotes-editor ${editor.version}, ${copied.size} Dateien, ${pluginCount} Erweiterungen)`);
 }
 
 try { main(); } catch (e) { console.error('Build fehlgeschlagen:', e.message); process.exit(1); }
