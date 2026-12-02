@@ -507,6 +507,7 @@
         el('fieldset', { class: 'dialog-fieldset' }, el('legend', { text: t('Welche Karten') }),
           UI.option(mine, t('Meine Karten'), who ? t('Karten, denen «{name}» zugeteilt ist («Dein Name» in den Einstellungen des Boards).', { name: who }) : t('Dafür braucht es «Dein Name» in den Einstellungen des Boards, und die Karte muss einer Person mit diesem Namen zugeteilt sein.')),
           UI.option(all, t('Alle Karten'), t('Jede fällige Karte jedes Boards in diesem Browser.'))),
+        el('p', { class: 'hint' }, t('Hast du in einem Board unter «Das bin ich» eine Person gewählt, kommen aus diesem Board nur ihre Karten und Karten ohne Person.')),
         el('div', { class: 'manage-add' }, allow), state,
       ],
       onSubmit: () => {

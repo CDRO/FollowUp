@@ -206,7 +206,9 @@ macht aus einer Karte 2 bis 20, mit verteilter Schätzung.
 
 **Erinnerungen** (`packages/ui/reminders.js`, `FollowUpReminders`) gehören zum Browser, nicht zum Board: Einstellungen und das
 «heute schon gemeldet» liegen in `localStorage`; die Hülle liefert die Karten mit Termin aus allen Boards (`dueCards`), gemeldet
-wird über die `Notification`-Schnittstelle des Browsers oder als Leiste.
+wird über die `Notification`-Schnittstelle des Browsers oder als Leiste. «Das bin ich» (Board-Einstellungen, sobald es Personen
+gibt) hält die Hülle je Browser und Board in `localStorage` (`me()`/`setMe()`); `dueCards` gibt dafür `peopleIds` und `me` mit,
+und aus einem Board mit dieser Wahl kommen nur die Karten dieser Person und Karten ohne Person.
 
 Kennzahlen sind vorbereitet, nicht gebaut: `docs/plan/metrics.md`.
 

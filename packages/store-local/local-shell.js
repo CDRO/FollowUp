@@ -79,6 +79,16 @@
     function setAuthor(name) { try { global.localStorage.setItem(AUTHOR_KEY, String(name || '').trim().slice(0, 80)); } catch (e) { /* gilt dann für nichts */ } }
     DB.configure({ author });
 
+    const ME_KEY = 'followup.me';
+    /** «Das bin ich»: welche Person des Boards dieser Browser ist, je Board ({ Board-Kennung: Personen-Id }). Nur hier, nicht im Board. */
+    function meMap() { try { const v = JSON.parse(global.localStorage.getItem(ME_KEY)); return v && typeof v === 'object' ? v : {}; } catch (e) { return {}; } }
+    function me(boardId) { const id = Number(meMap()[boardId == null ? area : boardId]); return Number.isInteger(id) && id > 0 ? id : null; }
+    function setMe(personId, boardId) {
+      const map = meMap(); const key = boardId == null ? area : boardId; const id = Number(personId);
+      if (Number.isInteger(id) && id > 0) map[key] = id; else delete map[key];
+      try { global.localStorage.setItem(ME_KEY, JSON.stringify(map)); } catch (e) { /* gilt dann für nichts */ }
+    }
+
     const backend = global.FollowUpBackendLocal.create({ getDb: () => db, onChange });
 
     /** Das Backend für einen Agenten in der Seite (WebMCP): dieselbe Datenbank, dasselbe Sichern, aber als Agent – die
@@ -760,7 +770,8 @@
     }
 
     /** Karten mit Termin aus allen Boards dieses Browsers (das offene, wie es jetzt ist; die übrigen aus ihrer Kopie):
-     *  [{ boardId, boardName, cardId, title, dueDate, done, people: [Name…] }]. Ein Board, das sich nicht lesen lässt, fehlt. */
+     *  [{ boardId, boardName, cardId, title, dueDate, done, people: [Name…], peopleIds: [Id…], me: Personen-Id | null }]. me: «Das bin ich»
+     *  dieses Browsers für das Board, wenn die Person dort noch besteht. Ein Board, das sich nicht lesen lässt, fehlt. */
     async function dueCards() {
       const out = [];
       for (const a of areas()) {
@@ -770,9 +781,11 @@
           if (!source) continue;
           const board = DB.getBoard(source);
           const names = new Map(board.people.map(p => [p.id, p.name]));
+          const mine = me(a.id);
+          const self = mine != null && names.has(mine) ? mine : null;
           for (const col of board.columns) {
             for (const lane of (col.subs.length ? col.subs : [col])) {
-              for (const c of lane.cards) if (c.dueDate) out.push({ boardId: a.id, boardName: board.name, cardId: c.id, title: c.title, dueDate: c.dueDate, done: col.isDone, people: c.people.map(id => names.get(id)).filter(Boolean) });
+              for (const c of lane.cards) if (c.dueDate) out.push({ boardId: a.id, boardName: board.name, cardId: c.id, title: c.title, dueDate: c.dueDate, done: col.isDone, people: c.people.map(id => names.get(id)).filter(Boolean), peopleIds: c.people.slice(), me: self });
             }
           }
         } catch (e) { /* dieses Board fehlt dann */ }
@@ -934,7 +947,7 @@
 
     return {
       start, backend, agentBackend, state, flush, reconnect,
-      createFile, openFile, newBoard, disconnect, downloadCopy, downloadStructure, downloadText, author, setAuthor,
+      createFile, openFile, newBoard, disconnect, downloadCopy, downloadStructure, downloadText, author, setAuthor, me, setMe,
       readStructureFile, listBackups, downloadBackup,
       boards, switchBoard, removeBoard, moveBoard, downloadBoard, dueCards,
     };

@@ -49,6 +49,9 @@ took over the content of the open one.
 backlog; logging work with time and estimates as in GitLab (`/protocol`, `/spend`, `/estimate`), each switchable per board;
 splitting a card in 2 or N; reminders of due cards per browser; key figures prepared (`docs/plan/metrics.md`); schema 7.
 
+**v0.11.0** (2026-12-02): «Das bin ich» in the board settings – pick which person of the board you are (per
+browser and board); reminders from that board then come only for your cards and cards without a person (D93).
+
 ## Next packages (from the project description, in the proposed order)
 
 | Package | Content |
@@ -259,10 +262,14 @@ Answers and choices of v0.10.0:
 - **D90** (owner) Reminders per browser and person: «my cards» (assigned to a person named like «Dein Name») from all boards of
   this browser, N days ahead (0–30), overdue always; a system notification where the browser allows it, otherwise a bar in the
   page. Each card at most once a day. Checked at start, every 30 minutes and when the tab becomes visible.
-- **D92** (owner) A workflow merges pull requests made by Claude into main automatically (`automerge.yml`). They are recognised by
+- **D92** (owner) A workflow merges pull requests made by Claude into main automatically (`automerge.yml`), as a squash merge (merge commits are off in the repository). They are recognised by
   their branch `claude/…` in this repository (they appear under the owner's account); forks, other branches and drafts are left
   alone. No tests there, like the release workflow: Claude runs `npm test` before every push. A merge with the GITHUB_TOKEN starts
   no further workflows, so the workflow then starts the Pages deploy itself (workflow_dispatch).
+- **D93** (owner) «Das bin ich»: when a board has people, its settings offer a choice of who you are; it is kept per browser and
+  board (`localStorage` `followup.me`, board id → person id), not in the file, because a board is shared. Choosing a person also
+  fills «Dein Name» with their name. With a choice, reminders from that board cover only that person's cards and cards without a
+  person, whatever «Welche Karten» says (the owner's rule); without one, D90 applies. A removed person counts as no choice.
 - **D91** Key figures are prepared, not built: the data is recorded from now on (`card.move` with column ids), the proposals and
   questions are in `docs/plan/metrics.md`.
 
