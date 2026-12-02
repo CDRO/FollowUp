@@ -90,6 +90,20 @@
   const floor = (color, opacity) => stretch(400, 100, `<g stroke='${color}' stroke-opacity='${opacity}' stroke-width='.7' fill='none'>${Array.from({ length: 25 }, (_, i) => `<path d='M200 0 L${-400 + i * 50} 100'/>`).join('')}${[2, 7, 14, 24, 38, 56, 78, 100].map(y => `<path d='M0 ${y} H400'/>`).join('')}</g>`);
   const wire = svg(640, 200, `<g fill='none' stroke='#2de2e6' stroke-opacity='.8' stroke-width='1.5' stroke-linejoin='round'><path d='M0 200 L90 96 L150 150 L250 40 L340 140 L400 104 L500 30 L580 124 L640 200'/><path d='M90 96 L110 200 M150 150 L170 200 M250 40 L230 200 M250 40 L290 200 M340 140 L350 200 M400 104 L420 200 M500 30 L470 200 M500 30 L540 200 M580 124 L590 200 M90 96 L250 40 M150 150 L340 140 M250 40 L400 104 M400 104 L580 124 M340 140 L500 30'/></g>`);
 
+  const snow = svg(260, 260, `<g fill='#cfe9ff'><circle cx='24' cy='40' r='1' fill-opacity='.5'/><circle cx='140' cy='22' r='.7' fill-opacity='.4'/><circle cx='210' cy='98' r='1.2' fill-opacity='.35'/><circle cx='78' cy='128' r='.8' fill-opacity='.45'/><circle cx='176' cy='190' r='1' fill-opacity='.4'/><circle cx='40' cy='222' r='.7' fill-opacity='.35'/><circle cx='120' cy='246' r='.9' fill-opacity='.3'/></g>`);
+  const vents = svg(680, 280, `<g fill='#ff7a2e'><ellipse cx='150' cy='96' rx='120' ry='70' fill-opacity='.07'/><ellipse cx='150' cy='104' rx='60' ry='34' fill-opacity='.16'/><ellipse cx='470' cy='130' rx='110' ry='60' fill-opacity='.07'/><ellipse cx='470' cy='138' rx='52' ry='28' fill-opacity='.15'/></g>
+  <g fill='#27323c' fill-opacity='.75'><ellipse cx='146' cy='60' rx='40' ry='22'/><ellipse cx='170' cy='26' rx='54' ry='24'/><ellipse cx='468' cy='96' rx='36' ry='20'/><ellipse cx='446' cy='62' rx='48' ry='22'/></g>
+  <path d='M0 280 V236 L60 228 L96 200 L118 130 L128 104 H170 L182 140 L204 204 L250 226 L330 234 L400 214 L428 170 L446 138 H492 L504 176 L536 218 L610 230 L680 236 V280 Z' fill='#0b1218' stroke='#27343f' stroke-width='2' stroke-linejoin='round'/>
+  <path d='M128 104 H170 M446 138 H492' stroke='#ff9a52' stroke-width='4' stroke-linecap='round'/>
+  <g stroke-linecap='round'><path d='M262 228 V200 M274 230 V194 M286 230 V204 M580 232 V206 M592 232 V198 M604 232 V210' stroke='#e9edf0' stroke-width='3'/><path d='M262 200 V192 M274 194 V184 M286 204 V196 M580 206 V198 M592 198 V188 M604 210 V202' stroke='#ff4d4d' stroke-width='4'/></g>`);
+  // der Mond: Mondmeere und Krater weichgezeichnet (Filter im Bild selbst), dahinter sein Schein
+  const moon = svg(760, 760, `<defs><filter id='soft' x='-20%' y='-20%' width='140%' height='140%'><feGaussianBlur stdDeviation='9'/></filter><filter id='glow' x='-30%' y='-30%' width='160%' height='160%'><feGaussianBlur stdDeviation='26'/></filter></defs>
+<circle cx='380' cy='380' r='330' fill='#c7d6ff' fill-opacity='.55' filter='url(#glow)'/>
+<circle cx='380' cy='380' r='296' fill='#e3e7ee'/>
+<g filter='url(#soft)'><g fill='#b9bfca' fill-opacity='.8'><ellipse cx='290' cy='270' rx='92' ry='70' transform='rotate(-24 290 270)'/><ellipse cx='410' cy='230' rx='70' ry='48'/><ellipse cx='480' cy='330' rx='66' ry='86' transform='rotate(18 480 330)'/><ellipse cx='330' cy='410' rx='74' ry='54' transform='rotate(12 330 410)'/><ellipse cx='230' cy='380' rx='40' ry='58'/><ellipse cx='440' cy='490' rx='58' ry='38'/></g>
+<g fill='#f1f3f8' fill-opacity='.9'><circle cx='410' cy='550' r='26'/><circle cx='276' cy='510' r='14'/><circle cx='550' cy='440' r='12'/><circle cx='200' cy='300' r='10'/><circle cx='510' cy='220' r='9'/></g></g>
+<path d='M380 84 A296 296 0 0 1 380 676 A380 296 0 0 0 380 84 Z' fill='#0e1626' fill-opacity='.16'/>`);
+
   const THEMES = [
     // ---------- hell ----------
     { id: 'papier', name: 'Papier', names: { en: 'Paper' }, scheme: 'light',
@@ -234,8 +248,8 @@
       colors: { bg: '#021a1a', panel: '#0a2e2c', text: '#def5f0', accent: '#7fffe6', 'accent-contrast': '#01241d', column: '#062423' },
       background: `${kelp} repeat-x left bottom / 360px 300px, ${plankton}, radial-gradient(500px 300px at 78% 30%, rgba(127,255,230,.14), transparent 70%), radial-gradient(420px 260px at 20% 60%, rgba(255,158,224,.1), transparent 70%), linear-gradient(180deg, #05302f 0%, #010e0e 100%)` },
     { id: 'tiefsee', name: 'Tiefsee', names: { en: 'Deep sea' }, scheme: 'dark',
-      colors: { bg: '#020c1a', panel: '#081a30', text: '#dcefff', accent: '#3ee6c1', 'accent-contrast': '#012019', column: '#051326' },
-      background: `${tile(180, 180, "<g fill='#3ee6c1'><circle cx='30' cy='40' r='1.6' fill-opacity='.7'/><circle cx='120' cy='20' r='1' fill-opacity='.5'/><circle cx='150' cy='110' r='2' fill-opacity='.6'/><circle cx='70' cy='140' r='1.2' fill-opacity='.5'/></g>")}, radial-gradient(900px 500px at 50% -10%, rgba(40,110,190,.4), transparent 70%), linear-gradient(180deg, #06203d 0%, #020c1a 60%, #01060e 100%)` },
+      colors: { bg: '#01070f', panel: '#0c1b2b', text: '#e3f1fb', accent: '#ff9a52', 'accent-contrast': '#2a1000', 'accent-ink': '#7fe9ff', column: '#06111d', border: '#1d3246' },
+      background: `${vents} repeat-x left bottom / 680px 280px, ${snow}, linear-gradient(180deg, #02090f 0%, #010509 70%, #0a0705 100%)` },
     { id: 'kupfer', name: 'Kupfer', names: { en: 'Copper' }, scheme: 'dark',
       colors: { bg: '#141a1a', panel: '#1e2727', text: '#f2e9e1', accent: '#e08a55', 'accent-contrast': '#2a1205', column: '#192020' },
       background: `${weave('#e08a55', '.14')}, radial-gradient(800px 500px at 100% 0%, rgba(224,138,85,.22), transparent 70%), linear-gradient(160deg, #1a2222, #0f1414)` },
@@ -253,14 +267,14 @@
       background: `${stripes('#ffffff', '.035')}, linear-gradient(180deg, #252d35, #1a2026)` },
     { id: 'mondschein', name: 'Mondschein', names: { en: 'Moonlight' }, scheme: 'dark',
       colors: { bg: '#0e1626', panel: '#18233a', text: '#e9eefb', accent: '#c7d6ff', 'accent-contrast': '#0e1a3a', column: '#131c30' },
-      background: `${stars('#ffffff')}, radial-gradient(120px 120px at 82% 16%, rgba(255,255,240,.95) 0 55%, transparent 60%), radial-gradient(420px 420px at 82% 16%, rgba(199,214,255,.3), transparent 70%), linear-gradient(180deg, #0a1120 0%, #162238 100%)` },
+      background: `${moon} no-repeat right -636px top 68% / auto 290%, radial-gradient(ellipse 120% 150% at 82% 8%, rgba(199,214,255,.3), rgba(199,214,255,.1) 55%, transparent 80%), ${stars('#ffffff')}, linear-gradient(180deg, #0a1120 0%, #162238 100%)` },
   ];
 
   FollowUpPlugins.register({
     id: 'themes',
     name: 'Themes',
     names: { de: 'Themes', en: 'Themes' },
-    version: '1.2.0',
+    version: '1.3.0',
     api: 1,
     description: '52 Farbwelten mit Hintergrund für das Board. Auswahl unter Board ▾ › Darstellung….',
     descriptions: { en: '52 colour worlds with a background for the board. Choose one under Board ▾ › Appearance….' },

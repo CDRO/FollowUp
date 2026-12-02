@@ -76,7 +76,8 @@ ctx.themes.add([{
   (Grund der Spalten), `danger`, `ok`, `warn`. Was fehlt, leitet FollowUp aus den drei Pflichtfarben ab.
 - `background`: ein CSS-Hintergrund für das Board aus Verläufen und eingebetteten Bildern
   (`url("data:image/svg+xml,…")`, die Zeichen `<` und `>` als `%3C` und `%3E`). Adressen im Netz, `;`, `{`, `}` und `@import`
-  werden abgelehnt: ein Theme lädt nichts nach und bringt kein eigenes CSS mit.
+  werden abgelehnt: ein Theme lädt nichts nach und bringt kein eigenes CSS mit. Im eingebetteten SVG darf `url(#name)` auf ein
+  eigenes Element verweisen (ein Filter zum Weichzeichnen, ein Verlauf).
 - **Lesbarkeit wird geprüft** (`FollowUpColors.validateTheme`): `text` auf `bg`, `panel`, `column` und auf allen 16 Kartenfarben
   der Fassung mit Kontrast mindestens 4.5, die blasse Schrift mindestens 3, die Schrift auf der Hauptfarbe mindestens 4.5. Ein
   Theme, das das nicht erfüllt, kommt nicht in die Auswahl.

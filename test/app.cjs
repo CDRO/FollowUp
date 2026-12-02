@@ -1522,7 +1522,7 @@ section('Darstellung und Erweiterungen: Hell, Dunkel, Themes, ausschaltbar', asy
   // die Erweiterung ausschalten: die Themes sind weg, das Board hat wieder die gewählte Fassung
   await menu(page, 'pluginsBtn');
   d = dialog(page);
-  assert.equal(await d.locator('.plugin-name').textContent(), 'Themes 1.2.0');
+  assert.equal(await d.locator('.plugin-name').textContent(), 'Themes 1.3.0');
   await d.locator('input[data-plugin="themes.js"]').uncheck();
   await page.waitForFunction(() => document.documentElement.dataset.themeId === '');
   now = await look();

@@ -1428,6 +1428,7 @@ section('Erweiterung «Themes»: 52 geprüfte Themes; unlesbare und fremde Inhal
   assert.deepEqual(['computer', 'cyberpunk', 'sonnensystem', 'unterwasser', 'meeresgrund', 'outrun'].map(id => (themes.find(x => x.id === id) || {}).scheme), ['dark', 'dark', 'dark', 'dark', 'dark', 'dark']);
   // ein Hintergrund bettet Bilder ein und verweist auch darin auf nichts (kein url(#…) im SVG: die Prüfung liesse es nicht zu)
   assert.ok(themes.find(x => x.id === 'marmor').background.includes('use'), 'Marmor: die Adern laufen über die Kanten weiter');
+  assert.ok(themes.find(x => x.id === 'mondschein').background.includes('feGaussianBlur'), 'Mondschein: weichgezeichnet im Bild selbst');
   assert.equal(new Set(themes.map(x => x.id)).size, themes.length, 'jede Kennung einmal');
   assert.ok(themes.filter(x => x.scheme === 'light').length >= 8 && themes.filter(x => x.scheme === 'dark').length >= 8, 'helle und dunkle');
   for (const theme of themes) {
@@ -1450,6 +1451,10 @@ section('Erweiterung «Themes»: 52 geprüfte Themes; unlesbare und fremde Inhal
   assert.match(bad({ colors: { bg: '#fff', panel: '#fff', text: '#111', glow: '#fff' } }), /unknown colour/);
   assert.match(bad({ background: 'url(https://example.org/bild.png)' }), /never an address/);
   assert.match(bad({ background: 'red; } body { display: none' }), /not allowed/);
+  // im eingebetteten SVG darf ein Verweis auf ein eigenes Element stehen (Filter, Verlauf), eine Adresse nie
+  assert.equal(bad({ background: 'url("data:image/svg+xml,%3Csvg%3E%3Ccircle%20filter%3D\'url(%23soft)\'%2F%3E%3C%2Fsvg%3E")' }), null);
+  assert.match(bad({ background: 'url("data:image/svg+xml,%3Csvg%3E%3Cimage%20href%3D\'x\'%20filter%3D\'url(https%3A%2F%2Fexample.org%2Ff.svg%23a)\'%2F%3E%3C%2Fsvg%3E")' }), /never an address/);
+  assert.match(bad({ background: 'url(//example.org/a.png)' }), /never an address/);
   assert.match(bad({ id: 'X' }), /id is missing or invalid/);
   assert.match(bad({ scheme: 'bunt' }), /scheme/);
 });

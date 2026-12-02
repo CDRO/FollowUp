@@ -33,6 +33,8 @@ filter, search, export, history and the agent tools (`create_tag`); 24 more them
 **v0.7.1** (2026-12-02): themes reworked after the owner's review (Kosmos, Polarnacht, Terminal, Computer, Marmor, Cyberpunk,
 Synthwave) and four new ones (Sonnensystem, Unterwasser, Meeresgrund, Outrun): 52 themes; publishing on GitHub Pages.
 
+**v0.7.2** (2026-12-02): Tiefsee and Mondschein reworked after the second round of the review.
+
 ## Next packages (from the project description, in the proposed order)
 
 | Package | Content |
@@ -178,7 +180,8 @@ Choices of v0.7.0 (tags, more themes):
 - **D68** (owner) Theme review: variants were shown as screenshots of the real app and accepted one by one. A theme needs its
   own motif, not the same starry sky in another colour; «Computer» is the green phosphor screen with clear surfaces, «Terminal»
   a neutral modern console; a repeating pattern must be seamless (Marmor); Cyberpunk (night city in the rain) and Synthwave
-  (sunset and grid) differ in motif and colour. Open: Tiefsee and Mondschein (second round of proposals).
+  (sunset and grid) differ in motif and colour. Second round: Tiefsee is the real deep sea (black smokers), Mondschein a huge moon from the top right, its details
+  blurred, with its glow (v0.7.2). For the blur a theme's embedded SVG may reference its own elements (`url(#name)`).
 
 ## Not verified by tests
 
