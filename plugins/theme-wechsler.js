@@ -1,6 +1,6 @@
 /* FollowUp – Erweiterung «Theme-Wechsler»: wechselt in einem Intervall zwischen Themes, mit weichem Überblenden.
    Braucht die Erweiterung «Themes» (requires): wer den Wechsler einschaltet, schaltet «Themes» mit ein.
-   Einstellungen unter Board ▾ › Erweiterungen… › «Einstellungen…»: Intervall, Reihenfolge, welche Themes mitmachen.
+   Einstellungen unter Ansicht ▾ › Erweiterungen… › «Einstellungen…»: Intervall, Reihenfolge, welche Themes mitmachen.
    Sie gelten für diesen Browser.
 
    Als Beispiel gedacht für eine Erweiterung mit Abhängigkeit, eigenen Einstellungen und eigenem Dialog (docs/PLUGINS.md). */

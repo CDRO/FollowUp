@@ -45,6 +45,7 @@ function fileSystemStub() {
   const handles = {};
   const handle = name => handles[name] || (handles[name] = {
     kind: 'file', name,
+    isSameEntry: async other => !!other && other.name === name,
     queryPermission: async () => 'granted',
     requestPermission: async () => 'granted',
     getFile: async () => { const f = fsx.files[name] || { bytes: new Uint8Array(), modified: 0 }; return new File([f.bytes], name, { lastModified: f.modified }); },
@@ -130,7 +131,12 @@ async function choose(page, file, trigger) {
   await chooser.setFiles(file);
 }
 
-const menu = async (page, id) => { await page.click('#menuBtn'); await page.click('#' + id); };
+/** Wählt einen Eintrag der Menüleiste: öffnet das Menü, in dem er steht («Board ▾», «Datei ▾», «Ansicht ▾»), und klickt ihn. */
+const menu = async (page, id) => {
+  const button = await page.evaluate(x => document.getElementById(x).closest('.menu').querySelector('button[aria-haspopup]').id, id);
+  await page.click('#' + button);
+  await page.click('#' + id);
+};
 
 // ---------- Abschnitte ----------
 
@@ -677,8 +683,7 @@ section('Das eigene Kanban bauen: mitgelieferte Strukturen, Board-Check, Struktu
   await d.locator('input[name=name]').fill('Team');
   await d.locator('input[value=software]').check();
   await d.locator('button[type=submit]').click();
-  await dialog(page).locator('button[type=submit]').click(); // das offene Board liegt nur im Browser
-  await column(page, 'Analyse').waitFor();
+  await column(page, 'Analyse').waitFor(); // als weiteres Board: nichts wird ersetzt, niemand wird gefragt
   assert.deepEqual((await seen(page)).map(c => c.name), ['Backlog', 'Analyse', 'Entwicklung', 'Test', 'Ausgeliefert']);
   assert.equal(await page.locator('.column-split').count(), 2);
   await s.close();
@@ -1244,7 +1249,7 @@ section('Prioritäten, Blockiert und Farben: auf der Karte, im Filter, in den Ei
   await page.waitForFunction(() => document.querySelectorAll('.card').length === 3);
 
   // Board-Einstellungen: Hauptfarbe und «Karten einfärben nach Priorität»
-  await page.click('#boardNameBtn');
+  await menu(page, 'settingsBtn');
   d = dialog(page);
   await d.locator('.swatch[data-color=teal] input').check({ force: true });
   await d.locator('select[name=cardColors]').selectOption('priority');
@@ -1451,7 +1456,7 @@ section('Tags: anlegen, einer Karte geben, auf der Karte sehen, filtern', async 
   await page.waitForFunction(() => document.querySelectorAll('.card').length === 3);
 
   // Karten nach Tag einfärben; Verlauf; einen Tag löschen
-  await page.click('#boardNameBtn');
+  await menu(page, 'settingsBtn');
   d = dialog(page);
   await d.locator('select[name=cardColors]').selectOption('tag');
   await d.locator('button[type=submit]').click();
@@ -1626,6 +1631,202 @@ section('Theme-Wechsler: braucht «Themes», wechselt im Intervall, Einstellunge
   await s.close();
 });
 
+section('Mehrere Boards: anlegen, wechseln, je Tab, verwalten, entfernen', async () => {
+  const andere = boardFile('Zweites.sqlite', 'Aus Datei', [{ name: 'Eingang', cards: ['aus der Datei'] }]);
+  const s = await open();
+  const { page } = s;
+  const switcher = async () => { await page.click('#boardNameBtn'); await page.locator('#boardList').waitFor(); return page.locator('#boardList'); };
+  const names = async () => { const list = await switcher(); const out = await list.locator('.board-item').evaluateAll(n => n.map(x => [x.querySelector('.board-item-name').textContent, x.classList.contains('current')])); await page.keyboard.press('Escape'); return out; };
+  const pick = async name => { const list = await switcher(); await list.locator('.board-item', { hasText: name }).click(); await page.waitForFunction(n => document.getElementById('boardName').textContent === n, name); };
+
+  // die Menüleiste: drei kurze Menüs und die Hilfe
+  assert.deepEqual(await page.locator('.menubar > .menu > button').allTextContents(), ['Board ▾', 'Datei ▾', 'Ansicht ▾']);
+  assert.deepEqual(await page.locator('#menu button').evaluateAll(n => n.map(x => x.id)), ['settingsBtn', 'peopleBtn', 'tagsBtn', 'swimlanesBtn', 'structureBtn', 'templateBtn', 'reviewBtn', 'historyBtn']);
+  assert.deepEqual(await page.locator('#viewMenu button').evaluateAll(n => n.map(x => x.id)), ['appearanceBtn', 'pluginsBtn']);
+  await page.click('#helpBtn');
+  await page.locator('#helpDialog[open]').waitFor();
+  await page.click('#helpCloseBtn');
+
+  // ein Board; das erste, leere wird beim Anlegen benutzt, nicht daneben liegen gelassen
+  assert.deepEqual(await names(), [['Unbenanntes Board', true]]);
+  await menu(page, 'newBoardBtn');
+  let d = dialog(page);
+  assert.match(await d.locator('.dialog-lead').textContent(), /kommt zu den bestehenden dazu/);
+  await d.locator('input[name=name]').fill('Privat');
+  await d.locator('button[type=submit]').click();
+  await page.waitForFunction(() => document.getElementById('boardName').textContent === 'Privat');
+  assert.deepEqual(await names(), [['Privat', true]]);
+  assert.equal(await page.evaluate(() => location.hash), '', 'mit einem Board steht nichts in der Adresse');
+  await addCard(page, 'Zu erledigen', 'Einkaufen');
+
+  // ein zweites Board kommt dazu, das erste bleibt
+  const list = await switcher();
+  await list.locator('#switchNewBtn').click();
+  d = dialog(page);
+  await d.locator('input[name=name]').fill('Kundenprojekt');
+  await d.locator('input[value=software]').check();
+  await d.locator('button[type=submit]').click();
+  await column(page, 'Analyse').waitFor();
+  assert.deepEqual(await names(), [['Privat', false], ['Kundenprojekt', true]]);
+  assert.equal(await page.evaluate(() => location.hash), '#b=kundenprojekt');
+  assert.equal(await page.title(), 'Kundenprojekt – FollowUp');
+  await addCard(page, 'Backlog', 'Offerte');
+  await saved(page);
+
+  // wechseln: jedes Board hat seine Spalten und Karten
+  await pick('Privat');
+  assert.deepEqual(await short(page), { 'Zu erledigen': ['Einkaufen'], 'In Arbeit': [], 'Erledigt': [] });
+  assert.equal(await page.evaluate(() => location.hash), '#b=main');
+  await addCard(page, 'Zu erledigen', 'Steuern');
+  await pick('Kundenprojekt'); // der Wechsel sichert zuerst
+  assert.deepEqual((await short(page)).Backlog, ['Offerte']);
+
+  // eine Board-Datei öffnen legt ein drittes dazu
+  await choose(page, andere, async () => { const l = await switcher(); await l.locator('#switchOpenBtn').click(); });
+  await card(page, 'aus der Datei').waitFor();
+  assert.deepEqual(await names(), [['Privat', false], ['Kundenprojekt', false], ['Aus Datei', true]]);
+
+  // umbenennen in den Einstellungen des Boards; die Auswahl zeigt den neuen Namen
+  await menu(page, 'settingsBtn');
+  d = dialog(page);
+  await d.locator('input[name=name]').fill('Import');
+  await d.locator('button[type=submit]').click();
+  await page.waitForFunction(() => document.getElementById('boardName').textContent === 'Import');
+  await saved(page);
+  assert.deepEqual((await names()).map(x => x[0]), ['Privat', 'Kundenprojekt', 'Import']);
+
+  // je Tab ein eigenes Board: die Adresse wählt es, ein zweiter Tab stört den ersten nicht
+  const tab = await s.context.newPage();
+  await tab.goto(URL + '#b=main');
+  await ready(tab);
+  assert.equal(await tab.locator('#boardName').textContent(), 'Privat');
+  assert.deepEqual(await tab.locator('.card-title').allTextContents(), ['Einkaufen', 'Steuern']);
+  assert.equal(await page.locator('#boardName').textContent(), 'Import');
+  await tab.goto(URL + '#b=2'); // auch die Stelle in der Liste gilt
+  await tab.reload();
+  await ready(tab);
+  assert.equal(await tab.locator('#boardName').textContent(), 'Kundenprojekt');
+  // eine Änderung im anderen Tab an einem anderen Board lädt dieses nicht neu
+  await addCard(tab, 'Backlog', 'aus dem zweiten Tab');
+  await saved(tab);
+  assert.equal(await page.locator('#boardName').textContent(), 'Import');
+  assert.equal(await card(page, 'aus der Datei').count(), 1);
+  await tab.close();
+
+  // nach dem Neuladen: dasselbe Board; ohne Angabe das zuletzt benutzte
+  await page.reload();
+  await ready(page);
+  assert.equal(await page.locator('#boardName').textContent(), 'Import');
+  await pick('Kundenprojekt');
+  assert.deepEqual((await short(page)).Backlog, ['Offerte', 'aus dem zweiten Tab']);
+
+  // verwalten: ordnen, Kopie herunterladen, entfernen
+  let l2 = await switcher();
+  await l2.locator('#manageBoardsBtn').click();
+  d = dialog(page);
+  const rows = () => d.locator('.board-manage li strong').allTextContents();
+  assert.deepEqual(await rows(), ['Privat', 'Kundenprojekt', 'Import']);
+  await d.locator('.board-manage li').nth(2).locator('button', { hasText: '↑' }).click();
+  await page.waitForFunction(() => document.querySelectorAll('.board-manage li strong')[1].textContent === 'Import');
+  const [download] = await Promise.all([page.waitForEvent('download'), d.locator('.board-manage li').nth(0).locator('button', { hasText: 'Kopie herunterladen' }).click()]);
+  assert.equal(download.suggestedFilename(), 'Privat.sqlite');
+  const copy = path.join(TMP, 'Privat-Kopie.sqlite');
+  await download.saveAs(copy);
+  const db = DB.open(SQL, new Uint8Array(fs.readFileSync(copy)));
+  assert.deepEqual(DB.getBoard(db).columns[0].cards.map(x => x.title), ['Einkaufen', 'Steuern'], 'die Kopie eines Boards, das nicht offen ist');
+  db.close();
+  // entfernen fragt nach und sagt, was verloren geht; das offene Board entfernen öffnet ein anderes
+  await d.locator('.board-manage li', { hasText: 'Kundenprojekt' }).locator('button', { hasText: 'Entfernen' }).click();
+  const ask = dialog(page);
+  assert.match(await ask.locator('.dialog-lead').textContent(), /liegt nur in diesem Browser und in keiner Datei/);
+  await ask.locator('button[type=submit]').click();
+  await page.waitForFunction(() => document.querySelectorAll('.board-manage li').length === 2);
+  assert.deepEqual(await rows(), ['Privat', 'Import']);
+  await closeDialog(d);
+  await page.waitForFunction(() => document.getElementById('boardName').textContent === 'Privat');
+  assert.deepEqual(await names(), [['Privat', true], ['Import', false]]);
+  // das letzte Board bleibt
+  l2 = await switcher();
+  await l2.locator('#manageBoardsBtn').click();
+  d = dialog(page);
+  await d.locator('.board-manage li', { hasText: 'Import' }).locator('button', { hasText: 'Entfernen' }).click();
+  await dialog(page).locator('button[type=submit]').click();
+  await page.waitForFunction(() => document.querySelectorAll('.board-manage li').length === 1);
+  assert.equal(await d.locator('.board-manage li button', { hasText: 'Entfernen' }).isDisabled(), true);
+  await closeDialog(d);
+  await page.reload();
+  await ready(page);
+  assert.equal(await page.locator('#boardName').textContent(), 'Privat');
+  assert.deepEqual(await page.locator('.card-title').allTextContents(), ['Einkaufen', 'Steuern']);
+  await s.close();
+});
+
+section('Mehrere Boards mit Dateien: jede Datei ihr Board, keine wird doppelt geöffnet', async () => {
+  const s = await open({ files: true });
+  const { page } = s;
+  const fileTitles = name => page.evaluate(n => Array.from(window.__fs.files[n].bytes), name).then(bytes => { const db = DB.open(SQL, new Uint8Array(bytes)); const out = DB.getBoard(db).columns.flatMap(c => c.cards.map(x => x.title)); db.close(); return out; });
+  const label = () => page.locator('#storageInfo .label').textContent();
+  const pick = async name => { await page.click('#boardNameBtn'); await page.locator('#boardList .board-item', { hasText: name }).click(); await page.waitForFunction(n => document.getElementById('boardName').textContent === n, name); };
+  await page.click('#emptySimpleBtn');
+  await menu(page, 'settingsBtn');
+  let d = dialog(page);
+  await d.locator('input[name=name]').fill('Eins');
+  await d.locator('button[type=submit]').click();
+  await page.evaluate(() => { window.__fs.next = 'Eins.sqlite'; });
+  await menu(page, 'createFileBtn');
+  await page.waitForFunction(() => document.querySelector('#storageInfo .label').textContent === 'Datei: Eins.sqlite');
+  await addCard(page, 'Zu erledigen', 'in Eins');
+  await saved(page);
+
+  // ein zweites Board mit eigener Datei
+  await menu(page, 'newBoardBtn');
+  d = dialog(page);
+  await d.locator('input[name=name]').fill('Zwei');
+  await d.locator('button[type=submit]').click();
+  await page.waitForFunction(() => document.getElementById('boardName').textContent === 'Zwei');
+  assert.equal(await label(), 'Nur in diesem Browser', 'ein neues Board liegt zuerst nur im Browser');
+  await page.evaluate(() => { window.__fs.next = 'Zwei.sqlite'; });
+  await menu(page, 'createFileBtn');
+  await page.waitForFunction(() => document.querySelector('#storageInfo .label').textContent === 'Datei: Zwei.sqlite');
+  await addCard(page, 'Zu erledigen', 'in Zwei');
+  await saved(page);
+  assert.deepEqual([await fileTitles('Eins.sqlite'), await fileTitles('Zwei.sqlite')], [['in Eins'], ['in Zwei']]);
+
+  // wechseln: die Statusleiste nennt die Datei des Boards, Änderungen gehen in seine Datei
+  await pick('Eins');
+  assert.equal(await label(), 'Datei: Eins.sqlite');
+  await addCard(page, 'Zu erledigen', 'noch eine');
+  await saved(page);
+  assert.deepEqual([await fileTitles('Eins.sqlite'), await fileTitles('Zwei.sqlite')], [['in Eins', 'noch eine'], ['in Zwei']]);
+  // die Auswahl nennt die Datei je Board
+  await page.click('#boardNameBtn');
+  assert.deepEqual(await page.locator('#boardList .board-item-file').allTextContents(), ['Eins.sqlite', 'Zwei.sqlite']);
+  await page.keyboard.press('Escape');
+
+  // eine Datei, die schon als Board offen ist, wird nicht doppelt geöffnet: es wird dorthin gewechselt
+  await page.evaluate(() => { window.__fs.next = 'Zwei.sqlite'; });
+  await menu(page, 'openFileBtn');
+  await page.waitForFunction(() => document.getElementById('boardName').textContent === 'Zwei');
+  await page.click('#boardNameBtn');
+  assert.equal(await page.locator('#boardList .board-item').count(), 2);
+  await page.keyboard.press('Escape');
+
+  // ein Board mit Datei entfernen: die Datei bleibt
+  await page.click('#boardNameBtn');
+  await page.locator('#manageBoardsBtn').click();
+  d = dialog(page);
+  await d.locator('.board-manage li', { hasText: 'Zwei' }).locator('button', { hasText: 'Entfernen' }).click();
+  const ask = dialog(page);
+  assert.match(await ask.locator('.dialog-lead').textContent(), /Seine Datei «Zwei.sqlite» bleibt, wo sie ist/);
+  await ask.locator('button[type=submit]').click();
+  await page.waitForFunction(() => document.querySelectorAll('.board-manage li').length === 1);
+  await closeDialog(d);
+  await page.waitForFunction(() => document.getElementById('boardName').textContent === 'Eins');
+  assert.deepEqual(await fileTitles('Zwei.sqlite'), ['in Zwei']);
+  assert.equal(await label(), 'Datei: Eins.sqlite');
+  await s.close();
+});
+
 section('Struktur übernehmen: leeres Board bekommt die Spalten, keine Karten', async () => {
   const vorlage = boardFile('Vorlage.sqlite', 'Team-Vorlage', [
     { name: 'Eingang', cards: ['fremd 1', 'fremd 2'] }, { name: 'Umsetzung', wipLimit: 2, cards: ['fremd 3'] }, { name: 'Abnahme', wipLimit: 1 }, { name: 'Fertig', isDone: true }], 'block');
@@ -1735,11 +1936,7 @@ section('Neues Board mit der Struktur eines anderen, Kopie herunterladen, Sicher
   await d.locator('.structure-chosen .chip').first().waitFor();
   assert.deepEqual(await d.locator('.structure-chosen .chip').allTextContents(), ['Idee', 'Entwurf (höchstens 3)', 'Publiziert']);
   await d.locator('button[type=submit]').click();
-  // das offene Board liegt nur im Browser: nicht ohne Frage ersetzen
-  const ask = dialog(page);
-  assert.match(await ask.locator('.dialog-lead').textContent(), /liegt nur in diesem Browser/);
-  await ask.locator('button[type=submit]').click();
-  await column(page, 'Entwurf').waitFor();
+  await column(page, 'Entwurf').waitFor(); // das neue Board kommt dazu, das offene bleibt
   assert.equal(await page.locator('#boardName').textContent(), 'Blog');
   assert.deepEqual(await short(page), { 'Idee': [], 'Entwurf': [], 'Publiziert': [] });
   await addCard(page, 'Idee', 'Erster Beitrag');
@@ -1755,25 +1952,19 @@ section('Neues Board mit der Struktur eines anderen, Kopie herunterladen, Sicher
   assert.deepEqual(DB.getBoard(db).columns.map(c => [c.name, c.cards.map(x => x.title)]), [['Idee', ['Erster Beitrag']], ['Entwurf', []], ['Publiziert', []]]);
   db.close();
 
-  // die Sicherung des ersetzten Boards
-  await menu(page, 'backupsBtn');
-  await page.locator('.backup-list li').first().waitFor();
-  d = dialog(page);
-  assert.equal(await d.locator('.backup-list li').count(), 1);
-  assert.match(await d.locator('.backup-list li span').textContent(), /vor einem neuen Board/);
-  const [backup] = await Promise.all([page.waitForEvent('download'), d.locator('.backup-list button').click()]);
-  const backupFile = path.join(TMP, 'Sicherung.sqlite');
-  await backup.saveAs(backupFile);
-  const old = DB.open(SQL, new Uint8Array(fs.readFileSync(backupFile)));
-  assert.deepEqual(DB.getBoard(old).columns[0].cards.map(x => x.title), ['bleibt in der Sicherung']);
-  old.close();
-  await d.locator('button', { hasText: 'Schliessen' }).click();
-
-  // ohne File System Access API: «Board-Datei öffnen…» liest über das Dateifeld
-  assert.ok(await page.locator('#createFileBtn').isHidden());
-  await choose(page, backupFile, () => menu(page, 'openFileBtn'));
-  await dialog(page).locator('button[type=submit]').click(); // wieder: nur im Browser, ersetzen?
+  // das vorige Board ist nicht ersetzt, es steht daneben
+  await page.click('#boardNameBtn');
+  assert.deepEqual(await page.locator('#boardList .board-item-name').allTextContents(), ['Unbenanntes Board', 'Blog']);
+  await page.locator('#boardList .board-item').first().click();
   await card(page, 'bleibt in der Sicherung').waitFor();
+
+  // ohne File System Access API: «Board-Datei öffnen…» liest über das Dateifeld und legt ein weiteres Board dazu
+  assert.ok(await page.locator('#createFileBtn').isHidden());
+  await choose(page, copy, () => menu(page, 'openFileBtn'));
+  await card(page, 'Erster Beitrag').waitFor();
+  await page.click('#boardNameBtn');
+  assert.equal(await page.locator('#boardList .board-item').count(), 3);
+  await page.keyboard.press('Escape');
   await s.close();
 });
 
@@ -1835,7 +2026,6 @@ section('Datei: anlegen, schreiben, von aussen geändert, Konflikt', async () =>
   // ein anderes Board öffnen: verbindet dessen Datei
   await page.evaluate(bytes => { window.__fs.writeOutside('Anderes.sqlite', bytes); window.__fs.next = 'Anderes.sqlite'; }, outside('Anderes Board'));
   await menu(page, 'openFileBtn');
-  await dialog(page).locator('button[type=submit]').click(); // das offene liegt nur im Browser
   await page.waitForFunction(() => document.querySelector('#storageInfo .label').textContent === 'Datei: Anderes.sqlite');
   assert.equal(await page.locator('#boardName').textContent(), 'Anderes Board');
   await s.close();
@@ -1852,12 +2042,12 @@ section('Sprachen: Englisch vollständig, Wechsel bleibt', async () => {
     .filter(k => !NoNotesI18n.variants(k).length));
   assert.deepEqual(untranslated, []);
 
-  await page.click('#menuBtn');
+  await page.click('#viewMenuBtn');
   await Promise.all([page.waitForEvent('load'), page.selectOption('#langSelect', 'en')]); // die Seite lädt in der neuen Sprache neu
   await ready(page);
   await page.waitForFunction(() => document.documentElement.lang === 'en');
   assert.equal(await page.locator('#addColumnBtn').textContent(), '+ Column');
-  assert.equal(await page.locator('#menuBtn').textContent(), 'Board ▾');
+  assert.deepEqual(await page.locator('.menubar > .menu > button').allTextContents(), ['Board ▾', 'File ▾', 'View ▾']);
   assert.equal(await page.locator('#counts').textContent(), '3 columns · 1 card');
   assert.equal(await column(page, 'Zu erledigen').locator('.add-card input').getAttribute('placeholder'), 'Add a card…');
   await page.click('#menuBtn');

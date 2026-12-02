@@ -1,7 +1,7 @@
 # Erweiterungen (Plugins) und Themes
 
 Eine **Erweiterung** ist eine Skriptdatei im Ordner `plugins/` neben der App. FollowUp bringt zwei mit: `plugins/themes.js`,
-52 Themes für das Board, und `plugins/theme-wechsler.js`, der in einem Intervall zwischen Themes wechselt (braucht «Themes»). Erweiterungen schaltet man unter **Board ▾ › Erweiterungen…** ein und aus; die Wahl merkt sich der
+52 Themes für das Board, und `plugins/theme-wechsler.js`, der in einem Intervall zwischen Themes wechselt (braucht «Themes»). Erweiterungen schaltet man unter **Ansicht ▾ › Erweiterungen…** ein und aus; die Wahl merkt sich der
 Browser (`localStorage`, Schlüssel `followup.plugins`), sie gehört nicht zum Board. Ohne eigene Wahl ist `themes.js` eingeschaltet.
 
 > Eine Erweiterung läuft mit allen Rechten der Seite: Sie kann das Board lesen und ändern. Die Board-Datei liefert nie
@@ -69,14 +69,14 @@ Ein Fehler in einer Erweiterung trifft nur sie: Er steht im Dialog «Erweiterung
 ## Der Theme-Wechsler
 
 `plugins/theme-wechsler.js` wechselt in einem Intervall zum nächsten Theme und blendet in zwei Sekunden weich über. Einschalten
-unter **Board ▾ › Erweiterungen…** («Themes» kommt mit), dann «Einstellungen…»: Intervall (30 Sekunden bis eine Stunde),
+unter **Ansicht ▾ › Erweiterungen…** («Themes» kommt mit), dann «Einstellungen…»: Intervall (30 Sekunden bis eine Stunde),
 Reihenfolge (der Reihe nach oder zufällig) und welche Themes mitmachen (Schnellwahl: alle, nur helle, nur dunkle). Solange ein
 Dialog offen ist, wartet der Wechsel. Die Einstellungen gelten für diesen Browser.
 
 ## Themes
 
 Ein Theme überschreibt die Farben der Oberfläche und legt einen Hintergrund hinter das Board. Gewählt wird es unter
-**Board ▾ › Darstellung…** (gilt für diesen Browser). Die Farben der Karten, Spalten und Bahnen und die Regeln der Lesbarkeit
+**Ansicht ▾ › Darstellung…** (gilt für diesen Browser). Die Farben der Karten, Spalten und Bahnen und die Regeln der Lesbarkeit
 bleiben.
 
 ```js

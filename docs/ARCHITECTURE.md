@@ -168,6 +168,29 @@ Limiten und Struktur (`humansOnly` → `AGENT_NOT_ALLOWED`). Der Katalog bietet 
 Bestätigen und erklärt jede Ablehnung so, dass der Agent weiss, was fehlt. Weil die Prüfung nicht im Katalog steht, kann kein
 Werkzeug sie vergessen und kein Weg sie auslassen.
 
+## Mehrere Boards
+
+Eine Datei ist weiterhin genau ein Board; die Hülle führt aber mehrere Boards nebeneinander, nach dem Muster der Bereiche von
+NoNotes. Jedes Board ist ein Bereich des Browser-Speichers (`storage.js`): eigene Kopie, eigene gemerkte Datei, eigener
+Abgleich-Eintrag, eigene Sicherungen. Das erste Board (`main`) behält die bisherigen Schlüssel, weitere liegen unter
+`area:<kennung>:…`; das Verzeichnis (`areas`: `{ list: [{ id, name, createdAt }], last }`) nennt sie in ihrer Reihenfolge und
+wird erst geschrieben, wenn es ein zweites gibt.
+
+- **Welches Board ein Tab zeigt:** die Adresse (`#b=<kennung>`, auch der Name als Kennung oder die Stelle 1 … 9), sonst der
+  Sitzungsspeicher des Tabs, sonst das zuletzt benutzte. Nach einem Wechsel steht die Kennung in der Adresse (`replaceState`);
+  `hashchange` wechselt ohne Neuladen. Mit einem einzigen Board bleibt die Adresse leer.
+- **Wechsel** (`switchBoard`): das offene Board sichern, das andere lesen (`readArea`, ändert nichts), dann erst tauschen
+  (`enter`): Datenbank, Datei, Prüfsummen, Leisten. Was sich nicht öffnen lässt, ersetzt das offene nie. Das Backend bleibt
+  dasselbe Objekt (`getDb()`), so arbeiten Oberfläche, Erweiterungen und der Agent des Browsers immer auf dem offenen Board.
+- **Neu und Öffnen** legen ein weiteres Board an; eine Datei, die schon ein Board ist (`isSameEntry`), wird angewählt.
+- **Tabs:** Nachrichten auf dem Kanal `followup` tragen das Board (`{ type: 'saved', area }`); andere Boards ignorieren sie.
+  `{ type: 'boards' }` meldet eine Änderung am Verzeichnis; gibt es das eigene Board nicht mehr, öffnet der Tab das erste.
+- **Start:** lässt sich das gewünschte Board nicht öffnen, öffnet sich das nächste, mit einer Leiste, die das nennt.
+- **Oberfläche:** der Name des Boards oben ist die Auswahl (alle Boards, «Neues Board…», «Board-Datei öffnen…», «Boards
+  verwalten…»). Daneben die Menüleiste: «Board ▾» (das offene Board), «Datei ▾», «Ansicht ▾» und «?».
+
+Das MCP-Programm für den eigenen Rechner dient weiterhin einer Board-Datei je Eintrag.
+
 ## Hülle: Speichern und Datensicherheit
 
 Die Hülle (`FollowUpLocalShell`) sichert 600 ms nach der letzten Änderung:

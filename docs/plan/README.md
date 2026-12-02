@@ -38,6 +38,9 @@ Synthwave) and four new ones (Sonnensystem, Unterwasser, Meeresgrund, Outrun): 5
 **v0.8.0** (2026-12-02): plugin dependencies (`requires`), plugin settings and storage, soft theme transition; the plugin
 «Theme-Wechsler» (rotates themes at an interval).
 
+**v0.9.0** (2026-12-02): several boards side by side (switcher at the board name, one board per tab via `#b=…`, manage and
+remove), the menu bar («Board ▾», «Datei ▾», «Ansicht ▾», «?») instead of one long menu.
+
 ## Next packages (from the project description, in the proposed order)
 
 | Package | Content |
@@ -197,6 +200,21 @@ Answers and choices of v0.8.0 (theme rotation):
   «Reduce motion» gets a hard switch. The rotation waits while a dialog is
   open. New in the plugin context (API 1, additive): `themes.list/active/choose/onChange`, `storage`, `settings`, `ui`.
 
+Answers and choices of v0.9.0 (several boards, menu bar):
+
+- **D72** (owner) Several boards like the areas of NoNotes; the board's name at the top is the switcher. One file is still one board.
+- **D73** (owner) «Neues Board…» and «Board-Datei öffnen…» add a board and switch to it; nothing is replaced and nobody is asked.
+  Only a pristine board (empty, unnamed, no file) is reused, so the first start leaves no empty board behind. A file that already
+  is a board is not opened twice.
+- **D74** (owner) Each tab has its own open board, named in the address (`#b=<id>`, also by name or position), else the tab's
+  session storage, else the last used. With one board the address stays empty.
+- **D75** (owner) A menu bar with three short menus and «?» replaces the single menu of 21 entries.
+- **D76** Removing a board deletes its copy, remembered file and backups in this browser; a file on disk stays. The dialog says
+  what is lost (a browser-only board is gone) and offers «Kopie herunterladen» for every board. The last board cannot be removed.
+- **D77** A board is renamed in its settings (the name lives in its file); the directory keeps a copy of the name for the switcher.
+- **D78** File handles are also kept for the session per board, so switching works where the browser cannot store a handle.
+- **D79** The local MCP program still serves one board file per entry; WebMCP works on the board that is open in the tab.
+
 ## Not verified by tests
 
 WebMCP is tested against a stand-in for `document.modelContext`, not against a real browser agent; the names of that interface
@@ -213,6 +231,9 @@ The workflow «Veröffentlichen (GitHub Pages)» has not run yet; it needs the P
 The workflow «Paketieren» has not run on GitHub yet (it needs to be on the default branch for a manual start, or a tag); its
 script `tools/package.cjs` is run and the ZIP unpacked and compared locally.
 
+
+Several boards with real files (the browser's permission prompt per file after a restart) are tested with the in-memory file
+stub only. Two tabs on different boards are tested; two tabs removing or reordering boards at the same time are not.
 
 Reconnecting a remembered file after a restart (the browser's permission prompt for a real file handle) cannot be automated; the
 tests replace the File System Access API with in-memory files, whose handles the page keeps for the session only.

@@ -40,7 +40,7 @@
     storage.classList.toggle('connected', s.connected);
     storage.classList.toggle('pending', !s.connected);
     storage.title = s.connected ? t('Das Board wird in diese Datei geschrieben und liegt zusätzlich als Kopie im Browser ({speicher}).', { speicher: s.store })
-      : t('Das Board liegt als Kopie im Browser ({speicher}). Mit «Board ▾ › Board-Datei anlegen…» kommt es in eine Datei.', { speicher: s.store });
+      : t('Das Board liegt als Kopie im Browser ({speicher}). Mit «Datei ▾ › Board-Datei anlegen…» kommt es in eine Datei.', { speicher: s.store });
     if (noteTimer && (s.error || s.conflict)) { clearTimeout(noteTimer); noteTimer = null; } // das Wichtige verdrängt die kurze Meldung
     if (!noteTimer) {
       if (s.error) setStatus(t('Nicht gespeichert'), 'error');
@@ -408,7 +408,7 @@
       hint.textContent = active
         ? (active.scheme === 'dark' ? t('Dieses Theme ist dunkel; «Hell / Dunkel» gilt wieder, wenn kein Theme gewählt ist.') : t('Dieses Theme ist hell; «Hell / Dunkel» gilt wieder, wenn kein Theme gewählt ist.'))
         : (Theme.list().length ? t('Ein Theme setzt die Farben und den Hintergrund des Boards. Die Farben der Karten, Spalten und Bahnen bleiben.')
-          : t('Themes kommen aus der Erweiterung «Themes»: «Board ▾ › Erweiterungen…».'));
+          : t('Themes kommen aus der Erweiterung «Themes»: «Ansicht ▾ › Erweiterungen…».'));
       for (const m of modes) m.querySelector('input').disabled = !!active;
     }
     const themes = Theme.list();
@@ -429,11 +429,15 @@
   // ---------- Menü, Tasten, Sprache ----------
 
   function setupMenu() {
-    const menuBtn = $('menuBtn');
-    const menu = $('menu');
-    menuBtn.addEventListener('click', () => UI.toggleMenu(menuBtn, menu));
+    // die Menüleiste: jedes Menü ist ein Knopf mit seinem Feld
+    for (const node of document.querySelectorAll('.menubar .menu')) {
+      const button = node.querySelector('button[aria-haspopup]');
+      const panel = node.querySelector('.menu-panel');
+      button.addEventListener('click', () => UI.toggleMenu(button, panel));
+    }
+    $('boardNameBtn').addEventListener('click', () => guard(boardMenu));
     const item = (id, fn) => $(id).addEventListener('click', () => { UI.closeMenus(); guard(fn); });
-    item('newBoardBtn', async () => { if (await Dialogs.newBoard(dialogCtx)) notify(t('Neues Board angelegt.')); });
+    item('newBoardBtn', newBoard);
     item('structureBtn', pickStructure);
     item('templateBtn', pickTemplate);
     item('reviewBtn', () => Dialogs.review(dialogCtx, board));
@@ -446,16 +450,75 @@
     item('exportBtn', () => Dialogs.exportBoard(dialogCtx, board));
     item('settingsBtn', async () => { if (await Dialogs.settings(dialogCtx, board)) await refresh(); });
     item('createFileBtn', async () => { if (await shell.createFile()) notify(t('Das Board liegt jetzt in der Datei «{datei}».', { datei: shell.state().fileName })); });
-    item('openFileBtn', async () => { if (await shell.openFile()) notify(t('Board geöffnet.')); });
+    item('openFileBtn', openBoardFile);
     item('disconnectBtn', async () => { await shell.disconnect(); notify(t('Dateiverbindung getrennt. Das Board liegt weiter im Browser.')); });
     item('downloadBtn', () => shell.downloadCopy());
     item('backupsBtn', () => Dialogs.backups(dialogCtx));
     item('appearanceBtn', appearanceDialog);
     item('pluginsBtn', pluginsDialog);
-    item('helpBtn', openHelp);
+    $('helpBtn').addEventListener('click', openHelp);
     $('addColumnBtn').addEventListener('click', viewCtx.addColumn);
-    $('boardNameBtn').addEventListener('click', () => guard(async () => { if (await Dialogs.settings(dialogCtx, board)) await refresh(); }));
     $('helpCloseBtn').addEventListener('click', () => $('helpDialog').close());
+  }
+
+  // ---------- Mehrere Boards: Auswahl am Namen, verwalten ----------
+
+  const newBoard = async () => { if (await Dialogs.newBoard(dialogCtx)) notify(t('Neues Board angelegt.')); };
+  const openBoardFile = async () => { if (await shell.openFile()) notify(t('Board geöffnet.')); };
+  const boardLabel = b => b.name || t('Unbenanntes Board');
+
+  /** Die Auswahl am Namen des Boards: alle Boards dieses Browsers, dazu neu anlegen, öffnen, verwalten. */
+  async function boardMenu() {
+    const button = $('boardNameBtn');
+    if (button.getAttribute('aria-expanded') === 'true') { UI.closeMenus(); return; }
+    const list = await shell.boards();
+    const panel = el('div', { class: 'menu-panel board-list', role: 'menu', id: 'boardList' },
+      list.map(b => el('button', { type: 'button', role: 'menuitemradio', 'aria-checked': String(b.current), class: 'board-item' + (b.current ? ' current' : ''), 'data-board': b.id,
+        on: { click: () => { UI.closeMenus(); guard(async () => { if (!b.current) await shell.switchBoard(b.id); }); } } },
+        el('span', { class: 'board-check', 'aria-hidden': 'true', text: b.current ? '✓' : '' }),
+        el('span', { class: 'board-item-name', text: boardLabel(b) }),
+        b.fileName ? el('span', { class: 'board-item-file', text: b.fileName }) : null)),
+      el('div', { class: 'sep', role: 'separator' }),
+      el('button', { type: 'button', role: 'menuitem', id: 'switchNewBtn', text: t('Neues Board…'), on: { click: () => { UI.closeMenus(); guard(newBoard); } } }),
+      el('button', { type: 'button', role: 'menuitem', id: 'switchOpenBtn', text: t('Board-Datei öffnen…'), on: { click: () => { UI.closeMenus(); guard(openBoardFile); } } }),
+      el('button', { type: 'button', role: 'menuitem', id: 'manageBoardsBtn', text: t('Boards verwalten…'), on: { click: () => { UI.closeMenus(); guard(manageBoards); } } }));
+    button.parentNode.append(panel);
+    UI.toggleMenu(button, panel, true);
+  }
+
+  /** «Boards verwalten»: ordnen, eine Kopie herunterladen, aus diesem Browser entfernen. */
+  async function manageBoards() {
+    const list = el('ul', { class: 'manage-list board-manage' });
+    const error = el('p', { class: 'hint form-error', role: 'alert' });
+    const run = async fn => {
+      error.textContent = '';
+      try { await fn(); } catch (e) { error.textContent = UI.errorText(e); }
+      await draw();
+    };
+    const remove = async b => {
+      const text = b.fileName
+        ? t('Das Board «{board}» aus diesem Browser entfernen? Seine Datei «{datei}» bleibt, wo sie ist; mit «Board-Datei öffnen…» kommt es zurück.', { board: boardLabel(b), datei: b.fileName })
+        : t('Das Board «{board}» entfernen? Es liegt nur in diesem Browser und in keiner Datei: Es ist danach weg, mit seinen Sicherungen. Lade vorher eine Kopie herunter, wenn du es behalten willst.', { board: boardLabel(b) });
+      if (await UI.confirm(text, t('Entfernen'), { danger: true, title: t('Board entfernen') })) await shell.removeBoard(b.id);
+    };
+    const draw = async () => {
+      const items = await shell.boards();
+      list.replaceChildren(...items.map((b, i) => el('li', { 'data-board': b.id },
+        el('span', { class: 'board-manage-name' }, el('strong', { text: boardLabel(b) }),
+          el('small', { text: b.current ? (b.fileName ? t('offen · Datei: {datei}', { datei: b.fileName }) : t('offen · nur in diesem Browser')) : (b.fileName ? t('Datei: {datei}', { datei: b.fileName }) : t('Nur in diesem Browser')) })),
+        el('button', { type: 'button', class: 'small ghost', title: t('Nach oben'), 'aria-label': t('Nach oben'), disabled: i === 0, text: '↑', on: { click: () => run(() => shell.moveBoard(b.id, i - 1)) } }),
+        el('button', { type: 'button', class: 'small ghost', title: t('Nach unten'), 'aria-label': t('Nach unten'), disabled: i === items.length - 1, text: '↓', on: { click: () => run(() => shell.moveBoard(b.id, i + 1)) } }),
+        el('button', { type: 'button', class: 'small', text: t('Kopie herunterladen'), on: { click: () => run(() => shell.downloadBoard(b.id)) } }),
+        el('button', { type: 'button', class: 'small danger', text: t('Entfernen'), disabled: items.length < 2, title: items.length < 2 ? t('Das letzte Board bleibt.') : null, on: { click: () => run(() => remove(b)) } }))));
+    };
+    await draw();
+    await UI.dialog({
+      title: t('Boards verwalten'),
+      lead: t('Die Boards dieses Browsers. Jedes hat seine eigene Kopie im Browser, seine eigene Datei und seine eigenen Sicherungen. Umbenannt wird ein Board in seinen Einstellungen.'),
+      cancelLabel: t('Schliessen'), onSubmit: null, wide: true,
+      body: [list, error],
+    });
+    await refresh();
   }
 
   function openHelp() {

@@ -426,3 +426,23 @@ button.primary.danger-solid { background: var(--danger); color: var(--accent-con
 .plugin-row { display: flex; align-items: flex-start; gap: 10px; }
 .plugin-row .plugin-option { flex: 1; min-width: 0; }
 .plugin-row > button { flex: none; margin-top: 8px; }
+
+/* ---------- Menüleiste und Auswahl der Boards ---------- */
+.topbar { flex-wrap: wrap; row-gap: 6px; }
+.topbar .menu { position: relative; }
+.menubar { display: flex; align-items: center; gap: 2px; margin-left: auto; }
+.menubar > .menu > button, .help-btn { background: transparent; border-color: transparent; padding: 6px 10px; }
+.menubar > .menu > button:hover, .menubar > .menu > button[aria-expanded="true"], .help-btn:hover { background: var(--hover); }
+.help-btn { font-weight: 700; min-width: 34px; }
+.topbar #addColumnBtn { margin-left: 8px; }
+.board-switch .board-name { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--border); }
+.board-switch .menu-panel { left: 0; right: auto; min-width: 280px; max-width: min(92vw, 460px); max-height: 70vh; overflow-y: auto; }
+.board-item { display: grid; grid-template-columns: 18px 1fr; column-gap: 6px; align-items: baseline; text-align: left; }
+.board-item .board-check { color: var(--accent-ink); font-weight: 700; }
+.board-item.current .board-item-name { font-weight: 600; }
+.board-item-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.board-item-file { grid-column: 2; font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.board-manage li { align-items: center; }
+.board-manage-name { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.board-manage-name strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.board-manage-name small { color: var(--muted); }

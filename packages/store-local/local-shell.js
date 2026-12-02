@@ -6,6 +6,8 @@
    - Datensicherheit: vor jedem Schreiben der Datei wird ihr Inhalt mit dem verglichen, was diese Seite zuletzt gelesen oder
      geschrieben hat (Prüfsumme). Ist sie anders, wird nicht überschrieben, sondern gefragt. Was sich nicht öffnen lässt,
      ersetzt nie das offene Board. Vor jedem Ersetzen bleibt eine Sicherung im Browser.
+   - Mehrere Boards nebeneinander (boards, switchBoard, newBoard, openFile, removeBoard): jedes ein Bereich des Browser-
+     Speichers mit eigener Kopie, eigener Datei und eigenen Sicherungen; das Board eines Tabs steht in seiner Adresse (#b=…).
    - Ein anderes Board lesen, um seine Struktur zu übernehmen (readStructureFile): nur lesen, die Datei bleibt, wie sie ist.
 
    Die Oberfläche gibt über host nur Rückrufe: onState(), renderAll(), showBanner(id, text, actions, kind), hideBanner(id),
@@ -32,7 +34,10 @@
     const DB = global.FollowUpDB;
     const store = S.browserStore;
     const FA = S.fileAccess;
-    const AREA = S.MAIN_AREA;
+    const TAB_KEY = 'followup.board'; // das Board dieses Tabs (sessionStorage)
+    let area = S.MAIN_AREA;  // Kennung des offenen Boards
+    const held = new Map();  // Kennung → Datei-Handle dieser Sitzung (auch wo der Browser es sich nicht merken kann)
+    let reg = null;          // Verzeichnis der Boards { list: [{ id, name, createdAt }], last }; null, solange es nur eines gibt
     const tabId = Math.random().toString(36).slice(2);
 
     let SQL = null;
@@ -93,12 +98,13 @@
         const mirrorHash = hashBytes(bytes);
         if (unsaved) {
           unsaved = false;
-          await store.saveDb(bytes, AREA, syncRecord(mirrorHash));
-          if (channel) channel.postMessage({ type: 'saved', tab: tabId });
+          await store.saveDb(bytes, area, syncRecord(mirrorHash));
+          if (channel) channel.postMessage({ type: 'saved', tab: tabId, area });
         }
         if (handle && dirty && !conflict) await writeFile(bytes, mirrorHash);
         error = '';
         host.hideBanner('save');
+        await noteName();
       } catch (e) {
         error = e && e.message ? String(e.message) : t('Unbekannter Fehler');
         host.showBanner('save', t('Speichern fehlgeschlagen: {grund}', { grund: error }), [{ label: t('Erneut versuchen'), run: () => { unsaved = true; return flush(); } }], 'error');
@@ -117,7 +123,7 @@
       await FA.write(handle, bytes, { verify: true });
       fileHash = mirrorHash;
       dirty = false;
-      await store.saveSync(AREA, syncRecord(mirrorHash));
+      await store.saveSync(area, syncRecord(mirrorHash));
     }
 
     function showConflict() {
@@ -147,7 +153,7 @@
       conflict = false;
       dirty = false;
       unsaved = false;
-      await store.saveDb(bytes, AREA, syncRecord(fileHash));
+      await store.saveDb(bytes, area, syncRecord(fileHash));
       host.hideBanner('external');
       host.renderAll();
       changed();
@@ -164,13 +170,13 @@
     }
 
     async function backupBytes(bytes, reason) {
-      try { await store.addBackup(AREA, bytes, { reason, notes: null, hash: hashBytes(bytes) }); } catch (e) { /* ohne IndexedDB keine Sicherung */ }
+      try { await store.addBackup(area, bytes, { reason, notes: null, hash: hashBytes(bytes) }); } catch (e) { /* ohne IndexedDB keine Sicherung */ }
     }
 
     async function backupCurrent(reason) {
       if (!db || isEmpty()) return;
       const bytes = DB.exportBytes(db);
-      try { await store.addBackup(AREA, bytes, { reason, notes: DB.counts(db).cards, hash: hashBytes(bytes) }); } catch (e) { /* ohne IndexedDB keine Sicherung */ }
+      try { await store.addBackup(area, bytes, { reason, notes: DB.counts(db).cards, hash: hashBytes(bytes) }); } catch (e) { /* ohne IndexedDB keine Sicherung */ }
     }
 
     // ---------- Start ----------
@@ -179,28 +185,23 @@
       await store.detect();
       if (typeof global.initSqlJs !== 'function') throw new Error(t('SQLite (sql.js) wurde nicht geladen.'));
       SQL = await global.initSqlJs();
-      const copy = await store.loadDb(AREA);
-      const sync = await store.loadSync(AREA);
-      if (copy) {
-        db = DB.open(SQL, copy); // eine Kopie, die sich nicht öffnen lässt, stoppt den Start: nichts wird überschrieben
-        fileHash = sync && sync.fileHash != null ? sync.fileHash : null;
-        dirty = !!(sync && sync.dirty);
-      } else {
-        db = DB.create(SQL, { name: '' });
+      reg = await store.loadAreas();
+      // das gewünschte Board zuerst; lässt es sich nicht öffnen, das nächste (nichts wird überschrieben), mit einem Hinweis.
+      // Gibt es nur eines, stoppt der Start wie bisher.
+      const wanted = wantedArea();
+      const order = [wanted].concat(areas().map(a => a.id).filter(id => id !== wanted));
+      let failed = null;
+      for (const id of order) {
+        let loaded;
+        try { loaded = await readArea(id); }
+        catch (e) { if (order.length === 1) throw e; failed = failed || { id, e }; continue; }
+        await enter(loaded);
+        break;
       }
-      const remembered = FA.supported ? await store.loadHandle(AREA) : null;
-      if (remembered) {
-        let permission = 'prompt';
-        try { permission = await FA.permission(remembered, false); } catch (e) { permission = 'prompt'; }
-        if (permission === 'granted') {
-          try { await attach(remembered, !!copy); }
-          catch (e) { pending = remembered; showReconnect(e); }
-        } else {
-          pending = remembered;
-          showReconnect(null);
-        }
-      } else {
-        dirty = false;
+      if (!db) throw failed.e;
+      if (failed) {
+        const entry = areas().find(a => a.id === failed.id);
+        host.showBanner('board-open', t('Das Board «{board}» liess sich nicht öffnen: {grund}', { board: (entry && entry.name) || failed.id, grund: global.FollowUpBackend.errorText(failed.e) }), [], 'error');
       }
       listen();
       return backend;
@@ -227,7 +228,7 @@
       if (fileHash === null || hash !== fileHash) {
         const next = DB.open(SQL, bytes);
         replaceDb(next);
-        await store.saveDb(bytes, AREA, { fileHash: hash, mirrorHash: hash, dirty: false });
+        await store.saveDb(bytes, area, { fileHash: hash, mirrorHash: hash, dirty: false });
       }
       handle = h;
       pending = null;
@@ -252,9 +253,15 @@
     function listen() {
       if (typeof global.BroadcastChannel === 'function') {
         channel = new global.BroadcastChannel('followup');
-        channel.onmessage = ev => { if (ev.data && ev.data.type === 'saved' && ev.data.tab !== tabId) reloadFromCopy(); };
+        channel.onmessage = ev => {
+          const m = ev.data;
+          if (!m || m.tab === tabId) return;
+          if (m.type === 'saved' && (m.area || S.MAIN_AREA) === area) reloadFromCopy();
+          if (m.type === 'boards') reloadDirectory();
+        };
       }
       global.addEventListener('focus', () => { checkExternal(); });
+      global.addEventListener('hashchange', () => { const id = wantedArea(); if (id !== area) switchBoard(id).catch(e => host.notify(global.FollowUpBackend.errorText(e))); });
       global.document.addEventListener('visibilitychange', () => {
         if (global.document.visibilityState === 'hidden') flush(); else checkExternal();
       });
@@ -266,9 +273,9 @@
     async function reloadFromCopy() {
       if (unsaved || saving) return;
       try {
-        const copy = await store.loadDb(AREA);
+        const copy = await store.loadDb(area);
         if (!copy) return;
-        const sync = await store.loadSync(AREA);
+        const sync = await store.loadSync(area);
         replaceDb(DB.open(SQL, copy));
         if (sync) { fileHash = sync.fileHash != null ? sync.fileHash : null; dirty = !!sync.dirty && fileBacked(); }
         host.renderAll();
@@ -286,7 +293,7 @@
         const next = DB.open(SQL, bytes);
         replaceDb(next);
         fileHash = hash;
-        await store.saveDb(bytes, AREA, syncRecord(hash));
+        await store.saveDb(bytes, area, syncRecord(hash));
         host.hideBanner('watch');
         host.renderAll();
         host.notify(t('Die Datei wurde von aussen geändert und neu geladen.'));
@@ -323,14 +330,6 @@
 
     const aborted = e => e && e.name === 'AbortError';
 
-    /** Vor dem Ersetzen: ein Board, das nur im Browser liegt, nicht ohne Frage ersetzen. */
-    async function mayReplace() {
-      if (fileBacked() || isEmpty()) return true;
-      return host.confirm(
-        t('Das offene Board liegt nur in diesem Browser, nicht in einer Datei. Es wird ersetzt; eine Sicherung bleibt unter «Board ▾ › Sicherungen…».'),
-        t('Ersetzen'));
-    }
-
     /** Legt die Datei des Boards an und verbindet sie. Ohne File System Access API: eine Kopie herunterladen. */
     async function createFile() {
       if (!FA.supported) { downloadCopy(); return false; }
@@ -345,21 +344,25 @@
       conflict = false;
       fileHash = hashBytes(bytes);
       dirty = false;
-      try { await store.saveHandle(h, AREA); } catch (e) { /* gilt dann für diese Sitzung */ }
-      await store.saveDb(bytes, AREA, syncRecord(fileHash));
+      held.set(area, h);
+      try { await store.saveHandle(h, area); } catch (e) { /* gilt dann für diese Sitzung */ }
+      await store.saveDb(bytes, area, syncRecord(fileHash));
       host.hideBanner('reconnect');
       host.hideBanner('external');
       changed();
       return true;
     }
 
-    /** Öffnet ein anderes Board aus seiner Datei und verbindet sie (wo der Browser das kann). */
+    /** Öffnet ein Board aus seiner Datei als weiteres Board und verbindet sie (wo der Browser das kann). Ist die Datei schon
+     *  als Board offen, wird dorthin gewechselt. Nur ein leeres, unbenanntes Board ohne Datei wird dabei ersetzt. */
     async function openFile() {
       let h = null;
       let bytes;
       if (FA.supported) {
         try { h = await FA.pickExisting(); }
         catch (e) { if (aborted(e)) return false; throw e; }
+        const known = await boardOfFile(h);
+        if (known) { await switchBoard(known); return true; }
         bytes = await FA.read(h);
       } else {
         const file = await pickWithInput();
@@ -367,9 +370,13 @@
         bytes = await S.readFileInput(file);
       }
       const next = DB.open(SQL, bytes); // fremd, beschädigt, zu neu: Fehler, das offene Board bleibt
-      if (!(await mayReplace())) { next.close(); return false; }
+      if (!pristine()) {
+        await addBoard(next, bytes, DB.getBoard(next).name || (h ? h.name.replace(/\.(sqlite3?|db)$/i, '') : ''), h);
+        host.renderAll();
+        changed();
+        return true;
+      }
       await flush();
-      await backupCurrent('opened-other');
       replaceDb(next);
       handle = h;
       pending = null;
@@ -377,24 +384,30 @@
       fileHash = h ? hashBytes(bytes) : null;
       dirty = false;
       unsaved = false;
-      if (h) { try { await store.saveHandle(h, AREA); } catch (e) { /* gilt dann für diese Sitzung */ } }
-      else await store.clearHandle(AREA);
-      await store.saveDb(bytes, AREA, syncRecord(hashBytes(bytes)));
+      if (h) { held.set(area, h); try { await store.saveHandle(h, area); } catch (e) { /* gilt dann für diese Sitzung */ } }
+      else { held.delete(area); await store.clearHandle(area); }
+      await store.saveDb(bytes, area, syncRecord(hashBytes(bytes)));
       for (const id of ['reconnect', 'external', 'watch', 'save']) host.hideBanner(id);
-      if (channel) channel.postMessage({ type: 'saved', tab: tabId });
+      if (channel) channel.postMessage({ type: 'saved', tab: tabId, area });
+      await noteName();
       host.renderAll();
       changed();
       return true;
     }
 
-    /** Ein neues Board, leer oder mit einer Struktur (Spalten ohne Karten). Es liegt zuerst nur im Browser. */
+    /** Ein neues Board, leer oder mit einer Struktur (Spalten ohne Karten), als weiteres Board. Es liegt zuerst nur im
+     *  Browser. Nur ein leeres, unbenanntes Board ohne Datei wird dabei ersetzt. */
     async function newBoard(name, structure) {
       const next = DB.create(SQL, { name });
       try { if (structure) DB.applyStructure(next, structure, {}); }
       catch (e) { next.close(); throw e; }
-      if (!(await mayReplace())) { next.close(); return false; }
+      if (!pristine()) {
+        await addBoard(next, DB.exportBytes(next), DB.getBoard(next).name, null);
+        host.renderAll();
+        changed();
+        return true;
+      }
       await flush();
-      await backupCurrent('new-board');
       replaceDb(next);
       handle = null;
       pending = null;
@@ -402,14 +415,230 @@
       fileHash = null;
       dirty = false;
       unsaved = false;
-      await store.clearHandle(AREA);
+      held.delete(area);
+      await store.clearHandle(area);
       const bytes = DB.exportBytes(db);
-      await store.saveDb(bytes, AREA, syncRecord(hashBytes(bytes)));
+      await store.saveDb(bytes, area, syncRecord(hashBytes(bytes)));
       for (const id of ['reconnect', 'external', 'watch', 'save']) host.hideBanner(id);
-      if (channel) channel.postMessage({ type: 'saved', tab: tabId });
+      if (channel) channel.postMessage({ type: 'saved', tab: tabId, area });
+      await noteName();
       host.renderAll();
       changed();
       return true;
+    }
+
+    // ---------- Mehrere Boards (Muster: die Bereiche von NoNotes) ----------
+    // Jedes Board ist ein Bereich des Browser-Speichers (storage.js): eigene Kopie, eigene gemerkte Datei, eigene Sicherungen.
+    // Das Verzeichnis nennt sie in ihrer Reihenfolge; solange es nur das erste Board gibt, wird keines geschrieben.
+    // Welches Board ein Tab zeigt, steht in seiner Adresse (#b=<kennung>), sonst gilt das zuletzt benutzte.
+
+    /** Die gemerkte Datei eines Boards: die dieser Sitzung, sonst die aus dem Browser-Speicher. */
+    async function rememberedHandle(id) {
+      if (held.has(id)) return held.get(id);
+      if (!FA.supported) return null;
+      try { return (await store.loadHandle(id)) || null; } catch (e) { return null; }
+    }
+
+    const boardName = () => (db ? DB.getBoard(db).name : '');
+    const areas = () => (reg ? reg.list : [{ id: S.MAIN_AREA, name: boardName(), createdAt: null }]);
+    const pristine = () => isEmpty() && !fileBacked() && !boardName();
+
+    function ensureDirectory() {
+      if (!reg) reg = { list: [{ id: S.MAIN_AREA, name: boardName(), createdAt: null }], last: area };
+      return reg;
+    }
+    async function saveDirectory() {
+      if (!reg) return;
+      reg.last = area;
+      await store.saveAreas(reg);
+      if (channel) channel.postMessage({ type: 'boards', tab: tabId });
+    }
+    /** Der Name des offenen Boards steht auch im Verzeichnis (für die Auswahl); hier wird er nachgeführt. */
+    async function noteName() {
+      if (!reg) return;
+      const entry = reg.list.find(a => a.id === area);
+      if (!entry || entry.name === boardName()) return;
+      entry.name = boardName();
+      try { await saveDirectory(); } catch (e) { /* die Auswahl zeigt dann den alten Namen */ }
+    }
+
+    /** Kennung aus der Adresse (#b=…), sonst die dieses Tabs, sonst die zuletzt benutzte, sonst das erste Board. */
+    function wantedArea() {
+      const list = areas();
+      const fromHash = (/[#&]b=([^&]*)/.exec(global.location.hash || '') || [])[1];
+      const byHash = fromHash ? S.findArea(list, decodeURIComponent(fromHash)) : null;
+      if (byHash) return byHash.id;
+      let tab = null;
+      try { tab = global.sessionStorage.getItem(TAB_KEY); } catch (e) { tab = null; }
+      if (tab && list.some(a => a.id === tab)) return tab;
+      if (reg && reg.last && list.some(a => a.id === reg.last)) return reg.last;
+      return list[0].id;
+    }
+    function noteAddress() {
+      try { global.sessionStorage.setItem(TAB_KEY, area); } catch (e) { /* gilt dann für die Adresse */ }
+      const want = reg && reg.list.length > 1 ? '#b=' + encodeURIComponent(area) : '';
+      if ((global.location.hash || '') === want) return;
+      try { global.history.replaceState(null, '', global.location.pathname + global.location.search + want); } catch (e) { /* file:// ohne Verlauf */ }
+    }
+
+    /** Liest ein Board aus dem Browser-Speicher, ohne etwas am offenen zu ändern. Was sich nicht öffnen lässt, wirft. */
+    async function readArea(id) {
+      const copy = await store.loadDb(id);
+      const sync = await store.loadSync(id);
+      const next = copy ? DB.open(SQL, copy) : DB.create(SQL, { name: '' });
+      return { id, db: next, hasCopy: !!copy, fileHash: copy && sync && sync.fileHash != null ? sync.fileHash : null, dirty: !!(copy && sync && sync.dirty),
+        remembered: await rememberedHandle(id) };
+    }
+
+    /** Macht ein gelesenes Board zum offenen und verbindet seine gemerkte Datei (oder bittet um den Klick dafür). */
+    async function enter(loaded) {
+      for (const id of ['reconnect', 'external', 'watch', 'save']) host.hideBanner(id);
+      replaceDb(loaded.db);
+      area = loaded.id;
+      handle = null;
+      pending = null;
+      conflict = false;
+      error = '';
+      unsaved = false;
+      fileHash = loaded.fileHash;
+      dirty = loaded.dirty;
+      const remembered = loaded.remembered;
+      if (remembered) {
+        let permission = 'prompt';
+        try { permission = await FA.permission(remembered, false); } catch (e) { permission = 'prompt'; }
+        if (permission === 'granted') {
+          try { await attach(remembered, loaded.hasCopy); }
+          catch (e) { pending = remembered; showReconnect(e); }
+        } else {
+          pending = remembered;
+          showReconnect(null);
+        }
+      } else {
+        dirty = false;
+      }
+      noteAddress();
+    }
+
+    /** Die Boards dieses Browsers in ihrer Reihenfolge: [{ id, name, current, fileName }]. */
+    async function boards() {
+      const out = [];
+      for (const a of areas()) {
+        const current = a.id === area;
+        let fileName = '';
+        if (current) fileName = handle ? handle.name : pending ? pending.name : '';
+        else { const h = await rememberedHandle(a.id); fileName = h ? h.name : ''; }
+        out.push({ id: a.id, name: current ? boardName() : a.name || '', current, fileName });
+      }
+      return out;
+    }
+
+    /** Wechselt zu einem anderen Board. Das offene wird zuerst gesichert; lässt sich das andere nicht öffnen, bleibt das offene. */
+    async function switchBoard(id) {
+      if (id === area) return true;
+      if (!areas().some(a => a.id === id)) return false;
+      await flush();
+      const loaded = await readArea(id);
+      await enter(loaded);
+      try { await saveDirectory(); } catch (e) { /* «zuletzt benutzt» bleibt dann beim alten */ }
+      host.renderAll();
+      changed();
+      return true;
+    }
+
+    /** Ein weiteres Board anlegen: seine Kopie schreiben, ins Verzeichnis eintragen, dorthin wechseln. */
+    async function addBoard(next, bytes, name, h) {
+      await flush();
+      ensureDirectory();
+      const id = S.newAreaId(name || 'board', reg.list);
+      const hash = hashBytes(bytes);
+      await store.saveDb(bytes, id, { fileHash: h ? hash : null, mirrorHash: hash, dirty: false });
+      if (h) { held.set(id, h); try { await store.saveHandle(h, id); } catch (e) { /* gilt dann für diese Sitzung */ } }
+      reg.list.push({ id, name: name || '', createdAt: new Date().toISOString() });
+      for (const b of ['reconnect', 'external', 'watch', 'save']) host.hideBanner(b);
+      replaceDb(next);
+      area = id;
+      handle = h || null;
+      pending = null;
+      conflict = false;
+      error = '';
+      unsaved = false;
+      dirty = false;
+      fileHash = h ? hash : null;
+      await saveDirectory();
+      noteAddress();
+    }
+
+    /** Entfernt ein Board aus diesem Browser: Kopie, gemerkte Datei und Sicherungen. Eine Datei auf der Platte bleibt.
+     *  Das letzte Board lässt sich nicht entfernen. War es das offene, wird das erste andere geöffnet. */
+    async function removeBoard(id) {
+      const list = areas();
+      if (list.length < 2 || !list.some(a => a.id === id)) return false;
+      ensureDirectory();
+      if (id === area) {
+        const other = reg.list.find(a => a.id !== id);
+        const loaded = await readArea(other.id); // erst wenn das andere offen ist, geht dieses weg
+        clearTimeout(timer);
+        timer = null;
+        await chain.catch(() => {});
+        unsaved = false;
+        await enter(loaded);
+      }
+      await store.removeArea(id);
+      held.delete(id);
+      reg.list = reg.list.filter(a => a.id !== id);
+      await saveDirectory();
+      noteAddress();
+      host.renderAll();
+      changed();
+      return true;
+    }
+
+    /** Stellt ein Board an die Stelle index der Auswahl (0 = zuoberst). */
+    async function moveBoard(id, index) {
+      ensureDirectory();
+      const entry = reg.list.find(a => a.id === id);
+      if (!entry) return false;
+      const rest = reg.list.filter(a => a.id !== id);
+      rest.splice(Math.max(0, Math.min(rest.length, Number(index) || 0)), 0, entry);
+      reg.list = rest;
+      await saveDirectory();
+      changed();
+      return true;
+    }
+
+    /** Lädt ein Board dieses Browsers als Datei herunter (auch eines, das gerade nicht offen ist). */
+    async function downloadBoard(id) {
+      if (id === area) { downloadCopy(); return true; }
+      const entry = areas().find(a => a.id === id);
+      const bytes = entry ? await store.loadDb(id) : null;
+      if (!bytes) return false;
+      S.download(bytes, ((entry.name || 'Board').replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim() || 'Board') + '.sqlite');
+      return true;
+    }
+
+    /** Ist diese Datei schon als Board offen? Ergibt seine Kennung oder null. */
+    async function boardOfFile(h) {
+      if (!h || typeof h.isSameEntry !== 'function') return null;
+      for (const a of areas()) {
+        let other = null;
+        if (a.id === area) other = handle || pending;
+        else other = await rememberedHandle(a.id);
+        try { if (other && await h.isSameEntry(other)) return a.id; } catch (e) { /* dann gilt sie als andere Datei */ }
+      }
+      return null;
+    }
+
+    /** Das Verzeichnis hat sich in einem anderen Tab geändert. Gibt es das eigene Board nicht mehr, öffnet sich das erste. */
+    async function reloadDirectory() {
+      reg = await store.loadAreas();
+      if (!areas().some(a => a.id === area)) {
+        clearTimeout(timer);
+        timer = null;
+        unsaved = false;
+        try { await enter(await readArea(areas()[0].id)); host.renderAll(); } catch (e) { /* das offene bleibt sichtbar */ }
+      }
+      noteAddress();
+      changed();
     }
 
     /** Trennt die Datei. Das Board bleibt im Browser, die Datei auf der Platte. */
@@ -420,8 +649,9 @@
       conflict = false;
       fileHash = null;
       dirty = false;
-      await store.clearHandle(AREA);
-      await store.saveSync(AREA, syncRecord(null));
+      held.delete(area);
+      await store.clearHandle(area);
+      await store.saveSync(area, syncRecord(null));
       for (const id of ['reconnect', 'external', 'watch']) host.hideBanner(id);
       changed();
     }
@@ -458,10 +688,10 @@
       } finally { other.close(); }
     }
 
-    async function listBackups() { return store.listBackups(AREA); }
+    async function listBackups() { return store.listBackups(area); }
 
     async function downloadBackup(id) {
-      const bytes = await store.loadBackup(AREA, id);
+      const bytes = await store.loadBackup(area, id);
       if (!bytes) return false;
       S.download(bytes, t('Sicherung') + ' ' + suggestedName());
       return true;
@@ -475,6 +705,8 @@
         fileName: handle ? handle.name : pending ? pending.name : '',
         pending: !!pending,
         store: store.label(),
+        boardId: area,
+        boardCount: areas().length,
         hasStore: !!store.backend,
         saving,
         unsaved: unsaved || (dirty && fileBacked()),
@@ -487,6 +719,7 @@
       start, backend, agentBackend, state, flush, reconnect,
       createFile, openFile, newBoard, disconnect, downloadCopy, downloadStructure, downloadText, author, setAuthor,
       readStructureFile, listBackups, downloadBackup,
+      boards, switchBoard, removeBoard, moveBoard, downloadBoard,
     };
   }
 

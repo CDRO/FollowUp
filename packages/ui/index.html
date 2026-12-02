@@ -21,43 +21,57 @@
         <span class="version" id="version"></span>
       </div>
 
-      <button type="button" id="boardNameBtn" class="ghost board-name" title="Board-Einstellungen"><span id="boardName" data-i18n-skip></span></button>
+      <div class="menu board-switch">
+        <button type="button" id="boardNameBtn" class="ghost board-name" aria-haspopup="menu" aria-expanded="false" title="Board wechseln"><span id="boardName" data-i18n-skip></span> <span aria-hidden="true" data-i18n-skip>▾</span></button>
+      </div>
 
-      <button type="button" id="addColumnBtn" class="primary">+ Spalte</button>
-
-      <div class="menu">
-        <button type="button" id="menuBtn" aria-haspopup="menu" aria-expanded="false" aria-controls="menu">Board ▾</button>
-        <div id="menu" class="menu-panel" role="menu" hidden>
-          <button type="button" id="newBoardBtn" role="menuitem"><svg class="mi" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 2.5h11v11h-11z M8 5.5v5 M5.5 8h5"/></svg>Neues Board…</button>
-          <button type="button" id="structureBtn" role="menuitem"><svg class="mi" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 3.5h3v9h-3z M6.5 3.5h3v5h-3z M10.5 3.5h3v7h-3z"/></svg>Struktur aus Board-Datei übernehmen…</button>
-          <button type="button" id="templateBtn" role="menuitem"><svg class="mi" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 2.5h4.5v4.5h-4.5z M9 2.5h4.5v4.5H9z M2.5 9h4.5v4.5h-4.5z M9 9h4.5v4.5H9z"/></svg>Mitgelieferte Struktur…</button>
-          <button type="button" id="reviewBtn" role="menuitem"><svg class="mi" viewBox="0 0 16 16" aria-hidden="true"><path d="M7 12A5 5 0 1 0 7 2a5 5 0 0 0 0 10z M10.6 10.6l3 3 M5 7l1.5 1.5L9.2 5.6"/></svg>Board prüfen…</button>
-          <button type="button" id="settingsBtn" role="menuitem"><svg class="mi" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 4.5h11 M2.5 8h11 M2.5 11.5h11 M5.5 3v3 M10.5 6.5v3 M7 10v3"/></svg>Board-Einstellungen…</button>
-          <button type="button" id="peopleBtn" role="menuitem"><svg class="mi" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 7.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z M1.5 13.5c0-2.5 2-4 4.5-4s4.5 1.5 4.5 4 M11 7.2a2.2 2.2 0 1 0-.6-4.3 M12 9.8c1.6.4 2.5 1.7 2.5 3.7"/></svg>Personen…</button>
-          <button type="button" id="tagsBtn" role="menuitem"><svg class="mi" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 2.5h5l6 6-5 5-6-6z M5.2 5.2v.1"/></svg>Tags…</button>
-          <button type="button" id="swimlanesBtn" role="menuitem"><svg class="mi" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 3.5h11v3.5h-11z M2.5 9h11v3.5h-11z"/></svg>Bahnen…</button>
-          <button type="button" id="historyBtn" role="menuitem"><svg class="mi" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 14.5A6.5 6.5 0 1 0 8 1.5a6.5 6.5 0 0 0 0 13z M8 4.5V8l2.5 1.5"/></svg>Verlauf…</button>
-          <div class="sep" role="separator"></div>
-          <button type="button" id="createFileBtn" role="menuitem"><svg class="mi" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 1.5h5l3 3v10H4z M9 1.5v3h3 M8 7v4 M6 9h4"/></svg>Board-Datei anlegen…</button>
-          <button type="button" id="openFileBtn" role="menuitem"><svg class="mi" viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 4h4l1.5 1.5h7.5v8h-13z"/></svg>Board-Datei öffnen…</button>
-          <button type="button" id="disconnectBtn" role="menuitem" hidden><svg class="mi" viewBox="0 0 16 16" aria-hidden="true"><path d="M6.5 9.5 3.8 12.2a2 2 0 0 0 2.8 2.8l2.7-2.7 M9.5 6.5l2.7-2.7a2 2 0 0 0-2.8-2.8L6.7 3.7 M2.5 2.5l11 11"/></svg>Dateiverbindung trennen</button>
-          <div class="sep" role="separator"></div>
-          <button type="button" id="downloadBtn" role="menuitem"><svg class="mi" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v8 M5 7l3 3 3-3 M2.5 12.5v1h11v-1"/></svg>Kopie herunterladen (.sqlite)</button>
-          <button type="button" id="downloadStructureBtn" role="menuitem"><svg class="mi" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v6 M5.5 5.5 8 8l2.5-2.5 M2.5 10.5h3v3h-3z M6.5 10.5h3v3h-3z M10.5 10.5h3v3h-3z"/></svg>Struktur ohne Karten herunterladen</button>
-          <button type="button" id="backupsBtn" role="menuitem"><svg class="mi" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3a5 5 0 1 1-4.6 3 M3 2.5v3.5h3.5 M8 5.5V8l2 1.5"/></svg>Sicherungen…</button>
-          <div class="sep" role="separator"></div>
-          <button type="button" id="printBtn" role="menuitem"><svg class="mi" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 6V2.5h7V6 M4.5 11.5h-2V6h11v5.5h-2 M4.5 9.5h7v4h-7z"/></svg>Drucken…<span class="key" data-i18n-skip>Ctrl+P</span></button>
-          <button type="button" id="exportBtn" role="menuitem"><svg class="mi" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 1.5h5l3 3v10H4z M9 1.5v3h3 M6 8h4 M6 10.5h4"/></svg>Exportieren…</button>
-          <div class="sep" role="separator"></div>
-          <button type="button" id="appearanceBtn" role="menuitem"><svg class="mi" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.5a6.5 6.5 0 1 0 0 13z M8 1.5a6.5 6.5 0 0 1 0 13"/></svg>Darstellung…</button>
-          <button type="button" id="pluginsBtn" role="menuitem"><svg class="mi" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 2.5h4v2.2a1.6 1.6 0 1 1 0 3.1V10h-2.2a1.6 1.6 0 1 0-3.1 0H2.5V6h2.2a1.6 1.6 0 1 0 0-3.1z" transform="translate(1.5 2)"/></svg>Erweiterungen…</button>
-          <button type="button" id="helpBtn" role="menuitem"><svg class="mi" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 14.5A6.5 6.5 0 1 0 8 1.5a6.5 6.5 0 0 0 0 13z M6.2 6.3a1.9 1.9 0 1 1 2.6 1.8c-.6.3-.8.6-.8 1.2 M8 11.4v.1"/></svg>Hilfe<span class="key" data-i18n-skip>F1</span></button>
-          <div class="menu-lang" id="langRow" hidden>
-            <label for="langSelect">Sprache</label>
-            <select id="langSelect" data-i18n-skip></select>
+      <nav class="menubar" aria-label="Menü">
+        <div class="menu">
+          <button type="button" id="menuBtn" aria-haspopup="menu" aria-expanded="false" aria-controls="menu">Board ▾</button>
+          <div id="menu" class="menu-panel" role="menu" hidden>
+            <button type="button" id="settingsBtn" role="menuitem"><svg class="mi" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 4.5h11 M2.5 8h11 M2.5 11.5h11 M5.5 3v3 M10.5 6.5v3 M7 10v3"/></svg>Board-Einstellungen…</button>
+            <button type="button" id="peopleBtn" role="menuitem"><svg class="mi" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 7.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z M1.5 13.5c0-2.5 2-4 4.5-4s4.5 1.5 4.5 4 M11 7.2a2.2 2.2 0 1 0-.6-4.3 M12 9.8c1.6.4 2.5 1.7 2.5 3.7"/></svg>Personen…</button>
+            <button type="button" id="tagsBtn" role="menuitem"><svg class="mi" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 2.5h5l6 6-5 5-6-6z M5.2 5.2v.1"/></svg>Tags…</button>
+            <button type="button" id="swimlanesBtn" role="menuitem"><svg class="mi" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 3.5h11v3.5h-11z M2.5 9h11v3.5h-11z"/></svg>Bahnen…</button>
+            <div class="sep" role="separator"></div>
+            <button type="button" id="structureBtn" role="menuitem"><svg class="mi" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 3.5h3v9h-3z M6.5 3.5h3v5h-3z M10.5 3.5h3v7h-3z"/></svg>Struktur aus Board-Datei übernehmen…</button>
+            <button type="button" id="templateBtn" role="menuitem"><svg class="mi" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 2.5h4.5v4.5h-4.5z M9 2.5h4.5v4.5H9z M2.5 9h4.5v4.5h-4.5z M9 9h4.5v4.5H9z"/></svg>Mitgelieferte Struktur…</button>
+            <button type="button" id="reviewBtn" role="menuitem"><svg class="mi" viewBox="0 0 16 16" aria-hidden="true"><path d="M7 12A5 5 0 1 0 7 2a5 5 0 0 0 0 10z M10.6 10.6l3 3 M5 7l1.5 1.5L9.2 5.6"/></svg>Board prüfen…</button>
+            <div class="sep" role="separator"></div>
+            <button type="button" id="historyBtn" role="menuitem"><svg class="mi" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 14.5A6.5 6.5 0 1 0 8 1.5a6.5 6.5 0 0 0 0 13z M8 4.5V8l2.5 1.5"/></svg>Verlauf…</button>
           </div>
         </div>
-      </div>
+        <div class="menu">
+          <button type="button" id="fileMenuBtn" aria-haspopup="menu" aria-expanded="false" aria-controls="fileMenu">Datei ▾</button>
+          <div id="fileMenu" class="menu-panel" role="menu" hidden>
+            <button type="button" id="newBoardBtn" role="menuitem"><svg class="mi" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 2.5h11v11h-11z M8 5.5v5 M5.5 8h5"/></svg>Neues Board…</button>
+            <button type="button" id="openFileBtn" role="menuitem"><svg class="mi" viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 4h4l1.5 1.5h7.5v8h-13z"/></svg>Board-Datei öffnen…</button>
+            <button type="button" id="createFileBtn" role="menuitem"><svg class="mi" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 1.5h5l3 3v10H4z M9 1.5v3h3 M8 7v4 M6 9h4"/></svg>Board-Datei anlegen…</button>
+            <button type="button" id="disconnectBtn" role="menuitem" hidden><svg class="mi" viewBox="0 0 16 16" aria-hidden="true"><path d="M6.5 9.5 3.8 12.2a2 2 0 0 0 2.8 2.8l2.7-2.7 M9.5 6.5l2.7-2.7a2 2 0 0 0-2.8-2.8L6.7 3.7 M2.5 2.5l11 11"/></svg>Dateiverbindung trennen</button>
+            <div class="sep" role="separator"></div>
+            <button type="button" id="downloadBtn" role="menuitem"><svg class="mi" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v8 M5 7l3 3 3-3 M2.5 12.5v1h11v-1"/></svg>Kopie herunterladen (.sqlite)</button>
+            <button type="button" id="downloadStructureBtn" role="menuitem"><svg class="mi" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v6 M5.5 5.5 8 8l2.5-2.5 M2.5 10.5h3v3h-3z M6.5 10.5h3v3h-3z M10.5 10.5h3v3h-3z"/></svg>Struktur ohne Karten herunterladen</button>
+            <button type="button" id="backupsBtn" role="menuitem"><svg class="mi" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3a5 5 0 1 1-4.6 3 M3 2.5v3.5h3.5 M8 5.5V8l2 1.5"/></svg>Sicherungen…</button>
+            <div class="sep" role="separator"></div>
+            <button type="button" id="printBtn" role="menuitem"><svg class="mi" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 6V2.5h7V6 M4.5 11.5h-2V6h11v5.5h-2 M4.5 9.5h7v4h-7z"/></svg>Drucken…<span class="key" data-i18n-skip>Ctrl+P</span></button>
+            <button type="button" id="exportBtn" role="menuitem"><svg class="mi" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 1.5h5l3 3v10H4z M9 1.5v3h3 M6 8h4 M6 10.5h4"/></svg>Exportieren…</button>
+          </div>
+        </div>
+        <div class="menu">
+          <button type="button" id="viewMenuBtn" aria-haspopup="menu" aria-expanded="false" aria-controls="viewMenu">Ansicht ▾</button>
+          <div id="viewMenu" class="menu-panel" role="menu" hidden>
+            <button type="button" id="appearanceBtn" role="menuitem"><svg class="mi" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.5a6.5 6.5 0 1 0 0 13z M8 1.5a6.5 6.5 0 0 1 0 13"/></svg>Darstellung…</button>
+            <button type="button" id="pluginsBtn" role="menuitem"><svg class="mi" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 2.5h4v2.2a1.6 1.6 0 1 1 0 3.1V10h-2.2a1.6 1.6 0 1 0-3.1 0H2.5V6h2.2a1.6 1.6 0 1 0 0-3.1z" transform="translate(1.5 2)"/></svg>Erweiterungen…</button>
+            <div class="menu-lang" id="langRow" hidden>
+              <label for="langSelect">Sprache</label>
+              <select id="langSelect" data-i18n-skip></select>
+            </div>
+          </div>
+        </div>
+        <button type="button" id="helpBtn" class="ghost help-btn" title="Hilfe (F1)" aria-label="Hilfe" data-i18n-skip>?</button>
+      </nav>
+
+      <button type="button" id="addColumnBtn" class="primary">+ Spalte</button>
     </header>
 
     <div id="banners"></div>
@@ -123,6 +137,10 @@
       <p>Die Beschreibung einer Karte ist Markdown, geschrieben im Editor mit Toolleiste und Vorschau: Überschriften, Listen, Tabellen, Links, Hervorhebungen. Eine Checkliste steht direkt im Text, je Schritt eine Zeile <code>- [ ] Punkt</code>; in der Vorschau hakst du die Punkte ab. Die Karte zeigt auf dem Board, wie viele Punkte erledigt sind.</p>
       <p>Karten und Spalten lassen sich mit der Maus ziehen. Das Menü <kbd>⋯</kbd> einer Spalte bearbeitet, verschiebt oder löscht sie.</p>
 
+      <h3>Mehrere Boards</h3>
+      <p>FollowUp führt mehrere Boards nebeneinander. Ein Klick auf den Namen des Boards oben zeigt alle und wechselt dorthin; «Neues Board…» und «Board-Datei öffnen…» legen ein weiteres dazu, ohne das offene zu ersetzen. Jedes Board hat seine eigene Datei, seine eigene Kopie im Browser und seine eigenen Sicherungen. «Boards verwalten…» ordnet die Liste, lädt eine Kopie herunter und entfernt ein Board aus diesem Browser; seine Datei bleibt dabei, wo sie ist.</p>
+      <p>Welches Board ein Tab zeigt, steht in seiner Adresse (<code>#b=…</code>): So lässt sich ein Board als Lesezeichen ablegen, und zwei Boards stehen in zwei Tabs nebeneinander. Die Menüs: «Board ▾» für das offene Board (Einstellungen, Personen, Tags, Bahnen, Struktur, Verlauf), «Datei ▾» für Dateien, Sicherungen, Drucken und Export, «Ansicht ▾» für Darstellung, Erweiterungen und Sprache.</p>
+
       <h3>Tastatur</h3>
       <dl class="keys">
         <dt><kbd>N</kbd></dt><dd>Neue Karte in der ersten Spalte</dd>
@@ -158,7 +176,7 @@
 
       <h3>Farben und Themes</h3>
       <p>Das Board hat eine Hauptfarbe; Spalten und Bahnen können eine eigene Farbe tragen, Karten eine von sechzehn. In den Board-Einstellungen wählst du, ob Karten von Hand, nach Bahn, nach Priorität oder nach Person eingefärbt werden. Die Schrift behält ihre Farbe, so bleibt jede Karte lesbar.</p>
-      <p>«Board ▾ › Darstellung…» schaltet zwischen Hell, Dunkel und der Einstellung des Systems und bietet Themes: Farbwelten mit einem Hintergrund für das Board. Die Themes kommen aus einer Erweiterung, die sich unter «Board ▾ › Erweiterungen…» ausschalten lässt. Darstellung und Erweiterungen gelten für diesen Browser, die Farben des Boards stehen in seiner Datei.</p>
+      <p>«Ansicht ▾ › Darstellung…» schaltet zwischen Hell, Dunkel und der Einstellung des Systems und bietet Themes: Farbwelten mit einem Hintergrund für das Board. Die Themes kommen aus einer Erweiterung, die sich unter «Ansicht ▾ › Erweiterungen…» ausschalten lässt. Darstellung und Erweiterungen gelten für diesen Browser, die Farben des Boards stehen in seiner Datei.</p>
 
       <h3>Tags</h3>
       <p>Tags sind Stichworte für Karten, zum Beispiel «Bug», «Kunde» oder «Idee». «Board ▾ › Tags…» legt sie an, benennt, ordnet und färbt sie; im Dialog einer Karte kreuzt du sie an oder legst gleich einen neuen an. Die Karte zeigt ihre Tags über dem Text, die Leiste über dem Board filtert danach, und die Suche findet sie. In den Board-Einstellungen lassen sich Karten auch nach ihrem ersten farbigen Tag einfärben.</p>
