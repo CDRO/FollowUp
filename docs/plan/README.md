@@ -35,6 +35,9 @@ Synthwave) and four new ones (Sonnensystem, Unterwasser, Meeresgrund, Outrun): 5
 
 **v0.7.2** (2026-12-02): Tiefsee and Mondschein reworked after the second round of the review.
 
+**v0.8.0** (2026-12-02): plugin dependencies (`requires`), plugin settings and storage, soft theme transition; the plugin
+«Theme-Wechsler» (rotates themes at an interval).
+
 ## Next packages (from the project description, in the proposed order)
 
 | Package | Content |
@@ -183,11 +186,24 @@ Choices of v0.7.0 (tags, more themes):
   (sunset and grid) differ in motif and colour. Second round: Tiefsee is the real deep sea (black smokers), Mondschein a huge moon from the top right, its details
   blurred, with its glow (v0.7.2). For the blur a theme's embedded SVG may reference its own elements (`url(#name)`).
 
+Answers and choices of v0.8.0 (theme rotation):
+
+- **D69** (owner) A plugin «Theme-Wechsler» that depends on «Themes»: own selection of themes (default all; quick picks light or
+  dark only), interval from a list (30 s to 1 h, default 5 min), order in sequence or random, a cross-fade of two seconds.
+- **D70** (owner) Dependency: switching the dependent plugin on switches what it needs on first; switching a needed plugin off
+  switches its dependents off. `requires` is in the build's catalog; at start a chosen plugin loads after what it needs.
+- **D71** The cross-fade: the colour variables are registered as colours (`@property`) and glide; the board's old background
+  lies on a layer above the new one and fades out. Not the browser's View Transition: it swallows clicks while it runs.
+  «Reduce motion» gets a hard switch. The rotation waits while a dialog is
+  open. New in the plugin context (API 1, additive): `themes.list/active/choose/onChange`, `storage`, `settings`, `ui`.
+
 ## Not verified by tests
 
 WebMCP is tested against a stand-in for `document.modelContext`, not against a real browser agent; the names of that interface
 are still a draft (the core's `webmcp.js` encapsulates them). The MCP program is tested over stdio with JSON-RPC messages, not
 with a real agent client.
+
+The cross-fade itself (how it looks) is not checked, only that the theme changes, the duration is set and the page stays usable.
 
 The printed page itself (paper size, page breaks) is not checked, only the print document and that the page shows nothing else in
 print media.

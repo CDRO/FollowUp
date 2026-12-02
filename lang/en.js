@@ -588,4 +588,8 @@ NoNotesI18n.extend('en', {
   "Alle Tags": "All tags",
   "Ohne Tag": "Without tag",
   "Tags sind Stichworte für Karten, zum Beispiel «Bug», «Kunde» oder «Idee». «Board ▾ › Tags…» legt sie an, benennt, ordnet und färbt sie; im Dialog einer Karte kreuzt du sie an oder legst gleich einen neuen an. Die Karte zeigt ihre Tags über dem Text, die Leiste über dem Board filtert danach, und die Suche findet sie. In den Board-Einstellungen lassen sich Karten auch nach ihrem ersten farbigen Tag einfärben.": "Tags are keywords for cards, for example “Bug”, “Customer” or “Idea”. “Board ▾ › Tags…” creates, names, orders and colours them; in the dialog of a card you tick them or create a new one right there. The card shows its tags above the text, the bar above the board filters by them, and the search finds them. In the board settings cards can also be coloured by their first coloured tag.",
+
+  // v0.8.0: Erweiterungen mit Abhängigkeit und Einstellungen
+  "Braucht: {namen}. Wird mit eingeschaltet; ohne sie geht auch diese aus.": "Needs: {namen}. It is switched on along with this one; without it this one goes off too.",
+  "Einstellungen…": "Settings…",
 });

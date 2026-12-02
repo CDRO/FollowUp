@@ -1249,7 +1249,7 @@ section('Prioritäten, Blockiert und Farben: auf der Karte, im Filter, in den Ei
   await d.locator('.swatch[data-color=teal] input').check({ force: true });
   await d.locator('select[name=cardColors]').selectOption('priority');
   await d.locator('button[type=submit]').click();
-  await page.waitForFunction(() => getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() === '#0f766e');
+  await page.waitForFunction(() => getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() === 'rgb(15, 118, 110)');
   assert.equal(await page.locator('#addColumnBtn').evaluate(n => getComputedStyle(n).backgroundColor), rgb('#0f766e'));
   assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('.card')].map(n => n.dataset.cardColor || '')), ['rot', 'orange', 'grau']);
 
@@ -1266,7 +1266,7 @@ section('Prioritäten, Blockiert und Farben: auf der Karte, im Filter, in den Ei
   await page.reload();
   await ready(page);
   assert.equal(await card(page, 'drei').locator('.card-blocked').textContent(), 'Blockiert: wartet auf Lieferant');
-  assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()), '#0f766e');
+  assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()), 'rgb(15, 118, 110)');
   await menu(page, 'historyBtn');
   const texts = await dialog(page).locator('.history-what').allTextContents();
   for (const t of ['blockiert: wartet auf Lieferant', 'Priorität geändert von «Normal» auf «Kritisch»', '«Zu erledigen» nach Priorität geordnet']) assert.ok(texts.some(x => x.includes(t)), `Verlauf: ${t}\n${texts.join('\n')}`);
@@ -1522,7 +1522,7 @@ section('Darstellung und Erweiterungen: Hell, Dunkel, Themes, ausschaltbar', asy
   // die Erweiterung ausschalten: die Themes sind weg, das Board hat wieder die gewählte Fassung
   await menu(page, 'pluginsBtn');
   d = dialog(page);
-  assert.equal(await d.locator('.plugin-name').textContent(), 'Themes 1.3.0');
+  assert.deepEqual(await d.locator('.plugin-name').allTextContents(), ['Theme-Wechsler 1.0.0', 'Themes 1.3.0']);
   await d.locator('input[data-plugin="themes.js"]').uncheck();
   await page.waitForFunction(() => document.documentElement.dataset.themeId === '');
   now = await look();
@@ -1551,6 +1551,78 @@ section('Darstellung und Erweiterungen: Hell, Dunkel, Themes, ausschaltbar', asy
   assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('followup.plugins'))), ['themes.js']);
   await closeDialog(d);
   s.errors.length = 0; // der Browser meldet die fehlende Datei in der Konsole
+  await s.close();
+});
+
+section('Theme-Wechsler: braucht «Themes», wechselt im Intervall, Einstellungen', async () => {
+  // ein kurzes Intervall und zwei Themes, wie die Einstellungen des Wechslers sie speichern
+  const s = await open({ init: () => { try { if (!localStorage.getItem('followup.plugin.theme-rotation.settings')) localStorage.setItem('followup.plugin.theme-rotation.settings', JSON.stringify({ interval: 1, order: 'sequence', themes: ['kork', 'nordlicht'] })); } catch (e) { /* ohne Speicher */ } } });
+  const { page } = s;
+  await page.click('#emptySimpleBtn');
+  const themeId = () => page.evaluate(() => document.documentElement.dataset.themeId || '');
+  const stored = () => page.evaluate(() => JSON.parse(localStorage.getItem('followup.plugins')));
+  const box = (d, file) => d.locator(`input[data-plugin="${file}"]`);
+
+  // «Themes» aus, dann den Wechsler ein: «Themes» kommt mit
+  await menu(page, 'pluginsBtn');
+  let d = dialog(page);
+  assert.match(await d.locator('.plugin-row', { hasText: 'Theme-Wechsler' }).locator('.plugin-needs').textContent(), /^Braucht: Themes\./);
+  await box(d, 'themes.js').uncheck();
+  await page.waitForFunction(() => FollowUpTheme.list().length === 0);
+  await box(d, 'theme-wechsler.js').check();
+  await page.waitForFunction(() => FollowUpTheme.list().length === 52 && document.querySelector('button[data-settings="theme-rotation"]'));
+  assert.equal(await box(d, 'themes.js').isChecked(), true, '«Themes» ist mit eingeschaltet');
+  assert.deepEqual(await stored(), ['themes.js', 'theme-wechsler.js'], 'erst was gebraucht wird');
+  // solange ein Dialog offen ist, wartet der Wechsel
+  await page.waitForTimeout(1500);
+  assert.equal(await themeId(), '');
+  await closeDialog(d);
+
+  // er wechselt der Reihe nach zwischen den gewählten Themes, mit Überblenden
+  await page.waitForFunction(() => document.documentElement.dataset.themeId === 'kork');
+  assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--theme-fade').trim()), '2000ms');
+  await page.waitForFunction(() => document.documentElement.dataset.themeId === 'nordlicht');
+  await page.waitForFunction(() => document.documentElement.dataset.themeId === 'kork');
+  await addCard(page, 'Zu erledigen', 'bedienbar'); // während des Überblendens bleibt die Seite bedienbar
+
+  // Einstellungen: Intervall, Reihenfolge, Themes; mindestens zwei
+  await menu(page, 'pluginsBtn');
+  d = dialog(page);
+  await d.locator('button[data-settings="theme-rotation"]').click();
+  const e = page.locator('dialog[open].rotation-dialog');
+  assert.equal(await e.locator('input[name=rotationTheme]').count(), 52);
+  assert.equal(await e.locator('input[name=rotationTheme]:checked').count(), 2);
+  await e.locator('button', { hasText: 'Keine' }).click();
+  await e.locator('button[type=submit]').click();
+  await e.locator('.form-error', { hasText: 'mindestens zwei Themes' }).waitFor();
+  await e.locator('button', { hasText: 'Nur dunkle' }).click();
+  const dark = await e.locator('input[name=rotationTheme]:checked').count();
+  assert.ok(dark >= 20 && dark < 52, `${dark} dunkle`);
+  await e.locator('select[name=rotationInterval]').selectOption('300');
+  await e.locator('input[name=rotationOrder][value=random]').check();
+  await e.locator('button', { hasText: 'Jetzt wechseln' }).click();
+  await page.waitForFunction(() => document.documentElement.dataset.theme === 'dark' && document.documentElement.dataset.themeId !== 'kork');
+  await e.locator('button[type=submit]').click();
+  await e.waitFor({ state: 'detached' });
+  const saved2 = await page.evaluate(() => JSON.parse(localStorage.getItem('followup.plugin.theme-rotation.settings')));
+  assert.deepEqual([saved2.interval, saved2.order, saved2.themes.length], [300, 'random', dark]);
+
+  // «Themes» ausschalten nimmt den Wechsler mit; nach dem Neuladen ist keiner von beiden geladen
+  await box(d, 'themes.js').uncheck();
+  await page.waitForFunction(() => FollowUpTheme.list().length === 0 && !document.querySelector('button[data-settings]'));
+  assert.equal(await box(d, 'theme-wechsler.js').isChecked(), false);
+  assert.deepEqual(await stored(), []);
+  assert.equal(await d.locator('button[data-settings]').count(), 0);
+  await closeDialog(d);
+  await page.reload();
+  await ready(page);
+  assert.deepEqual(await page.evaluate(() => [FollowUpPlugins.all().length, document.documentElement.dataset.themeId || '']), [0, '']);
+  // nur der Wechsler gewählt (etwa von Hand im Speicher): beim Start kommt «Themes» zuerst mit
+  await page.evaluate(() => localStorage.setItem('followup.plugins', JSON.stringify(['theme-wechsler.js'])));
+  await page.reload();
+  await ready(page);
+  await page.waitForFunction(() => FollowUpPlugins.all().length === 2);
+  assert.deepEqual(await page.evaluate(() => FollowUpPlugins.all().map(p => [p.id, p.status])), [['themes', 'active'], ['theme-rotation', 'active']]);
   await s.close();
 });
 

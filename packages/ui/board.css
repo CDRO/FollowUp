@@ -395,3 +395,34 @@ button.primary.danger-solid { background: var(--danger); color: var(--accent-con
 .manage-list .card-tag { flex: none; }
 .tag-error { display: block; color: var(--danger); font-size: 13px; }
 .tag-error:empty { display: none; }
+
+/* ---------- Weicher Wechsel des Themes (FollowUpTheme.choose mit transition) ---------- */
+/* Die Farbvariablen sind als Farben angemeldet: so kann der Browser zwischen zwei Werten gleiten. */
+@property --bg { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --panel { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --text { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --muted { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --border { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --accent { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --accent-contrast { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --accent-ink { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --danger { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --ok { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --warn { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --hover { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --active { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --col-bg { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --c-accent { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --c-ink { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --c-tint { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --card-fill { syntax: '<color>'; inherits: true; initial-value: transparent; }
+:root.theme-fading { transition: --bg var(--theme-fade, 2s) ease-in-out, --panel var(--theme-fade, 2s) ease-in-out, --text var(--theme-fade, 2s) ease-in-out, --muted var(--theme-fade, 2s) ease-in-out, --border var(--theme-fade, 2s) ease-in-out, --accent var(--theme-fade, 2s) ease-in-out, --accent-contrast var(--theme-fade, 2s) ease-in-out, --accent-ink var(--theme-fade, 2s) ease-in-out, --danger var(--theme-fade, 2s) ease-in-out, --ok var(--theme-fade, 2s) ease-in-out, --warn var(--theme-fade, 2s) ease-in-out, --hover var(--theme-fade, 2s) ease-in-out, --active var(--theme-fade, 2s) ease-in-out, --col-bg var(--theme-fade, 2s) ease-in-out; }
+.theme-fading [data-color], .theme-fading [data-card-color] { transition: --c-accent var(--theme-fade, 2s) ease-in-out, --c-ink var(--theme-fade, 2s) ease-in-out, --c-tint var(--theme-fade, 2s) ease-in-out, --card-fill var(--theme-fade, 2s) ease-in-out; }
+/* der alte Hintergrund des Boards liegt für die Dauer des Wechsels über dem neuen und verschwindet */
+.board { isolation: isolate; }
+.theme-fade-layer { position: fixed; z-index: -1; pointer-events: none; opacity: 1; transition: opacity var(--theme-fade, 2s) ease-in-out; }
+.rotation-themes { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 4px 12px; max-height: min(40vh, 320px); overflow-y: auto; margin-top: 8px; }
+.plugin-option .plugin-needs { color: var(--muted); }
+.plugin-row { display: flex; align-items: flex-start; gap: 10px; }
+.plugin-row .plugin-option { flex: 1; min-width: 0; }
+.plugin-row > button { flex: none; margin-top: 8px; }

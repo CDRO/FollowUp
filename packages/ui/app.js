@@ -17,6 +17,7 @@
   let board = null;
   let noteTimer = null;
   let pluginsReady = false;
+  const pluginSettings = new Map(); // Kennung → Funktion, die die Einstellungen der Erweiterung öffnet (ctx.settings)
   let filter = { q: '', person: null, tag: null, due: '', priority: '', blocked: false }; // Suche und Filter: gelten für die Ansicht und den Druck, nicht für die Daten
   const banners = new Map();
 
@@ -249,7 +250,17 @@
       themes: {
         add: list => Theme.add(entry.id, list),
         remove: () => Theme.removeOwner(entry.id),
+        list: () => Theme.list().map(x => ({ id: x.id, label: x.label, scheme: x.scheme })),
+        active: () => (Theme.active() ? Theme.active().id : null),
+        choose: (id, options) => Theme.choose(id, options),
+        onChange: fn => Theme.onChange(fn),
       },
+      storage: {
+        get: key => { try { const raw = global.localStorage.getItem(`followup.plugin.${entry.id}.${key}`); return raw == null ? null : JSON.parse(raw); } catch (e) { return null; } },
+        set: (key, value) => { try { if (value == null) global.localStorage.removeItem(`followup.plugin.${entry.id}.${key}`); else global.localStorage.setItem(`followup.plugin.${entry.id}.${key}`, JSON.stringify(value)); } catch (e) { /* gilt dann für die Sitzung */ } },
+      },
+      settings: fn => { if (typeof fn === 'function') pluginSettings.set(entry.id, fn); else pluginSettings.delete(entry.id); },
+      ui: { el, dialog: UI.dialog, field: UI.field, option: UI.option, confirm: UI.confirm },
       on: (event, fn) => Plugins.on(entry.id, event, fn),
       getBoard: () => backend.getBoard(),
       notify: text => notify(String(text)),
@@ -260,14 +271,48 @@
     if (pluginsReady) Plugins.emit(event, data).catch(e => global.console.warn(e));
   }
 
+  /** Die Datei im Ordner plugins/, die die Erweiterung mit dieser Kennung bringt (aus dem Verzeichnis oder schon geladen). */
+  function pluginFile(id) {
+    const known = Plugins.available().find(a => a.id === id) || Plugins.all().find(p => p.id === id);
+    return known ? known.file : null;
+  }
+  /** Kennungen, die die Erweiterung in dieser Datei braucht (requires). */
+  function pluginNeeds(file) {
+    const loaded = Plugins.all().find(p => p.file === file);
+    if (loaded && loaded.def) return Plugins.requiresOf(loaded.def);
+    const listed = Plugins.available().find(a => a.file === file);
+    return listed ? listed.requires || [] : [];
+  }
+  /** Die gewählten Dateien so, dass jede nach dem kommt, was sie braucht; was fehlt, kommt dazu. */
+  function withNeeds(files) {
+    const out = [];
+    const add = (file, seen) => {
+      if (out.includes(file) || seen.includes(file)) return;
+      for (const id of pluginNeeds(file)) { const dep = pluginFile(id); if (dep) add(dep, seen.concat([file])); }
+      out.push(file);
+    };
+    for (const f of files) add(f, []);
+    return out;
+  }
+
   async function startPlugins() {
-    await Plugins.loadAll(chosenPlugins());
+    const chosen = withNeeds(chosenPlugins());
+    await Plugins.loadAll(chosen);
     await Plugins.activateAll(pluginContext);
     pluginsReady = true;
     emit('ready', { board });
   }
 
+  /** Schaltet eine Erweiterung ein oder aus. Ein: was sie braucht (requires), kommt zuerst mit. Aus: was sie braucht hat,
+   *  geht mit aus. Ergibt ihren Eintrag. */
   async function setPlugin(file, on) {
+    if (on) {
+      for (const id of pluginNeeds(file)) { const dep = pluginFile(id); if (dep && dep !== file && !pluginOn(dep)) await setPlugin(dep, true); }
+    } else {
+      const entry = Plugins.all().find(p => p.file === file);
+      const id = entry && entry.id ? entry.id : (Plugins.available().find(a => a.file === file) || {}).id;
+      if (id) for (const other of chosenPlugins()) if (other !== file && pluginNeeds(other).includes(id)) await setPlugin(other, false);
+    }
     const list = chosenPlugins().filter(f => f !== file);
     if (on) list.push(file);
     storePlugins(list);
@@ -277,10 +322,11 @@
       else await Plugins.activate(entry, pluginContext);
     } else if (entry) {
       Plugins.disable(entry);
-      if (entry.id) Theme.removeOwner(entry.id);
+      if (entry.id) { Theme.removeOwner(entry.id); pluginSettings.delete(entry.id); }
     }
     return Plugins.all().find(p => p.file === file) || null;
   }
+  const pluginOn = file => { const e = Plugins.all().find(p => p.file === file); return !!e && (e.status === 'active' || e.status === 'loaded' || e.fixed); };
 
   function pluginState(entry) {
     if (!entry) return '';
@@ -303,11 +349,16 @@
         const box = el('input', { type: 'checkbox', checked: fixed || chosen.includes(k.file), disabled: fixed, 'data-plugin': k.file });
         box.addEventListener('change', () => guard(async () => { await setPlugin(k.file, box.checked); draw(); }));
         const state = pluginState(entry);
-        return el('label', { class: 'option plugin-option' }, box, el('span', null,
+        const names = id => { const a = known.find(x => x.id === id); return a ? a.name : id; };
+        const needs = (k.requires && k.requires.length ? k.requires : (entry && entry.def ? Plugins.requiresOf(entry.def) : []));
+        const opener = entry && entry.id && entry.status === 'active' ? pluginSettings.get(entry.id) : null;
+        return el('div', { class: 'plugin-row' }, el('label', { class: 'option plugin-option' }, box, el('span', null,
           el('span', { class: 'plugin-name', text: (entry && entry.valid ? entry.name : k.name) + (k.version ? ' ' + k.version : '') }),
           (entry && entry.valid ? entry.description : k.description) ? el('small', { text: entry && entry.valid ? entry.description : k.description }) : null,
           el('small', { class: 'plugin-file', text: fixed ? t('{datei} (fest eingebaut)', { datei: k.file }) : k.file }),
-          state ? el('small', { class: 'form-error', text: state }) : null));
+          needs.length ? el('small', { class: 'plugin-needs', text: t('Braucht: {namen}. Wird mit eingeschaltet; ohne sie geht auch diese aus.', { namen: needs.map(names).join(', ') }) }) : null,
+          state ? el('small', { class: 'form-error', text: state }) : null)),
+          opener ? el('button', { type: 'button', class: 'small', 'data-settings': entry.id, text: t('Einstellungen…'), on: { click: () => guard(async () => { await opener(); }) } }) : null);
       }) : [el('p', { class: 'hint', text: t('Im Ordner «plugins» liegt keine Erweiterung.') })]));
     };
     draw();
