@@ -44,7 +44,10 @@ und ohne Bündler, SQLite über sql.js, der NoNotes-Kern als Git-Submodul.
   Termin, Priorität und «blockiert».
 - **Verlauf:** was sich auf dem Board und an jeder Karte geändert hat, mit «Dein Name»; er liegt in der Board-Datei.
 - **Drucken und Export:** das Board als Dokument nach Spalten (wahlweise mit Beschreibungen, so wie der Filter es zeigt), als
-  Markdown-Datei oder als Tabelle (CSV).
+  Markdown-Datei oder als Tabelle (CSV). **CSV-Import** mit Vorschau und Beispiel-CSV: neue Karten, und Zeilen mit der ID aus dem
+  Export ändern ihre Karte (auch die Spalte); fehlende Spalten, Personen, Tags und Bahnen werden angelegt.
+- **Tastatur beim Anlegen:** `Shift+Enter` legt die Karte an und öffnet sie zum Beschreiben; `Shift+Tab`/`Tab` führen aus dem
+  Feld zu den Karten, weiter mit den Pfeilen.
 - **KI-Agenten:** das Board als Werkzeuge für Agenten – für den Agenten des Browsers (WebMCP) direkt in der Seite und für
   Agenten auf dem eigenen Rechner (Claude Code, VS Code mit Copilot, Claude Desktop) über `agent/followup-mcp.cjs` auf der
   Board-Datei. Verträge, Limiten und die Struktur gelten für Agenten hart: sie können sie weder bestätigen noch ändern noch

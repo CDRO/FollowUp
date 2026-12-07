@@ -487,15 +487,15 @@
     }
 
     /** Datei über ein gewöhnliches Dateifeld wählen (nur lesen; geht in jedem Browser). Ohne Wahl: null. */
-    function pickWithInput() {
+    function pickWithInput(accept) {
       if (!input) {
         input = global.document.createElement('input');
         input.type = 'file';
         input.id = 'followupFileInput';
-        input.accept = '.sqlite,.sqlite3,.db';
         input.hidden = true;
         global.document.body.appendChild(input);
       }
+      input.accept = accept || '.sqlite,.sqlite3,.db';
       return new Promise(resolve => {
         input.value = '';
         input.onchange = () => resolve(input.files && input.files[0] ? input.files[0] : null);
@@ -905,6 +905,14 @@
 
     /** Liest die Struktur eines anderen Boards aus seiner Datei: { fileName, structure, sameBoard } oder null ohne Wahl.
      *  Die Datei wird nur gelesen; ihre Karten kommen nicht mit. */
+    /** Eine Textdatei wählen und lesen (etwa eine CSV für den Import): { fileName, text } oder null. Die Datei bleibt, wie sie ist. */
+    async function readTextFile(accept) {
+      const file = await pickWithInput(accept || '.csv,.txt');
+      if (!file) return null;
+      const bytes = await S.readFileInput(file);
+      return { fileName: file.name, text: new TextDecoder('utf-8').decode(bytes) };
+    }
+
     async function readStructureFile() {
       const file = await pickWithInput();
       if (!file) return null;
@@ -948,7 +956,7 @@
     return {
       start, backend, agentBackend, state, flush, reconnect,
       createFile, openFile, newBoard, disconnect, downloadCopy, downloadStructure, downloadText, author, setAuthor, me, setMe,
-      readStructureFile, listBackups, downloadBackup,
+      readStructureFile, readTextFile, listBackups, downloadBackup,
       boards, switchBoard, removeBoard, moveBoard, downloadBoard, dueCards,
     };
   }

@@ -52,6 +52,9 @@ splitting a card in 2 or N; reminders of due cards per browser; key figures prep
 **v0.11.0** (2026-12-02): «Das bin ich» in the board settings – pick which person of the board you are (per
 browser and board); reminders from that board then come only for your cards and cards without a person (D93).
 
+**Unreleased** (on the branch): CSV import with preview and sample (D94); Shift+Enter opens a new card, Tab/Shift+Tab from the
+add field to the cards (D95).
+
 ## Next packages (from the project description, in the proposed order)
 
 | Package | Content |
@@ -270,6 +273,15 @@ Answers and choices of v0.10.0:
   board (`localStorage` `followup.me`, board id → person id), not in the file, because a board is shared. Choosing a person also
   fills «Dein Name» with their name. With a choice, reminders from that board cover only that person's cards and cards without a
   person, whatever «Welche Karten» says (the owner's rule); without one, D90 applies. A removed person counts as no choice.
+- **D94** (owner) CSV import into the open board («Datei ▾ › CSV importieren…»), with a preview and a sample CSV. Headings as in
+  the export; the export gets a column `ID` (first 8 characters of the board id, `-`, card id). A row with an ID of this board
+  updates that card and moves it (with all rules); any other row is a new card. Missing columns (before the done columns),
+  people, tags and swimlanes are created; a missing sub-status becomes the first. A row that breaks a rule is skipped and listed,
+  the rest is imported (one transaction, a savepoint per row). Fields missing in the file stay as they are. Swimlanes only when on,
+  estimates only when the board keeps them. At most 2000 rows. Humans only.
+- **D95** (owner) Keyboard when adding: Shift+Enter adds the card and opens it with the focus in the description; Shift+Tab goes
+  from the add field to the bottom card of that column, Tab to the top card of the next column (its add field when empty); from
+  there the arrows. In the empty add field ↑ goes to the bottom card and ←/→ to the neighbouring column.
 - **D91** Key figures are prepared, not built: the data is recorded from now on (`card.move` with column ids), the proposals and
   questions are in `docs/plan/metrics.md`.
 

@@ -308,7 +308,8 @@
   }
 
   /** Karte öffnen: Titel, Spalte und die Beschreibung als Markdown im Editor (Checklisten sind Aufgaben «- [ ] …» im Text). */
-  async function card(ctx, c, board) {
+  /** options.describe: der Fokus kommt gleich in die Beschreibung (nach Shift+Enter beim Anlegen). */
+  async function card(ctx, c, board, options) {
     setupEditor();
     const title = el('input', { type: 'text', name: 'title', maxlength: R.TITLE_MAX, value: c.title, autocomplete: 'off' });
     const columnSelect = el('select', { name: 'column' }, laneList(board).map(l => el('option', { value: l.id, text: l.label, selected: l.id === c.columnId })));
@@ -508,7 +509,8 @@
       showMenu: (items, x, y) => UI.contextMenu(items, x, y),
       onError: e => { progress.textContent = UI.errorText(e); },
     });
-    if (!c.description.trim()) title.focus();
+    if (options && options.describe) ed.focus();
+    else if (!c.description.trim()) title.focus();
     return dialogDone;
   }
 
@@ -775,6 +777,71 @@
     });
   }
 
+  /** Karten aus einer CSV ins offene Board: Beispiel herunterladen, Datei wählen, Vorschau (was entsteht, was sich ändert, welche
+   *  Zeilen nicht gehen), dann importieren. Ergibt den Bericht von importCards oder null. */
+  async function importCsv(ctx, board) {
+    const X = global.FollowUpExport;
+    let parsed = null;
+    let chosen = '';
+    const preview = el('div', { class: 'import-preview', 'aria-live': 'polite' },
+      el('p', { class: 'hint', text: t('Noch keine Datei gewählt.') }));
+    const lineText = err => (err.line ? t('Zeile {n}: {grund}', { n: err.line, grund: UI.errorText(err) }) : UI.errorText(err));
+    const names = list => list.join(', ');
+    async function draw() {
+      const lines = [];
+      const report = parsed.rows.length ? await ctx.backend.previewImport(parsed.rows) : { created: 0, updated: 0, unchanged: 0, columns: [], people: [], tags: [], swimlanes: [], errors: [] };
+      const errors = parsed.errors.concat(report.errors).sort((a, b) => (a.line || 0) - (b.line || 0));
+      lines.push(el('p', { class: 'import-file', text: t('Datei: {datei}', { datei: chosen }) }));
+      const facts = [
+        tn('{n} neue Karte', '{n} neue Karten', report.created),
+        tn('{n} Karte wird geändert', '{n} Karten werden geändert', report.updated),
+      ];
+      if (report.unchanged) facts.push(tn('{n} Karte bleibt gleich', '{n} Karten bleiben gleich', report.unchanged));
+      lines.push(el('p', { class: 'import-summary', text: facts.join(' · ') }));
+      const made = [];
+      if (report.columns.length) made.push(el('li', { text: t('Neue Spalten: {namen}', { namen: names(report.columns) }) }));
+      if (report.people.length) made.push(el('li', { text: t('Neue Personen: {namen}', { namen: names(report.people) }) }));
+      if (report.tags.length) made.push(el('li', { text: t('Neue Tags: {namen}', { namen: names(report.tags) }) }));
+      if (report.swimlanes.length) made.push(el('li', { text: t('Neue Bahnen: {namen}', { namen: names(report.swimlanes) }) }));
+      if (parsed.ignored.length) made.push(el('li', { text: t('Nicht verwendete Spalten der Datei: {namen}', { namen: names(parsed.ignored) }) }));
+      if (made.length) lines.push(el('ul', { class: 'import-made' }, made));
+      if (errors.length) {
+        lines.push(el('p', { class: 'import-errors-head', text: tn('{n} Zeile wird nicht übernommen:', '{n} Zeilen werden nicht übernommen:', errors.length) }));
+        lines.push(el('ul', { class: 'import-errors' }, errors.slice(0, 50).map(e => el('li', { text: lineText(e) })),
+          errors.length > 50 ? el('li', { text: '…' }) : null));
+      }
+      preview.replaceChildren(...lines);
+      return report;
+    }
+    const value = await UI.dialog({
+      title: t('Karten aus CSV importieren'),
+      lead: t('Eine Zeile je Karte, mit Überschriften wie im CSV-Export. Zeilen mit einer ID aus diesem Board ändern die Karte (auch die Spalte), alle anderen werden neue Karten. Fehlende Spalten, Personen, Tags und Bahnen werden angelegt. Vor dem Import siehst du, was geschieht.'),
+      submitLabel: t('Importieren'),
+      wide: true,
+      className: 'import-dialog',
+      body: [preview],
+      extra: [
+        { label: t('Datei wählen…'), run: async () => {
+          const file = await ctx.shell.readTextFile('.csv,.txt');
+          if (!file) return undefined;
+          chosen = file.fileName;
+          parsed = X.fromCsv(file.text, board);
+          await draw();
+          return undefined;
+        } },
+        { label: t('Beispiel-CSV herunterladen'), run: () => { ctx.shell.downloadText(t('FollowUp-Beispiel.csv'), X.sampleCsv(board), 'text/csv;charset=utf-8'); return undefined; } },
+      ],
+      onSubmit: async () => {
+        if (!parsed) throw new Error(t('Bitte zuerst eine CSV-Datei wählen.'));
+        if (!parsed.rows.length) throw new Error(t('In der Datei ist keine Zeile, die sich übernehmen lässt.'));
+        const report = await ctx.backend.importCards(parsed.rows);
+        // Zeilen, die schon beim Lesen nicht gingen, zählen mit
+        return Object.assign(report, { errors: parsed.errors.concat(report.errors) });
+      },
+    });
+    return value;
+  }
+
   // ---------- Board ----------
 
   async function settings(ctx, board) {
@@ -986,5 +1053,5 @@
     });
   }
 
-  global.FollowUpDialogs = { simpleStructure, structureChips, laneList, contractLines, column, split, unsplit, contract, swimlane, moveCard, deleteColumn, card, history, people, tags, swimlanes, splitCard, askBacklog, exportBoard, settings, priorityName, PRIORITY_MARKS, ruleLabel, swatches, accentName, newBoard, pickTemplate, review, applyStructure, backups };
+  global.FollowUpDialogs = { simpleStructure, structureChips, laneList, contractLines, column, split, unsplit, contract, swimlane, moveCard, deleteColumn, card, history, people, tags, swimlanes, splitCard, askBacklog, exportBoard, importCsv, settings, priorityName, PRIORITY_MARKS, ruleLabel, swatches, accentName, newBoard, pickTemplate, review, applyStructure, backups };
 })(window);

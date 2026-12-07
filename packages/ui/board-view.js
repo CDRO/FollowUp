@@ -206,13 +206,47 @@
     const where = grid && row.id != null ? t('Karten in «{spalte}», Bahn «{bahn}»', { spalte: lane.name, bahn: row.name }) : t('Karten in «{spalte}»', { spalte: lane.name });
     const list = el('ol', { class: 'cards', role: 'list', 'aria-label': where },
       cards.map((card, cardIndex) => cardNode(state, lane, row, cards, card, cardIndex)));
-    const input = el('input', { type: 'text', maxlength: 300, autocomplete: 'off', placeholder: t('Karte hinzufügen…'), 'aria-label': t('Neue Karte in «{spalte}»', { spalte: lane.name }) });
+    const input = el('input', { type: 'text', maxlength: 300, autocomplete: 'off', placeholder: t('Karte hinzufügen…'), 'aria-label': t('Neue Karte in «{spalte}»', { spalte: lane.name }), 'aria-keyshortcuts': 'Enter Shift+Enter Tab Shift+Tab', title: t('Enter: Karte anlegen · Shift+Enter: anlegen und öffnen · Shift+Tab, Tab: zu den Karten') });
     const form = el('form', { class: 'add-card', on: { submit: ev => {
       ev.preventDefault();
       const title = input.value.trim();
       if (!title) return;
       ctx.act(() => ctx.backend.createCard(lane.id, { title, swimlaneId: grid ? row.id : null }), { add: lane.id, swimlane: row.id });
     } } }, input);
+    // Tastatur im Feld: Shift+Enter legt an und öffnet die Karte; Shift+Tab geht auf die unterste Karte dieser Spalte, Tab auf die
+    // oberste der nächsten (dann weiter mit den Pfeilen); im leeren Feld führen auch die Pfeile zu den Karten.
+    input.addEventListener('keydown', ev => {
+      if (ev.ctrlKey || ev.metaKey || ev.altKey || ev.isComposing) return;
+      const laneIndex = state.all.indexOf(lane);
+      const hostOf = li => (state.all[li] ? container.querySelector(hostSelector(state.all[li].id, row.id, grid)) : null);
+      const cardsOf = li => { const h = hostOf(li); return h ? [...h.querySelectorAll('.card')] : []; };
+      const go = (li, pick) => {
+        const h = hostOf(li);
+        if (!h) return false;
+        const list = cardsOf(li);
+        const next = list.length ? pick(list) : h.querySelector('.add-card input');
+        if (!next) return false;
+        next.focus();
+        return true;
+      };
+      if (ev.key === 'Enter' && ev.shiftKey) {
+        ev.preventDefault();
+        const title = input.value.trim();
+        if (title) ctx.createAndOpen(lane.id, { title, swimlaneId: grid ? row.id : null }, { add: lane.id, swimlane: row.id });
+        return;
+      }
+      if (ev.key === 'Tab') {
+        const done = ev.shiftKey ? (cardsOf(laneIndex).length ? go(laneIndex, l => l[l.length - 1]) : false) : go(laneIndex + 1, l => l[0]);
+        if (done) ev.preventDefault();
+        return;
+      }
+      if (input.value !== '' || ev.shiftKey) return;
+      let moved = false;
+      if (ev.key === 'ArrowUp') moved = cardsOf(laneIndex).length ? go(laneIndex, l => l[l.length - 1]) : false;
+      else if (ev.key === 'ArrowLeft') moved = go(laneIndex - 1, l => l[l.length - 1]);
+      else if (ev.key === 'ArrowRight') moved = go(laneIndex + 1, l => l[l.length - 1]);
+      if (moved) ev.preventDefault();
+    });
 
     host.dataset.lane = lane.id;
     if (grid) host.dataset.swimlane = row.id == null ? '' : row.id;

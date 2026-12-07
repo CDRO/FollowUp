@@ -102,6 +102,20 @@ unterteilte Spalte trägt selbst keine Karten; ihre Limite gilt für beide Unter
 - `splitCard(id, titles)` → `{ cards }`. Teilt eine Karte in `titles.length` Karten (2 bis 20, sonst `SPLIT_COUNT`): die erste bleibt die Karte (mit dem ersten Titel), die übrigen kommen direkt dahinter in dieselbe Spalte und Bahn, mit Beschreibung, Termin, Priorität, Farbe, Blockiert, Personen, Tags und Beginn. Eine Schätzung wird gleichmässig verteilt (der Rest der Minuten bei der ersten); erfasste Arbeit und Kommentare bleiben bei der ersten. Limiten gelten wie beim Anlegen (`WIP_LIMIT`, `SWIMLANE_WIP`, `PERSON_WIP`). `TITLE_REQUIRED`.
 - `updateCard` nimmt dazu `estimate` (`'1d 4h'`, Minuten oder `null`; `INVALID_DURATION`, ohne Schätzungen `ESTIMATES_OFF`).
 
+### Import aus einer Tabelle (CSV)
+
+Die Datei liest `FollowUpExport.fromCsv(text, board)` (Überschriften wie im CSV-Export, Strichpunkt, Komma oder Tab); daraus
+entstehen die Zeilen für das Backend. Eine Zeile mit der `ID` einer Karte dieses Boards (aus dem Export: Anfang der Kennung des
+Boards und Nummer der Karte) ändert diese Karte, jede andere wird eine neue. `FollowUpExport.sampleCsv(board)` ist die Beispiel-CSV.
+
+- `importCards(rows)` → `{ created, updated, unchanged, columns, people, tags, swimlanes, errors }`. Alles in einer Transaktion;
+  jede Zeile für sich: eine Zeile, die gegen eine Regel verstösst (Limiten, Verträge, Werte), bleibt weg und steht mit `line`,
+  `code` und `params` in `errors`, der Rest gilt. Fehlende Spalten (vor den Erledigt-Spalten), Personen, Tags und Bahnen werden
+  angelegt (`columns` … nennen die neuen); ein fehlender Unterstatus wird der erste. Ein Feld, das in der Datei fehlt, bleibt bei
+  einer bestehenden Karte, wie es ist; neue Karten ohne Spalte kommen in die Ideensammlung. Höchstens 2000 Zeilen
+  (`IMPORT_TOO_MANY`); ein Board ohne Spalte nimmt nur Zeilen mit Spalte (`IMPORT_NO_COLUMN`). Nur Menschen.
+- `previewImport(rows)` → dasselbe, ohne etwas zu ändern (für die Vorschau).
+
 ### Kommentare und Arbeit
 
 Kommentare gibt es, sobald eine Karte aus der Ideensammlung gezogen wurde. Zeitangaben haben das Format von GitLab: `mo` (4 Wochen),
@@ -246,6 +260,10 @@ Karten kommen nicht mit. Vorschlag, Prüfung und Vorschau der Zuordnung sind rei
 | `TIME_NEGATIVE` | Abziehen ergäbe weniger als null (`params.erfasst`). |
 | `SPLIT_COUNT` | Teilen in weniger als 2 oder mehr als 20 Karten (`params.max`). |
 | `BACKLOG_DONE` | Eine Erledigt-Spalte kann nicht die Ideensammlung sein (`params.spalte`). |
+| `IMPORT_TOO_MANY` | Mehr Zeilen, als ein Import nimmt (`params.n`). |
+| `IMPORT_NO_COLUMN` | Eine neue Karte ohne Spalte in einem Board ohne Spalten. |
+| `CSV_EMPTY` | Die CSV-Datei ist leer (aus `FollowUpExport.fromCsv`). |
+| `CSV_NO_TITLE` | Die CSV hat keine Spalte für den Titel (`params.spalte`). |
 | `MAPPING_INCOMPLETE` | Eine bestehende Spalte hat keine (gültige) neue Spalte (`params.spalte`). |
 
 ## Das Backend eines Agenten
@@ -257,7 +275,7 @@ Karten kommen nicht mit. Vorschlag, Prüfung und Vorschau der Zuordnung sind rei
   `{ confirmed: true }`; die geprüften Regeln gelten wie für Menschen.
 - `createCard` in einer Bahn mit Vertrag wird abgelehnt (`CONTRACT_AGENT_CREATE`).
 - `setContract`, `setSwimlaneContract`, `setWipMode`, `setBoardSettings`, `splitColumn`, `unsplitColumn`, `deleteColumn`,
-  `deleteSwimlane`, `applyStructure`, `setBacklogColumn`, `deleteComment`, `updateColumn` mit einer anderen Limite und `updateSwimlane` mit anderen Limiten
+  `deleteSwimlane`, `applyStructure`, `setBacklogColumn`, `importCards`, `previewImport`, `deleteComment`, `updateColumn` mit einer anderen Limite und `updateSwimlane` mit anderen Limiten
   (`wipLimit`, `ignoresWip`, `dueWarnDays`) werden abgelehnt (`AGENT_NOT_ALLOWED`).
 - Die Regeln der Bahn quer gelten für ihn wie die der Spalte; `createCard` wird auch abgelehnt (`CONTRACT_AGENT_CREATE`), wenn
   für die neue Karte an dieser Stelle der Vertrag ihrer Bahn quer gilt. Eine Karte aus einer Bahn quer mit
