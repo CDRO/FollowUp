@@ -698,7 +698,7 @@ section('Export: Markdown und CSV', () => {
   const csv = X.toCsv(board);
   assert.equal(csv.charCodeAt(0), 0xFEFF, 'die Marke für UTF-8 steht davor');
   const rows = csv.slice(1).split('\r\n');
-  assert.equal(rows[0], 'Karte;Spalte;Unterstatus;Bahn;Priorität;Blockiert;Termin;Personen;Tags;Checkliste erledigt;Checkliste Punkte;Beschreibung;Angelegt;Geändert;Begonnen;Abgeschlossen;Schätzung (Minuten);Erfasst (Minuten)');
+  assert.equal(rows[0], 'Karte;Spalte;Unterstatus;Bahn;Priorität;Blockiert;Termin;Personen;Tags;Checkliste erledigt;Checkliste Punkte;Beschreibung;Angelegt;Geändert;Begonnen;Abgeschlossen;Schätzung (Minuten);Erfasst (Minuten);ID');
   assert.ok(csv.includes('a;Offen;;Alpha;Normal;;2026-12-24;Anna Keller;;1;2;"Erste Zeile\n\n- [x] eins\n- [ ] zwei; mit ""Zeichen""";'), csv);
   assert.ok(rows.some(r => r.startsWith('c;In Arbeit;In Progress;;Normal;;;;;;;;')), 'leere Felder bleiben leer');
   assert.equal(csv.match(/\r\n/g).length, 5, 'eine Kopfzeile und vier Karten');
@@ -1970,6 +1970,106 @@ section('Eine Karte teilen: Schätzung verteilt, Arbeit und Kommentare bleiben',
   assert.deepEqual([o.backlog_lane_id, o.logs_work, o.estimates], [backlog.id, true, true]);
   const split = await catalog.call('split_card', { card_id: r.cards[2].id, titles: ['Teil 3a', 'Teil 3b'] });
   assert.equal(split.isError, true, 'in Doing gilt jetzt ein Vertrag');
+  db.close();
+});
+
+// ---------- CSV-Import ----------
+
+section('CSV lesen: Trennzeichen, Anführungszeichen, Überschriften, Werte', () => {
+  const X = globalThis.FollowUpExport;
+  const { db } = sample('CSV');
+  const board = DB.getBoard(db);
+  assert.deepEqual(X.parseCsv('﻿a;b\r\n"x;1";"Zeile\nzwei ""zitiert"""\r\n\r\n;\n').map(r => [r.line, r.fields]),
+    [[1, ['a', 'b']], [2, ['x;1', 'Zeile\nzwei "zitiert"']]], 'leere Zeilen fallen weg, Zeilen zählen ab der Datei');
+  assert.deepEqual(X.parseCsv('a,b\n1,2').map(r => r.fields), [['a', 'b'], ['1', '2']], 'Komma aus der ersten Zeile erkannt');
+  assert.deepEqual(X.parseCsv('a\tb\n1\t2').map(r => r.fields), [['a', 'b'], ['1', '2']], 'Tab');
+
+  const r = X.fromCsv('Titel;Spalte;Priorität;Termin;Personen;Tags;Blockiert;Schätzung;Farbe\n' +
+    'Eins;Offen;hoch;31.12.2026;Anna, Beat;Bug;ja;1h 30m;rot\nZwei;;;;;;Wartet auf Kunde;90;\n;Offen;;;;;;;\nDrei;;sehr hoch;;;;;;\nVier;;;2026-02-30;;;;;\nFünf;;;;;;;2x;', board);
+  assert.deepEqual(r.ignored, ['Farbe']);
+  assert.deepEqual(r.rows.map(x => [x.line, x.title, x.column, x.priority, x.dueDate, x.people, x.tags, x.blocked, x.estimate]), [
+    [2, 'Eins', 'Offen', 'high', '2026-12-31', ['Anna', 'Beat'], ['Bug'], '', 90],
+    [3, 'Zwei', undefined, 'normal', null, [], [], 'Wartet auf Kunde', 90]]);
+  assert.deepEqual(r.errors.map(e => [e.line, e.code]), [[4, 'TITLE_REQUIRED'], [5, 'INVALID_PRIORITY'], [6, 'INVALID_DATE'], [7, 'INVALID_DURATION']]);
+  assert.deepEqual(X.fromCsv('', board).errors.map(e => e.code), ['CSV_EMPTY']);
+  assert.deepEqual(X.fromCsv('Spalte;Termin\nOffen;', board).errors.map(e => e.code), ['CSV_NO_TITLE']);
+
+  // die ID gilt nur mit der Kennung dieses Boards und für eine Karte, die es gibt
+  const a = board.columns[0].cards[0];
+  const ids = X.fromCsv(`Karte;ID\nx;${X.cardKey(board, a.id)}\ny;${X.cardKey({ id: 'ffffffff-0000' }, a.id)}\nz;${X.cardKey(board, 999)}\n;${X.cardKey(board, a.id)}`, board);
+  assert.deepEqual(ids.rows.map(x => [x.title, x.id]), [['x', a.id], ['y', null], ['z', null], [undefined, a.id]], 'ohne Titel bleibt der Titel einer bestehenden Karte');
+  db.close();
+});
+
+section('CSV-Import: neue und geänderte Karten, fehlende Spalten, Personen, Tags; Rundreise', () => {
+  const X = globalThis.FollowUpExport;
+  const { db, offen, arbeit } = sample('Import');
+  DB.updateColumn(db, arbeit.id, { wipLimit: 3 });
+  DB.setBoardSettings(db, { estimates: true });
+  const board = DB.getBoard(db);
+  const a = board.columns[0].cards.find(c => c.title === 'a');
+  // eine Rundreise ohne Änderung ändert nichts
+  const before = DB.exportBytes(db);
+  const same = DB.importCards(db, X.fromCsv(X.toCsv(board), board).rows);
+  assert.deepEqual([same.created, same.updated, same.unchanged, same.errors.length], [0, 0, 4, 0]);
+  assert.equal(DB.listHistory(db).filter(h => h.action === 'board.import').length, 0);
+
+  const csv = 'Karte;Spalte;Personen;Tags;Schätzung (Minuten);Priorität;ID\n' +
+    `a geändert;In Arbeit;Anna Keller;Bug;120;Kritisch;${X.cardKey(board, a.id)}\n` +
+    'neu 1;Review;Anna Keller, Beat Meier;Bug, Kunde;;;\n' +
+    'neu 2;;;;;;\n';
+  const parsed = X.fromCsv(csv, board);
+  // die Vorschau ändert nichts
+  const preview = DB.previewImport(db, parsed.rows);
+  assert.deepEqual([preview.created, preview.updated, preview.columns, preview.people, preview.tags], [2, 1, ['Review'], ['Anna Keller', 'Beat Meier'], ['Bug', 'Kunde']]);
+  assert.deepEqual(DB.exportBytes(db), before, 'die Vorschau lässt die Datei, wie sie war');
+
+  const done = DB.importCards(db, parsed.rows);
+  assert.deepEqual([done.created, done.updated, done.errors.length], [2, 1, 0]);
+  assert.deepEqual(names(db), ['Offen', 'In Arbeit', 'Review', 'Fertig'], 'die neue Spalte kommt vor die Erledigt-Spalte');
+  const after = DB.getBoard(db);
+  const moved = after.columns[1].cards.find(c => c.id === a.id);
+  assert.deepEqual([moved.title, moved.estimate, moved.priority, moved.people.map(id => after.people.find(p => p.id === id).name)], ['a geändert', 120, 'critical', ['Anna Keller']]);
+  assert.deepEqual(titles(db, 'Review'), ['neu 1']);
+  assert.deepEqual(titles(db, 'Offen'), ['b', 'neu 2'], 'ohne Spalte in die Ideensammlung');
+  assert.equal(DB.listHistory(db).filter(h => h.action === 'board.import').length, 1);
+  void offen;
+  db.close();
+});
+
+section('CSV-Import: Regeln gelten je Zeile, der Rest wird übernommen; Agenten dürfen nicht', async () => {
+  const X = globalThis.FollowUpExport;
+  const { db, human, agent, bereit } = await agentBoard();
+  await human.setWipMode('block');
+  const board = await human.getBoard();
+  const a = board.columns[0].cards[0];
+  // Bereit hat Platz für 2 und verlangt eine Beschreibung: a ohne Beschreibung darf nicht hin; die dritte neue Karte passt nicht mehr
+  const csv = 'Karte;Spalte;Personen;ID\n' + `a;Bereit;Neue Person;${X.cardKey(board, a.id)}\n` + 'n1;Bereit;;\nn2;Bereit;;\nn3;Bereit;;\n';
+  const r = await human.importCards(X.fromCsv(csv, board).rows);
+  assert.deepEqual([r.created, r.updated, r.errors.map(e => [e.line, e.code])], [2, 0, [[2, 'CONTRACT_DESCRIPTION'], [5, 'WIP_LIMIT']]]);
+  assert.deepEqual(r.people, [], 'die Person der abgelehnten Zeile ist mit ihr zurückgenommen');
+  assert.deepEqual((await human.getBoard()).people, []);
+  assert.deepEqual((await human.getBoard()).columns.find(c => c.id === bereit.id).cards.map(c => c.title), ['n1', 'n2']);
+  await rejects(agent.importCards([{ line: 2, title: 'x' }]), 'AGENT_NOT_ALLOWED');
+  await rejects(agent.previewImport([{ line: 2, title: 'x' }]), 'AGENT_NOT_ALLOWED');
+  db.close();
+});
+
+section('CSV-Import: Beispiel-CSV, Bahnen und Schätzungen nur, wenn eingeschaltet', () => {
+  const X = globalThis.FollowUpExport;
+  const { db } = sample('Beispiel');
+  const board = DB.getBoard(db);
+  const parsed = X.fromCsv(X.sampleCsv(board), board);
+  assert.deepEqual([parsed.errors, parsed.ignored], [[], []]);
+  const r = DB.importCards(db, parsed.rows);
+  assert.deepEqual([r.created, r.errors.length, r.columns], [3, 0, []], 'das Beispiel nimmt die Spalten des Boards');
+  const b = DB.getBoard(db);
+  const first = b.columns[0].cards.find(c => c.title === 'Anforderungen sammeln');
+  assert.deepEqual([first.priority, first.dueDate, first.estimate, first.checklist.total], ['high', '2027-01-15', null, 2], 'ohne Schätzungen im Board bleibt die Schätzung weg');
+  assert.equal(b.columns[1].cards.find(c => c.title === 'Angebot prüfen').blocked, 'Wartet auf Rückmeldung');
+  DB.setBoardSettings(db, { swimlanesOn: false });
+  const lane = DB.importCards(db, [{ line: 2, title: 'mit Bahn', swimlane: 'Express' }]);
+  assert.deepEqual([lane.created, lane.swimlanes], [1, []], 'ausgeschaltete Bahnen werden nicht angelegt');
   db.close();
 });
 

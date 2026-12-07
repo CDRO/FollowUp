@@ -196,6 +196,12 @@
   const viewCtx = {
     get backend() { return backend; },
     act,
+    // Shift+Enter in «Karte hinzufügen»: anlegen und gleich öffnen, der Fokus in der Beschreibung
+    createAndOpen: (laneId, data, focus) => guard(async () => {
+      let created = null;
+      await act(async () => { created = await backend.createCard(laneId, data); }, focus);
+      if (created) await viewCtx.openCard(created, { describe: true });
+    }),
     // verschieben über eine Spaltengrenze: der Vertrag der Zielspalte gilt (Dialogs.moveCard fragt nach, wo etwas zu bestätigen ist)
     moveCard: (id, laneId, options) => act(() => Dialogs.moveCard(dialogCtx, id, laneId, options), { card: id }),
     editContract: (lane, parent) => guard(async () => {
@@ -204,8 +210,8 @@
     }),
     pickTemplate: () => guard(pickTemplate),
     editSwimlane: lane => guard(async () => { await Dialogs.swimlane(dialogCtx, lane, board); await refresh(); }),
-    openCard: card => guard(async () => {
-      const result = await Dialogs.card(dialogCtx, card, board);
+    openCard: (card, options) => guard(async () => {
+      const result = await Dialogs.card(dialogCtx, card, board, options);
       await refresh(result && result.split ? { card: result.split[0] } : result && !result.deleted ? { card: card.id } : undefined);
     }),
     deleteCard: card => guard(async () => {
@@ -451,6 +457,13 @@
     item('historyBtn', () => Dialogs.history(dialogCtx));
     item('printBtn', () => global.FollowUpPrint.print(board, { filter }));
     item('exportBtn', () => Dialogs.exportBoard(dialogCtx, board));
+    item('importCsvBtn', async () => {
+      const report = await Dialogs.importCsv(dialogCtx, board);
+      if (!report) return;
+      await refresh();
+      notify(t('Import: {neu}, {geaendert}.', { neu: tn('{n} neue Karte', '{n} neue Karten', report.created), geaendert: tn('{n} Karte geändert', '{n} Karten geändert', report.updated) })
+        + (report.errors.length ? ' ' + tn('{n} Zeile nicht übernommen.', '{n} Zeilen nicht übernommen.', report.errors.length) : ''), report.errors.length ? 'error' : undefined);
+    });
     item('settingsBtn', async () => { if (await Dialogs.settings(dialogCtx, board)) await refresh(); });
     item('createFileBtn', async () => { if (await shell.createFile()) notify(t('Das Board liegt jetzt in der Datei «{datei}».', { datei: shell.state().fileName })); });
     item('openFileBtn', openBoardFile);

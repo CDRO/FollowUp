@@ -153,6 +153,13 @@ Beschreibung, gezeichnet von `NoNotesMarkdown`) und ruft `window.print()`; `@med
 denselben Weg. `packages/core/export.js` macht aus dem Board Markdown und CSV (Strichpunkt, UTF-8 mit Marke, Datum `JJJJ-MM-TT`);
 die Hülle lädt den Text herunter (`downloadText`).
 
+Der **CSV-Import** geht den umgekehrten Weg: die Hülle liest die Datei (`readTextFile`), `FollowUpExport.fromCsv` macht daraus
+Zeilen (Überschriften wie im Export, deutsch oder in der Sprache der Oberfläche; Strichpunkt, Komma oder Tab), und das Backend
+übernimmt sie mit `importCards` – alles in einer Transaktion, jede Zeile als Sicherungspunkt (`transaction` innerhalb einer
+Transaktion), damit eine Zeile, die gegen eine Regel verstösst, allein wegfällt. `previewImport` tut dasselbe und nimmt alles
+zurück: daraus kommt die Vorschau. Die `ID` im Export ist der Anfang der Kennung des Boards und die Nummer der Karte; nur eine ID
+dieses Boards ändert eine bestehende Karte.
+
 ## KI-Agenten
 
 Der Werkzeugkatalog (`packages/agent/catalog.js`, [AGENTS.md](AGENTS.md)) beschreibt das Board als Werkzeuge und führt sie über

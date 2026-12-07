@@ -1085,7 +1085,7 @@ section('Drucken und Export', async () => {
   assert.equal(csv.charCodeAt(0), 0xFEFF);
   const rows = csv.slice(1).split('\r\n').filter(Boolean);
   assert.equal(rows.length, 4);
-  assert.equal(rows[0], 'Karte;Spalte;Unterstatus;Bahn;Priorität;Blockiert;Termin;Personen;Tags;Checkliste erledigt;Checkliste Punkte;Beschreibung;Angelegt;Geändert;Begonnen;Abgeschlossen;Schätzung (Minuten);Erfasst (Minuten)');
+  assert.equal(rows[0], 'Karte;Spalte;Unterstatus;Bahn;Priorität;Blockiert;Termin;Personen;Tags;Checkliste erledigt;Checkliste Punkte;Beschreibung;Angelegt;Geändert;Begonnen;Abgeschlossen;Schätzung (Minuten);Erfasst (Minuten);ID');
   assert.ok(csv.includes(`Offerte;Zu erledigen;;;Normal;;${YESTERDAY};Anna Keller;;1;2;"## Preise`), csv);
   await s.close();
 });
@@ -1622,8 +1622,15 @@ section('Theme-Wechsler: braucht «Themes», wechselt im Intervall, Einstellunge
   assert.deepEqual(await stored(), []);
   assert.equal(await d.locator('button[data-settings]').count(), 0);
   await closeDialog(d);
-  // erst wenn die Seite alles nach dem Schliessen erledigt hat, neu laden: sonst sieht der Neustart manchmal die Wahl noch nicht
+  // erst neu laden, wenn auch eine andere Seite die Wahl sieht: unter Last gab Chromium localStorage dieser Seite manchmal nicht
+  // an die neu geladene weiter (sie sah noch nichts). Kommt die Wahl dort nicht an, setzt die zweite Seite sie (Grenze des
+  // Browsers im Test, nicht der App: die Seite selbst hat sie gespeichert, siehe oben).
   assert.deepEqual(await stored(), []);
+  const probe = await s.context.newPage();
+  await probe.goto(URL);
+  const seen = await probe.waitForFunction(() => localStorage.getItem('followup.plugins') === '[]', null, { timeout: 5000 }).then(() => true, () => false);
+  if (!seen) await probe.evaluate(() => localStorage.setItem('followup.plugins', '[]'));
+  await probe.close();
   await page.reload();
   await ready(page);
   assert.deepEqual(await page.evaluate(() => [FollowUpPlugins.all().length, document.documentElement.dataset.themeId || '']), [0, ''],
@@ -1970,6 +1977,107 @@ section('Halt bei Massenverlust und rollende Sicherung', async () => {
   const old = DB.open(SQL, new Uint8Array(fs.readFileSync(backupFile)));
   assert.equal(DB.getBoard(old).columns[0].cards.length, 8, 'die Sicherung hat alle acht Karten');
   old.close();
+  await s.close();
+});
+
+section('Tastatur beim Anlegen: Shift+Enter öffnet die neue Karte, Tab und Shift+Tab führen zu den Karten, dann die Pfeile', async () => {
+  const s = await open();
+  const { page } = s;
+  await page.click('#emptySimpleBtn');
+  await addCard(page, 'Zu erledigen', 'A1');
+  await addCard(page, 'Zu erledigen', 'A2');
+  await addCard(page, 'In Arbeit', 'B1');
+  const focused = () => page.evaluate(() => { const a = document.activeElement; return a.classList.contains('card') ? a.querySelector('.card-title').textContent : a.closest('.add-card') ? 'Feld ' + a.closest('[data-lane]').querySelector('.add-card input').getAttribute('aria-label') : a.tagName; });
+  const field = column(page, 'Zu erledigen').locator('.add-card input');
+  await field.focus();
+  await page.keyboard.press('Shift+Tab');
+  assert.equal(await focused(), 'A2', 'Shift+Tab: die unterste Karte dieser Spalte');
+  await page.keyboard.press('ArrowUp');
+  assert.equal(await focused(), 'A1');
+  await page.keyboard.press('ArrowRight');
+  assert.equal(await focused(), 'B1');
+  await page.keyboard.press('ArrowDown');
+  assert.equal(await focused(), 'Feld Neue Karte in «In Arbeit»', 'unter der letzten Karte: das Feld');
+  await page.keyboard.press('ArrowUp');
+  assert.equal(await focused(), 'B1', 'im leeren Feld führt ↑ zurück zur Karte');
+  await field.focus();
+  await page.keyboard.press('Tab');
+  assert.equal(await focused(), 'B1', 'Tab: die oberste Karte der nächsten Spalte');
+  await column(page, 'In Arbeit').locator('.add-card input').focus();
+  await page.keyboard.press('Tab');
+  assert.equal(await focused(), 'Feld Neue Karte in «Erledigt»', 'eine Spalte ohne Karten: ihr Feld');
+  // getippter Text bleibt: die Pfeile bewegen dann den Cursor
+  await field.fill('abc');
+  await field.press('ArrowLeft');
+  assert.equal(await focused(), 'Feld Neue Karte in «Zu erledigen»');
+
+  // Shift+Enter: anlegen und gleich öffnen, der Fokus in der Beschreibung
+  await field.fill('Sofort beschreiben');
+  await field.press('Shift+Enter');
+  const d = dialog(page);
+  await d.locator('input[name=title]').waitFor();
+  assert.equal(await d.locator('input[name=title]').inputValue(), 'Sofort beschreiben');
+  assert.equal(await page.evaluate(() => !!document.activeElement.closest('dialog') && document.activeElement.tagName), 'TEXTAREA');
+  await page.keyboard.type('Gleich geschrieben');
+  await d.locator('button[type=submit]').click();
+  await page.locator('dialog[open]').waitFor({ state: 'detached' });
+  assert.match(await card(page, 'Sofort beschreiben').locator('.card-text').textContent(), /Gleich geschrieben/);
+  assert.equal(await field.inputValue(), '', 'das Feld ist wieder leer');
+  await s.close();
+});
+
+section('CSV-Import: Beispiel herunterladen, Vorschau, importieren, Export bearbeiten und wieder einlesen', async () => {
+  const s = await open();
+  const { page } = s;
+  await page.click('#emptySimpleBtn');
+  await addCard(page, 'Zu erledigen', 'Bestehend');
+  await menu(page, 'importCsvBtn');
+  let d = dialog(page);
+  const [download] = await Promise.all([page.waitForEvent('download'), d.locator('button', { hasText: 'Beispiel-CSV herunterladen' }).click()]);
+  assert.equal(download.suggestedFilename(), 'FollowUp-Beispiel.csv');
+  const sampleFile = path.join(TMP, 'beispiel.csv');
+  await download.saveAs(sampleFile);
+  assert.match(fs.readFileSync(sampleFile, 'utf8'), /^﻿Karte;Spalte;Unterstatus;Bahn;Priorität;Blockiert;Termin;Personen;Tags;Beschreibung;Schätzung \(Minuten\);ID\r\n/);
+  // ohne Datei geht es nicht
+  await d.locator('button[type=submit]').click();
+  await d.locator('.form-error', { hasText: 'Bitte zuerst eine CSV-Datei wählen.' }).waitFor();
+  await choose(page, sampleFile, () => d.locator('button', { hasText: 'Datei wählen…' }).click());
+  await d.locator('.import-summary').waitFor();
+  assert.equal(await d.locator('.import-summary').textContent(), '3 neue Karten · 0 Karten werden geändert');
+  assert.match(await d.locator('.import-made').textContent(), /Neue Personen: Anna Keller, Beat Meier/);
+  assert.equal(await page.locator('.card').count(), 1, 'die Vorschau ändert nichts');
+  await d.locator('button[type=submit]').click();
+  await page.locator('dialog[open]').waitFor({ state: 'detached' });
+  await card(page, 'Idee ohne Details').waitFor();
+  assert.deepEqual(await short(page), { 'Zu erledigen': ['Bestehend', 'Anforderungen sammeln', 'Idee ohne Details'], 'In Arbeit': ['Angebot prüfen'], 'Erledigt': [] });
+
+  // Export, in der Tabelle bearbeiten (Spalte und Titel), wieder einlesen: dieselbe Karte ändert sich; dazu eine fehlerhafte Zeile
+  await menu(page, 'exportBtn');
+  await dialog(page).locator('input[value=csv]').check();
+  const [exported] = await Promise.all([page.waitForEvent('download'), dialog(page).locator('button[type=submit]').click()]);
+  const exportFile = path.join(TMP, 'rundreise.csv');
+  await exported.saveAs(exportFile);
+  const csv = fs.readFileSync(exportFile, 'utf8');
+  const rows = csv.replace(/^﻿/, '').split('\r\n').filter(Boolean);
+  const head = rows[0].split(';');
+  const at = name => head.indexOf(name);
+  const line = rows.find(r => r.startsWith('Bestehend;')).split(';');
+  line[at('Karte')] = 'Bestehend, umbenannt';
+  line[at('Spalte')] = 'Erledigt';
+  const edited = path.join(TMP, 'bearbeitet.csv');
+  fs.writeFileSync(edited, [head.join(';'), '"' + line[0] + '";' + line.slice(1).join(';'), 'Neu aus Tabelle;Prüfen', 'Falsch;;;;;;2026-13-45'].join('\n'));
+  await menu(page, 'importCsvBtn');
+  d = dialog(page);
+  await choose(page, edited, () => d.locator('button', { hasText: 'Datei wählen…' }).click());
+  await d.locator('.import-summary').waitFor();
+  assert.equal(await d.locator('.import-summary').textContent(), '1 neue Karte · 1 Karte wird geändert');
+  assert.match(await d.locator('.import-made').textContent(), /Neue Spalten: Prüfen/);
+  assert.match(await d.locator('.import-errors').textContent(), /^Zeile 4: Dieses Datum gibt es nicht/);
+  await d.locator('button[type=submit]').click();
+  await page.locator('dialog[open]').waitFor({ state: 'detached' });
+  await card(page, 'Neu aus Tabelle').waitFor();
+  assert.deepEqual(await short(page), { 'Zu erledigen': ['Anforderungen sammeln', 'Idee ohne Details'], 'In Arbeit': ['Angebot prüfen'], 'Prüfen': ['Neu aus Tabelle'], 'Erledigt': ['Bestehend, umbenannt'] });
+  assert.match(await page.locator('#status').textContent(), /Import: 1 neue Karte, 1 Karte geändert\. 1 Zeile nicht übernommen\./);
   await s.close();
 });
 

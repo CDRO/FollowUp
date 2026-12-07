@@ -29,6 +29,8 @@
     'listHistory',
     // Struktur (Spalten ohne Karten)
     'getStructure', 'applyStructure', 'setBacklogColumn',
+    // Import aus einer Tabelle
+    'importCards', 'previewImport',
   ];
 
   /** Methoden, die Daten ändern: danach meldet das Backend eine Änderung, damit die Hülle speichert. */
@@ -37,7 +39,7 @@
     'createPerson', 'updatePerson', 'deletePerson', 'createSwimlane', 'updateSwimlane', 'setSwimlaneContract', 'moveSwimlane', 'deleteSwimlane',
     'setBoardSettings', 'sortColumnByPriority', 'createTag', 'updateTag', 'moveTag', 'deleteTag',
     'createCard', 'updateCard', 'moveCard', 'deleteCard', 'applyStructure',
-    'splitCard', 'addComment', 'deleteComment', 'setBacklogColumn',
+    'splitCard', 'addComment', 'deleteComment', 'setBacklogColumn', 'importCards',
   ]);
 
   const ERRORS = {
@@ -94,6 +96,10 @@
     TIME_FUTURE: N_('Arbeit lässt sich nicht für ein Datum in der Zukunft erfassen ({datum}).'),
     TIME_NEGATIVE: N_('So viel lässt sich nicht abziehen: erfasst sind {erfasst}.'),
     SPLIT_COUNT: N_('Eine Karte lässt sich in 2 bis {max} Karten teilen.'),
+    IMPORT_TOO_MANY: N_('Höchstens {n} Zeilen auf einmal. Bitte die Datei aufteilen.'),
+    IMPORT_NO_COLUMN: N_('Das Board hat noch keine Spalte. Bitte in der Tabelle eine Spalte angeben.'),
+    CSV_EMPTY: N_('Die Datei ist leer.'),
+    CSV_NO_TITLE: N_('Die erste Zeile braucht eine Spalte «{spalte}» mit dem Titel der Karte.'),
     BACKLOG_DONE: N_('Die Spalte «{spalte}» ist eine Erledigt-Spalte und kann nicht die Ideensammlung sein.'),
     MAPPING_INCOMPLETE: N_('Bitte für die Spalte «{spalte}» wählen, in welche neue Spalte ihre Karten kommen.'),
   };

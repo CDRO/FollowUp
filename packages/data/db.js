@@ -170,15 +170,22 @@
   }
   function lastId(db) { return scalar(db, 'SELECT last_insert_rowid() AS id'); }
 
-  /** Alles oder nichts. */
+  /** Alles oder nichts. Innerhalb einer laufenden Transaktion (etwa beim Import) gilt es als Sicherungspunkt: misslingt der
+   *  innere Teil, wird nur er zurückgenommen, und der Fehler geht an den äusseren. */
+  const depth = new WeakMap();
   function transaction(db, fn) {
-    db.run('BEGIN');
+    const level = depth.get(db) || 0;
+    const name = `sp${level}`;
+    db.run(level ? `SAVEPOINT ${name}` : 'BEGIN');
+    depth.set(db, level + 1);
     try {
       const result = fn();
-      db.run('COMMIT');
+      depth.set(db, level);
+      db.run(level ? `RELEASE ${name}` : 'COMMIT');
       return result;
     } catch (e) {
-      try { db.run('ROLLBACK'); } catch (e2) { /* schon zurückgerollt */ }
+      depth.set(db, level);
+      try { db.run(level ? `ROLLBACK TO ${name}` : 'ROLLBACK'); if (level) db.run(`RELEASE ${name}`); } catch (e2) { /* schon zurückgerollt */ }
       throw e;
     }
   }
@@ -1458,6 +1465,120 @@
     });
   }
 
+  // ---------- Import aus einer Tabelle (CSV) ----------
+
+  const IMPORT_MAX = 2000;
+  const DRY_RUN = {};
+
+  /** Karten aus einer Tabelle: rows = [{ line, id (Karte dieses Boards oder null), title, column, sub, swimlane, priority,
+   *  blocked, dueDate, people: [Name…], tags: [Name…], description, estimate (Minuten) }]. Ein fehlendes Feld (undefined) bleibt
+   *  bei einer bestehenden Karte, wie es ist. Mit id: die Karte wird geändert und, wenn Spalte, Unterstatus oder Bahn anders sind,
+   *  verschoben – mit allen Regeln (Limiten, Verträge). Ohne id: eine neue Karte zuunterst. Fehlende Spalten (vor den
+   *  Erledigt-Spalten), Personen, Tags und Bahnen werden angelegt; ein fehlender Unterstatus wird der erste. Eine Zeile, die gegen eine
+   *  Regel verstösst, bleibt weg und steht in errors; der Rest gilt. Bahnen gelten nur, wenn sie eingeschaltet sind, Schätzungen nur,
+   *  wenn das Board sie führt. Ergibt { created, updated, unchanged, columns, people, tags, swimlanes (je die neuen Namen), errors:
+   *  [{ line, code, params }] }. options.dryRun: nur ausprobieren, nichts bleibt (previewImport). Nur Menschen. */
+  function importCards(db, rows, options) {
+    humansOnly('import cards');
+    const list = Array.isArray(rows) ? rows : [];
+    if (list.length > IMPORT_MAX) throw fail('IMPORT_TOO_MANY', { n: IMPORT_MAX });
+    const report = { created: 0, updated: 0, unchanged: 0, columns: [], people: [], tags: [], swimlanes: [], errors: [] };
+    const dry = !!(options && options.dryRun);
+    const key = v => String(v == null ? '' : v).trim().toLocaleLowerCase();
+    try {
+      transaction(db, () => {
+        const set = settings(db);
+        const historyCount = () => scalar(db, 'SELECT COUNT(*) AS n FROM history');
+        const findOrMake = (kind, name) => {
+          const table = { people: 'people', tags: 'tags', swimlanes: 'swimlanes' }[kind];
+          const hit = selectAll(db, `SELECT id, name FROM ${table}`).find(r => key(r.name) === key(name));
+          if (hit) return hit.id;
+          const made = kind === 'people' ? createPerson(db, { name }) : kind === 'tags' ? createTag(db, { name }) : createSwimlane(db, { name });
+          report[kind].push(made.name);
+          return made.id;
+        };
+        const column = name => {
+          const hit = topRows(db).find(r => key(r.name) === key(name));
+          if (hit) return hit;
+          const made = createColumn(db, { name });
+          const firstDone = topRows(db).findIndex(r => r.is_done);
+          if (firstDone >= 0 && firstDone < topRows(db).length - 1) moveColumn(db, made.id, firstDone);
+          report.columns.push(made.name);
+          return columnRow(db, made.id);
+        };
+        const leaf = (top, subName) => {
+          const subs = subRows(db, top.id);
+          if (!subs.length) return top.id;
+          const hit = subName ? subs.find(r => key(r.name) === key(subName)) : null;
+          return (hit || subs[0]).id;
+        };
+        for (const raw of list) {
+          const r = raw || {};
+          const line = Number(r.line) || null;
+          const before = historyCount();
+          try {
+            transaction(db, () => {
+              const has = f => r[f] !== undefined;
+              const existing = r.id != null ? selectOne(db, 'SELECT id, column_id, swimlane_id FROM cards WHERE id = ?', [Number(r.id)]) : null;
+              const fields = {};
+              if (has('title')) fields.title = r.title;
+              if (has('description')) fields.description = r.description;
+              if (has('dueDate')) fields.dueDate = r.dueDate || null;
+              if (has('priority')) fields.priority = r.priority || R.PRIORITY_DEFAULT;
+              if (has('blocked')) fields.blocked = r.blocked;
+              if (has('people')) fields.people = (r.people || []).map(n => findOrMake('people', n));
+              if (has('tags')) fields.tags = (r.tags || []).map(n => findOrMake('tags', n));
+              const useLane = set.swimlanesOn && has('swimlane');
+              if (useLane) fields.swimlaneId = r.swimlane ? findOrMake('swimlanes', r.swimlane) : null;
+              const estimate = set.estimates && has('estimate') ? (r.estimate == null || r.estimate === '' ? null : `${r.estimate}m`) : undefined;
+              let target = null;
+              if (r.column) target = leaf(column(r.column), r.sub);
+              else if (existing && r.sub) { const top = columnRow(db, existing.column_id); target = leaf(top.parent_id == null ? top : columnRow(db, top.parent_id), r.sub); }
+              if (existing) {
+                const patch = Object.assign({}, fields);
+                delete patch.swimlaneId; // die Bahn wechselt mit dem Verschieben, nach den Regeln des Verschiebens
+                if (estimate !== undefined) patch.estimate = estimate;
+                updateCard(db, existing.id, patch);
+                const laneTo = useLane ? fields.swimlaneId : laneOf(existing.swimlane_id);
+                if ((target != null && target !== existing.column_id) || laneTo !== laneOf(existing.swimlane_id)) {
+                  moveCard(db, existing.id, target != null ? target : existing.column_id, null, { swimlaneId: laneTo });
+                }
+                if (historyCount() !== before) report.updated++; else report.unchanged++;
+              } else {
+                if (target == null) {
+                  const start = backlogId(db) || (topRows(db)[0] || {}).id;
+                  if (start == null) throw fail('IMPORT_NO_COLUMN');
+                  target = leaf(columnRow(db, start), null);
+                }
+                const card = createCard(db, target, fields);
+                if (estimate) updateCard(db, card.id, { estimate });
+                report.created++;
+              }
+            });
+          } catch (e) {
+            if (!e || !e.code) throw e;
+            // was diese Zeile angelegt hätte, ist zurückgenommen
+            report.errors.push({ line, code: e.code, params: e.params || null });
+          }
+        }
+        // was nur eine misslungene Zeile anlegte, ist mit ihr zurückgenommen: die Listen nennen, was es jetzt gibt
+        const now = {
+          columns: new Set(topRows(db).map(x => x.name)), people: new Set(selectAll(db, 'SELECT name FROM people').map(x => x.name)),
+          tags: new Set(selectAll(db, 'SELECT name FROM tags').map(x => x.name)), swimlanes: new Set(selectAll(db, 'SELECT name FROM swimlanes').map(x => x.name)),
+        };
+        for (const k of Object.keys(now)) report[k] = [...new Set(report[k])].filter(n => now[k].has(n));
+        if (report.created || report.updated) log(db, 'board.import', null, { created: report.created, updated: report.updated, errors: report.errors.length });
+        if (dry) throw DRY_RUN;
+      });
+    } catch (e) {
+      if (e !== DRY_RUN) throw e;
+    }
+    return report;
+  }
+
+  /** Was importCards mit diesen Zeilen täte, ohne etwas zu ändern. */
+  function previewImport(db, rows) { return importCards(db, rows, { dryRun: true }); }
+
   /** Die Struktur dieses Boards: Name, Umgang mit WIP-Limiten, Spalten in ihrer Reihenfolge mit ihren Unterstatus. Keine Karten. */
   function getStructure(db) {
     return {
@@ -1529,6 +1650,6 @@
     createColumn, updateColumn, moveColumn, deleteColumn, splitColumn, unsplitColumn, setContract,
     createCard, updateCard, moveCard, deleteCard, checkMove, sortColumnByPriority, setBoardSettings,
     createPerson, updatePerson, deletePerson, createTag, updateTag, moveTag, deleteTag, createSwimlane, updateSwimlane, setSwimlaneContract, moveSwimlane, deleteSwimlane, listHistory,
-    getStructure, applyStructure, setBacklogColumn, addComment, listComments, deleteComment, splitCard,
+    getStructure, applyStructure, setBacklogColumn, importCards, previewImport, addComment, listComments, deleteComment, splitCard,
   };
 })(typeof window !== 'undefined' ? window : globalThis);

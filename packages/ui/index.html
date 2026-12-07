@@ -55,6 +55,7 @@
             <div class="sep" role="separator"></div>
             <button type="button" id="printBtn" role="menuitem"><svg class="mi" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 6V2.5h7V6 M4.5 11.5h-2V6h11v5.5h-2 M4.5 9.5h7v4h-7z"/></svg>Drucken…<span class="key" data-i18n-skip>Ctrl+P</span></button>
             <button type="button" id="exportBtn" role="menuitem"><svg class="mi" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 1.5h5l3 3v10H4z M9 1.5v3h3 M6 8h4 M6 10.5h4"/></svg>Exportieren…</button>
+            <button type="button" id="importCsvBtn" role="menuitem"><svg class="mi" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 1.5h5l3 3v10H4z M9 1.5v3h3 M8 6.5v5 M6 9.5l2 2 2-2"/></svg>CSV importieren…</button>
           </div>
         </div>
         <div class="menu">
@@ -147,6 +148,8 @@
         <dt><kbd>N</kbd></dt><dd>Neue Karte in der ersten Spalte</dd>
         <dt><kbd>/</kbd></dt><dd>Karten suchen</dd>
         <dt><kbd>Ctrl</kbd> + <kbd>P</kbd></dt><dd>Board drucken</dd>
+        <dt><kbd>Shift</kbd> + <kbd>Enter</kbd></dt><dd>Im Feld «Karte hinzufügen»: die Karte anlegen und gleich öffnen, um sie zu beschreiben</dd>
+        <dt><kbd>Shift</kbd> + <kbd>Tab</kbd>, <kbd>Tab</kbd></dt><dd>Aus dem Feld «Karte hinzufügen» zur untersten Karte der Spalte, oder zur obersten der nächsten Spalte</dd>
         <dt><kbd>Enter</kbd></dt><dd>Die gewählte Karte öffnen</dd>
         <dt><kbd>←</kbd> <kbd>→</kbd> <kbd>↑</kbd> <kbd>↓</kbd></dt><dd>Zur nächsten Karte wechseln</dd>
         <dt><kbd>Alt</kbd> + <kbd>←</kbd> <kbd>→</kbd></dt><dd>Die Karte in die Spalte daneben verschieben</dd>
@@ -196,6 +199,7 @@
 
       <h3>Verlauf, Drucken, Export</h3>
       <p>«Board ▾ › Verlauf…» zeigt, was sich auf dem Board geändert hat; der Verlauf einer einzelnen Karte steht in ihrem Dialog. «Dein Name» in den Board-Einstellungen steht neben deinen Änderungen. «Drucken…» druckt die Karten nach Spalten, wahlweise mit Beschreibungen, so wie der Filter sie zeigt. «Exportieren…» gibt das Board als Markdown-Dokument oder als Tabelle (CSV).</p>
+      <p>«Datei ▾ › CSV importieren…» übernimmt Karten aus einer Tabelle: Überschriften wie im CSV-Export (eine Beispiel-CSV gibt es im Dialog). Eine Zeile mit der ID einer Karte dieses Boards ändert diese Karte, auch ihre Spalte; jede andere Zeile wird eine neue Karte. Fehlende Spalten, Personen, Tags und Bahnen werden angelegt. Die Vorschau zeigt vorher, was geschieht und welche Zeilen nicht gehen (etwa wegen einer Limite oder eines Vertrags).</p>
 
       <h3>Verträge zum Übergang</h3>
       <p>Ein Vertrag hält fest, was eine Karte erfüllen muss, um in eine Spalte oder einen Unterstatus zu kommen (Definition of Ready, Definition of Done): Menü <kbd>⋯</kbd>, «Vertrag…». FollowUp prüft selbst, ob die Karte eine Beschreibung hat, eine Checkliste hat und ob alle Punkte der Checkliste erledigt sind. Weitere Punkte schreibst du frei; wer eine Karte in die Spalte schiebt, bestätigt jeden davon.</p>
