@@ -1,6 +1,6 @@
 {
   "name": "followup",
-  "version": "0.11.0",
+  "version": "0.12.0",
   "private": true,
   "description": "Kanban-Boards als Datei im Browser: eine Seite, eine SQLite-Datei je Board (sql.js). Kein Server, keine Installation.",
   "license": "SEE LICENSE IN LICENSE",

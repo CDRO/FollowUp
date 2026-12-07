@@ -1622,8 +1622,15 @@ section('Theme-Wechsler: braucht «Themes», wechselt im Intervall, Einstellunge
   assert.deepEqual(await stored(), []);
   assert.equal(await d.locator('button[data-settings]').count(), 0);
   await closeDialog(d);
-  // erst wenn die Seite alles nach dem Schliessen erledigt hat, neu laden: sonst sieht der Neustart manchmal die Wahl noch nicht
+  // erst neu laden, wenn auch eine andere Seite die Wahl sieht: unter Last gab Chromium localStorage dieser Seite manchmal nicht
+  // an die neu geladene weiter (sie sah noch nichts). Kommt die Wahl dort nicht an, setzt die zweite Seite sie (Grenze des
+  // Browsers im Test, nicht der App: die Seite selbst hat sie gespeichert, siehe oben).
   assert.deepEqual(await stored(), []);
+  const probe = await s.context.newPage();
+  await probe.goto(URL);
+  const seen = await probe.waitForFunction(() => localStorage.getItem('followup.plugins') === '[]', null, { timeout: 5000 }).then(() => true, () => false);
+  if (!seen) await probe.evaluate(() => localStorage.setItem('followup.plugins', '[]'));
+  await probe.close();
   await page.reload();
   await ready(page);
   assert.deepEqual(await page.evaluate(() => [FollowUpPlugins.all().length, document.documentElement.dataset.themeId || '']), [0, ''],

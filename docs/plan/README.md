@@ -52,7 +52,7 @@ splitting a card in 2 or N; reminders of due cards per browser; key figures prep
 **v0.11.0** (2026-12-02): «Das bin ich» in the board settings – pick which person of the board you are (per
 browser and board); reminders from that board then come only for your cards and cards without a person (D93).
 
-**Unreleased** (on the branch): CSV import with preview and sample (D94); Shift+Enter opens a new card, Tab/Shift+Tab from the
+**v0.12.0** (2026-12-07): CSV import with preview and sample (D94); Shift+Enter opens a new card, Tab/Shift+Tab from the
 add field to the cards (D95).
 
 ## Next packages (from the project description, in the proposed order)
