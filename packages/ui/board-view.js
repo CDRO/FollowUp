@@ -369,6 +369,7 @@
     const mark = D.PRIORITY_MARKS[card.priority];
     const tags = (card.tags || []).map(id => state.tags.get(id)).filter(Boolean);
     const meta = [
+      card.key ? el('span', { class: 'card-key', title: t('Schlüssel der Karte'), text: card.key }) : null,
       card.blocked != null ? el('span', { class: 'card-blocked', title: card.blocked ? t('Blockiert: {grund}', { grund: card.blocked }) : t('Blockiert'), text: card.blocked ? t('Blockiert: {grund}', { grund: card.blocked }) : t('Blockiert') }) : null,
       card.checklist.total ? el('span', { class: 'card-checklist', 'data-done': String(card.checklist.done === card.checklist.total),
         title: t('Checkliste: {erledigt} von {alle} erledigt', { erledigt: card.checklist.done, alle: card.checklist.total }),

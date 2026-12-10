@@ -2081,6 +2081,44 @@ section('CSV-Import: Beispiel herunterladen, Vorschau, importieren, Export bearb
   await s.close();
 });
 
+section('Schlüssel der Karten: auf der Karte, im Dialog, Link öffnet die Karte, Kürzel in den Einstellungen', async () => {
+  const s = await open();
+  const { page } = s;
+  await page.click('#emptySimpleBtn');
+  await menu(page, 'settingsBtn');
+  let d = dialog(page);
+  assert.equal(await d.locator('input[name=cardPrefix]').inputValue(), 'K', 'ein Board ohne Namen: «K»');
+  await d.locator('input[name=cardPrefix]').fill('fu');
+  await d.locator('button[type=submit]').click();
+  await page.locator('dialog[open]').waitFor({ state: 'detached' });
+  await addCard(page, 'Zu erledigen', 'Erste');
+  await addCard(page, 'Zu erledigen', 'Zweite');
+  const key = await card(page, 'Zweite').locator('.card-key').textContent();
+  assert.match(key, /^FU-\d+$/);
+  await card(page, 'Zweite').click();
+  d = dialog(page);
+  assert.equal(await d.locator('h2').textContent(), `Karte ${key}`);
+  assert.equal(await d.locator('.card-key-value').textContent(), key);
+  await s.context.grantPermissions(['clipboard-read', 'clipboard-write']).catch(() => {});
+  await d.locator('button[name=copyLink]').click();
+  await d.locator('.card-link-state').filter({ hasText: /\S/ }).waitFor();
+  const link = await page.evaluate(() => navigator.clipboard.readText().catch(() => '')) || await d.locator('.card-link-state').textContent();
+  assert.match(link, new RegExp(`#b=[^&]+&card=${key}$`));
+  await d.locator('button', { hasText: 'Abbrechen' }).click();
+  await saved(page);
+  // der Link in einem neuen Tab öffnet die Karte; ein Schlüssel, den es nicht gibt, meldet sich
+  const other = await s.context.newPage();
+  await other.goto(link);
+  await ready(other);
+  await other.locator('dialog[open] h2', { hasText: `Karte ${key}` }).waitFor();
+  assert.equal(await other.locator('dialog[open] input[name=title]').inputValue(), 'Zweite');
+  await other.locator('dialog[open] button', { hasText: 'Abbrechen' }).click();
+  await other.evaluate(() => { location.hash = '#card=FU-999'; });
+  await other.locator('#status', { hasText: 'Die Karte «FU-999» gibt es in diesem Board nicht.' }).waitFor();
+  await other.close();
+  await s.close();
+});
+
 section('Tastatur: Alt+Zahl wechselt das Board', async () => {
   const s = await open();
   const { page } = s;

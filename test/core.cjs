@@ -1165,7 +1165,7 @@ section('Prioritäten, Blockiert, Farben und Alter von Karten', () => {
     assert.ok(DB.getBoard(db).columns[1].cards.every(c => !c.aging));
 
     // Einstellungen des Boards und Farben von Spalten
-    assert.deepEqual(DB.setBoardSettings(db, { accent: 'teal', cardColors: 'priority', personWip: '2' }), { accent: 'teal', cardColors: 'priority', personWip: 2, agingDays: null, swimlanesOn: true, timeTracking: false, estimates: false });
+    assert.deepEqual(DB.setBoardSettings(db, { accent: 'teal', cardColors: 'priority', personWip: '2' }), { accent: 'teal', cardColors: 'priority', personWip: 2, agingDays: null, swimlanesOn: true, timeTracking: false, estimates: false, cardPrefix: 'MUS' });
     throwsCode(() => DB.setBoardSettings(db, { cardColors: 'bunt' }), 'INVALID_COLOR');
     throwsCode(() => DB.setBoardSettings(db, { accent: 'rosa' }), 'INVALID_COLOR');
     throwsCode(() => DB.setBoardSettings(db, { personWip: 0 }), 'INVALID_NUMBER');
@@ -1970,6 +1970,36 @@ section('Eine Karte teilen: Schätzung verteilt, Arbeit und Kommentare bleiben',
   assert.deepEqual([o.backlog_lane_id, o.logs_work, o.estimates], [backlog.id, true, true]);
   const split = await catalog.call('split_card', { card_id: r.cards[2].id, titles: ['Teil 3a', 'Teil 3b'] });
   assert.equal(split.isError, true, 'in Doing gilt jetzt ein Vertrag');
+  db.close();
+});
+
+// ---------- Schlüssel der Karten ----------
+
+section('Schlüssel der Karten: Kürzel und Nummer, ändern, Links über die Nummer', () => {
+  assert.deepEqual(['Follow Up', 'Projekt Alpha Beta Gamma Delta', 'Marketing', 'Über 2 Ämter', '', '!!'].map(R.prefixFromName), ['FU', 'PABG', 'MAR', 'UA', 'K', 'K']);
+  assert.equal(R.cleanPrefix(' fu2 '), 'FU2');
+  for (const bad of ['', '2FU', 'F-U', 'ABCDEFG', 'Ä']) throwsCode(() => R.cleanPrefix(bad), 'INVALID_PREFIX');
+  assert.deepEqual(['FU-12', 'fu-12', '#12', '12', ' XY-7 ', 'FU-', 'FU-12a', 'ABCDEFG-1'].map(R.cardNumber), [12, 12, 12, 12, 7, null, null, null]);
+
+  const db = DB.create(SQL, { name: 'Follow Up' });
+  const col = DB.createColumn(db, { name: 'Offen' });
+  const a = DB.createCard(db, col.id, { title: 'a' });
+  const b = DB.createCard(db, col.id, { title: 'b' });
+  assert.deepEqual([a.key, b.key, DB.getBoard(db).cardPrefix], [`FU-${a.id}`, `FU-${b.id}`, 'FU']);
+  // gelöscht: die Nummer kommt nicht wieder
+  DB.deleteCard(db, b.id);
+  const c = DB.createCard(db, col.id, { title: 'c' });
+  assert.ok(c.id > b.id, 'eine Nummer wird nie zweimal vergeben');
+  // umbenennen ändert das Kürzel nicht; setzen schon, mit Verlauf
+  DB.setBoardName(db, 'Ganz anders');
+  assert.equal(DB.getBoard(db).cardPrefix, 'FU');
+  DB.setBoardSettings(db, { cardPrefix: 'ops' });
+  assert.equal(DB.getBoard(db).columns[0].cards[0].key, `OPS-${a.id}`);
+  assert.deepEqual(DB.listHistory(db).filter(h => h.action === 'board.prefix').map(h => h.data), [{ from: 'FU', to: 'OPS' }]);
+  throwsCode(() => DB.setBoardSettings(db, { cardPrefix: '1x' }), 'INVALID_PREFIX');
+  // eine ältere Datei ohne Kürzel leitet es aus dem Namen ab
+  db.run("DELETE FROM meta WHERE key = 'card_prefix'");
+  assert.equal(DB.getBoard(db).cardPrefix, 'GA');
   db.close();
 });
 

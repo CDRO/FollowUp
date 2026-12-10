@@ -461,8 +461,17 @@
       }
       return saved;
     }
+    // Schlüssel der Karte und ein Link auf sie (die Ausprägung baut ihn: ctx.cardLink; eingebettet etwa die Seite des Gastgebers)
+    const linkState = el('span', { class: 'hint card-link-state', 'aria-live': 'polite' });
+    const link = c.key && ctx.cardLink ? ctx.cardLink(c) : null;
+    const keyRow = c.key ? el('p', { class: 'card-key-row' },
+      el('span', { class: 'card-key-label', text: t('Schlüssel') }), el('code', { class: 'card-key-value', text: c.key }),
+      link ? el('button', { type: 'button', class: 'small', name: 'copyLink', text: t('Link kopieren'), on: { click: async () => {
+        try { await global.navigator.clipboard.writeText(link); linkState.textContent = t('Link kopiert.'); }
+        catch (e) { linkState.textContent = link; }
+      } } }) : null, linkState) : null;
     const dialogDone = UI.dialog({
-      title: t('Karte'),
+      title: c.key ? t('Karte {schluessel}', { schluessel: c.key }) : t('Karte'),
       wide: true,
       className: 'card-dialog',
       isDirty: () => !!ed && (ed.get() !== c.description || title.value !== c.title || (due.value || null) !== c.dueDate || !same(chosenPeople(), c.people) || !same(chosenTags(), c.tags || [])
@@ -471,6 +480,7 @@
         || (!!swimlane && (swimlane.value === '' ? null : Number(swimlane.value)) !== c.swimlaneId)),
       onClose: () => { if (ed) ed.destroy(); },
       body: [
+        keyRow,
         el('div', { class: 'card-fields' }, UI.field(t('Titel'), title), UI.field(t('Spalte'), columnSelect)),
         cardGrid(
           [peopleField, tagField,
@@ -598,6 +608,8 @@
     'card.estimate': d => t('Schätzung geändert von {von} auf {nach}', { von: d.from != null ? R.formatDuration(d.from) : t('keine'), nach: d.to != null ? R.formatDuration(d.to) : t('keine') }),
     'card.split': d => tn('geteilt in {n} Karte', 'geteilt in {n} Karten', (d.parts || []).length),
     'board.backlog': d => t('Ideensammlung ist jetzt «{spalte}»', { spalte: d.name }),
+    'board.prefix': d => t('Kürzel der Karten: «{alt}» → «{neu}»', { alt: d.from, neu: d.to }),
+    'board.import': d => t('Aus CSV importiert: {neu} neu, {geaendert} geändert', { neu: d.created, geaendert: d.updated }),
     'card.delete': d => t('gelöscht aus «{spalte}»', { spalte: d.column }),
     'column.create': d => t('Spalte «{spalte}» angelegt', { spalte: d.name }),
     'column.rename': d => t('Spalte «{von}» umbenannt in «{nach}»', { von: d.from, nach: d.to }),
@@ -860,13 +872,15 @@
     const backlog = el('select', { name: 'backlog' }, board.columns.filter(col => !col.isDone).map(col => el('option', { value: col.id, text: col.name, selected: col.id === board.backlogColumn })));
     const timeTracking = el('input', { type: 'checkbox', name: 'timeTracking', checked: !!board.timeTracking });
     const estimates = el('input', { type: 'checkbox', name: 'estimates', checked: !!board.estimates });
+    const prefix = el('input', { type: 'text', name: 'cardPrefix', maxlength: 6, value: board.cardPrefix || '', autocomplete: 'off', spellcheck: 'false', class: 'prefix-input' });
     const personWip = count('personWip', board.personWip, 99);
     const agingDays = count('agingDays', board.agingDays, 365);
     return UI.dialog({
       title: t('Board-Einstellungen'),
       wide: true,
       body: [
-        UI.field(t('Name des Boards'), name),
+        el('div', { class: 'card-fields' }, UI.field(t('Name des Boards'), name),
+          UI.field(t('Kürzel der Karten'), prefix, t('Vor der Nummer jeder Karte, etwa «{schluessel}». Links finden die Karte auch nach einer Änderung.', { schluessel: `${board.cardPrefix || 'FU'}-12` }))),
         self ? el('div', { class: 'card-fields' },
           UI.field(t('Das bin ich'), self, t('Wer du in diesem Board bist. Erinnerungen kommen dann nur für deine Karten und Karten ohne Person. Gilt für diesen Browser.')),
           UI.field(t('Dein Name'), author, t('Steht im Verlauf neben deinen Änderungen. Gilt für diesen Browser, nicht für das Board.')))
@@ -890,7 +904,7 @@
         await ctx.backend.setBoardName(name.value);
         await ctx.backend.setWipMode(block.checked ? 'block' : 'warn');
         if (board.columns.length && Number(backlog.value) !== board.backlogColumn) await ctx.backend.setBacklogColumn(Number(backlog.value));
-        await ctx.backend.setBoardSettings({ accent: accent.value() || board.accent, cardColors: cardColors.value, personWip: personWip.value.trim() === '' ? null : personWip.value.trim(), agingDays: agingDays.value.trim() === '' ? null : agingDays.value.trim(), timeTracking: timeTracking.checked, estimates: estimates.checked });
+        await ctx.backend.setBoardSettings({ accent: accent.value() || board.accent, cardColors: cardColors.value, personWip: personWip.value.trim() === '' ? null : personWip.value.trim(), agingDays: agingDays.value.trim() === '' ? null : agingDays.value.trim(), timeTracking: timeTracking.checked, estimates: estimates.checked, cardPrefix: prefix.value });
         return true;
       },
     });
