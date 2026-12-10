@@ -55,6 +55,9 @@ browser and board); reminders from that board then come only for your cards and 
 **v0.12.0** (2026-12-07): CSV import with preview and sample (D94); Shift+Enter opens a new card, Tab/Shift+Tab from the
 add field to the cards (D95).
 
+**v0.13.0** (2026-12-10): card keys «prefix-number» with links that open the card (D96); embedding as a library with
+`FollowUpEmbed.mount`, hooks for card content, column head, opening and colours, and the checked-in `embed/` (D97, `docs/EMBED.md`).
+
 ## Next packages (from the project description, in the proposed order)
 
 | Package | Content |
