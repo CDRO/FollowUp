@@ -1408,27 +1408,7 @@ section('Erweiterung «Theme-Wechsler»: braucht «Themes», steht so im Verzeic
     const catalog = JSON.parse('[' + fs.readFileSync(built, 'utf8').split('FollowUpPlugins.catalog([')[1].split(']);')[0] + ']');
     assert.deepEqual(catalog.map(x => [x.file, x.id, x.requires || []]), [['theme-wechsler.js', 'theme-rotation', ['themes']], ['themes.js', 'themes', []]]);
   }
-  // der Wechsler wählt der Reihe nach das nächste der gewählten Themes und speichert seine Einstellungen
-  const store = { settings: { interval: 60, order: 'sequence', themes: ['b', 'c'] } };
-  let active = null;
-  const chosen = [];
-  let opener = null;
-  const timers = [];
-  const real = { setInterval: globalThis.setInterval, clearInterval: globalThis.clearInterval, document: globalThis.document };
-  globalThis.setInterval = (fn, ms) => { timers.push({ fn, ms }); return timers.length; };
-  globalThis.clearInterval = () => {};
-  globalThis.document = { querySelector: () => null };
-  try {
-    def.activate({ language: () => 'de', storage: { get: k => store[k], set: (k, v) => { store[k] = v; } }, settings: fn => { opener = fn; },
-      themes: { list: () => ['a', 'b', 'c'].map(id => ({ id, label: id.toUpperCase(), scheme: 'dark' })), active: () => active, choose: (id, o) => { active = id; chosen.push([id, o.transition]); } } });
-    assert.equal(typeof opener, 'function', 'meldet seine Einstellungen an');
-    assert.equal(timers[0].ms, 60000);
-    timers[0].fn(); timers[0].fn(); timers[0].fn();
-    assert.deepEqual(chosen, [['b', 2000], ['c', 2000], ['b', 2000]]);
-    globalThis.document = { querySelector: () => ({}) }; // ein Dialog ist offen: der Wechsel wartet
-    timers[0].fn();
-    assert.equal(chosen.length, 3);
-  } finally { def.deactivate(); Object.assign(globalThis, real); if (real.document === undefined) delete globalThis.document; }
+  // Verhalten (Uhr, Balken, Knöpfe): im Browser, test/app.cjs «Theme-Wechsler: Knöpfe über der Statusleiste»
 });
 
 section('Farben: jede Kartenfarbe bleibt lesbar, in beiden Fassungen', () => {

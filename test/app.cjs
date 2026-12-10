@@ -93,6 +93,14 @@ async function ready(page) {
 }
 const saved = page => page.waitForFunction(() => document.body.dataset.saved === 'true');
 const status = page => page.locator('#status').textContent();
+/** Ein verweigertes Verschieben: wartet auf die Meldung unten links mit diesem Text (oder einem Teil davon) und schliesst sie. */
+async function refused(page, text, part) {
+  const hit = await page.waitForFunction(([w, p]) => [...document.querySelectorAll('.toasts .toast-error')].find(n => {
+    const x = n.querySelector('.toast-text').textContent;
+    return p ? x.includes(w) : x === w;
+  }) || null, [text, !!part]);
+  await hit.asElement().$eval('.toast-close', b => b.click());
+}
 
 /** Das Board, wie man es sieht: [{ name, wip, state, cards: [Titel] }]. */
 const seen = page => page.evaluate(() => [...document.querySelectorAll('.column')].map(c => ({
@@ -308,12 +316,12 @@ section('WIP-Limiten: hinweisen und durchsetzen', async () => {
   await input.fill('d');
   await input.press('Enter');
   await page.waitForFunction(() => document.getElementById('status').dataset.state === 'error');
-  assert.equal(await status(page), 'Die Spalte «In Arbeit» ist voll (WIP-Limite 2).');
+  assert.equal(await status(page), 'Die Spalte «In Arbeit» ist voll (WIP-Limite 2).', 'anlegen ist kein Verschieben: die Statusleiste');
   assert.equal(await column(page, 'In Arbeit').locator('.add-card input').inputValue(), 'd');
   // hineinziehen abgelehnt, hinaus geht
   await addCard(page, 'Zu erledigen', 'x');
   await card(page, 'x').dragTo(column(page, 'In Arbeit').locator('.cards'));
-  await page.waitForFunction(() => document.getElementById('status').textContent.includes('ist voll'));
+  await refused(page, 'ist voll', true);
   assert.deepEqual((await short(page))['Zu erledigen'], ['x']);
   await card(page, 'a').dragTo(column(page, 'Erledigt').locator('.cards'));
   await page.waitForFunction(() => document.querySelectorAll('.column:nth-child(3) .card').length === 1);
@@ -430,8 +438,7 @@ section('Unterteilte Spalte: zwei Unterstatus unter einem Kopf', async () => {
   await dialog(page).locator('button[type=submit]').click();
   await addCard(page, 'Zu erledigen', 'y');
   await card(page, 'y').dragTo(sub('Ready').locator('.cards'));
-  await page.waitForFunction(() => document.getElementById('status').dataset.state === 'error');
-  assert.equal(await status(page), 'Die Spalte «In Arbeit › Ready» ist voll (WIP-Limite 1).');
+  await refused(page, 'Die Spalte «In Arbeit › Ready» ist voll (WIP-Limite 1).');
 
   await saved(page);
   await page.reload();
@@ -555,14 +562,13 @@ section('Verträge zum Übergang: geprüfte Regeln und bestätigte Punkte', asyn
   await column(page, 'Erledigt').locator('.contract-mark').waitFor();
   assert.equal(await column(page, 'Erledigt').locator('.contract-mark').getAttribute('title'), 'Vertrag: Alle Punkte der Checkliste sind erledigt · Abgenommen · Dokumentiert');
 
-  // nicht erfüllt: die Karte bleibt, die Statusleiste nennt den Grund (ziehen und Tastatur)
+  // nicht erfüllt: die Karte bleibt, die Meldung unten links nennt den Grund (ziehen und Tastatur)
   await card(page, 'a').dragTo(column(page, 'In Arbeit').locator('.cards'));
-  await page.waitForFunction(() => document.getElementById('status').dataset.state === 'error');
-  assert.equal(await status(page), 'Vertrag von «In Arbeit»: Die Karte braucht eine Beschreibung.');
+  await refused(page, 'Vertrag von «In Arbeit»: Die Karte braucht eine Beschreibung.');
   assert.deepEqual(await short(page), { 'Zu erledigen': ['a', 'b'], 'In Arbeit': [], 'Erledigt': [] });
   await card(page, 'b').focus();
   await page.keyboard.press('Alt+ArrowRight');
-  await page.waitForFunction(() => document.getElementById('status').textContent.includes('braucht eine Beschreibung'));
+  await refused(page, 'braucht eine Beschreibung', true);
   assert.deepEqual((await short(page))['Zu erledigen'], ['a', 'b']);
 
   // im Kartendialog: beschreiben und in einem Zug verschieben – der Vertrag prüft die Karte, wie sie gespeichert wird
@@ -575,7 +581,7 @@ section('Verträge zum Übergang: geprüfte Regeln und bestätigte Punkte', asyn
 
   // «Erledigt»: erst die Checkliste, dann die Punkte bestätigen
   await card(page, 'a').dragTo(column(page, 'Erledigt').locator('.cards'));
-  await page.waitForFunction(() => document.getElementById('status').textContent === 'Vertrag von «Erledigt»: Alle Punkte der Checkliste müssen erledigt sein.');
+  await refused(page, 'Vertrag von «Erledigt»: Alle Punkte der Checkliste müssen erledigt sein.');
   await card(page, 'a').click();
   d = dialog(page);
   await d.locator('.nn-editor li.task input[type=checkbox]').check();
@@ -653,7 +659,7 @@ section('Das eigene Kanban bauen: mitgelieferte Strukturen, Board-Check, Struktu
   assert.equal(await page.locator('.contract-mark').count(), 3);
   // der Vertrag der Struktur gilt sofort
   await card(page, 'a').dragTo(column(page, 'Bereit').locator('.cards'));
-  await page.waitForFunction(() => document.getElementById('status').textContent === 'Vertrag von «Bereit»: Die Karte braucht eine Beschreibung.');
+  await refused(page, 'Vertrag von «Bereit»: Die Karte braucht eine Beschreibung.');
 
   // Board-Check: nichts zu bemängeln; mit einer überfüllten Spalte eine Warnung
   await menu(page, 'reviewBtn');
@@ -1337,14 +1343,14 @@ section('Bahnen: Regeln und Limiten je Bahn, Bahnen ausschalten', async () => {
   };
   await add(0, 'Server');
   await add(1, 'Messe');
-  const refused = async (text, why) => {
+  const refusedMove = async (text, why) => {
     await card(page, text).focus();
     await page.keyboard.press('Alt+ArrowRight');
-    await page.waitForFunction(w => document.getElementById('status').textContent === w, why);
+    await refused(page, why);
     assert.equal(await cell('Zu erledigen', text === 'Server' ? 0 : 1).locator('.card', { hasText: text }).count(), 1, 'die Karte bleibt, wo sie ist');
   };
-  await refused('Server', 'Vertrag von «Expedite»: Der Karte müssen mindestens 2 Personen zugeteilt sein.');
-  await refused('Messe', 'Vertrag von «Fixer Termin»: Die Karte braucht einen Termin.');
+  await refusedMove('Server', 'Vertrag von «Expedite»: Der Karte müssen mindestens 2 Personen zugeteilt sein.');
+  await refusedMove('Messe', 'Vertrag von «Fixer Termin»: Die Karte braucht einen Termin.');
   // erfüllt: dann geht es
   await editCard(page, 'Server', { people: ['Anna Keller', 'Beat Meier'] });
   await card(page, 'Server').focus();
@@ -1530,7 +1536,7 @@ section('Darstellung und Erweiterungen: Hell, Dunkel, Themes, ausschaltbar', asy
   // die Erweiterung ausschalten: die Themes sind weg, das Board hat wieder die gewählte Fassung
   await menu(page, 'pluginsBtn');
   d = dialog(page);
-  assert.deepEqual(await d.locator('.plugin-name').allTextContents(), ['Theme-Wechsler 1.0.0', 'Themes 1.3.0']);
+  assert.deepEqual(await d.locator('.plugin-name').allTextContents(), ['Theme-Wechsler 1.2.0', 'Themes 1.3.0']);
   await d.locator('input[data-plugin="themes.js"]').uncheck();
   await page.waitForFunction(() => document.documentElement.dataset.themeId === '');
   now = await look();
@@ -2386,15 +2392,14 @@ section('Erinnerungen an fällige Karten: je Browser, meine oder alle, Mitteilun
   await page.waitForFunction(() => document.querySelector('dialog[open] .reminders-permission').textContent.includes('erlaubt'));
   await d.locator('button', { hasText: 'Abbrechen' }).click();
   await saved(page);
+  // die Prüfung nach dem Speichern läuft asynchron und schreibt «gemeldet»: erst wenn sie fertig ist, löschen – sonst schreibt
+  // sie es nach dem Löschen wieder, und nach dem Neuladen gilt alles als schon gemeldet
+  await page.waitForFunction(() => localStorage.getItem('followup.reminders.sent') != null);
   await page.evaluate(() => localStorage.removeItem('followup.reminders.sent'));
-  // unter Last sieht die neu geladene Seite localStorage manchmal noch im alten Stand (wie beim Theme-Wechsler): erst warten,
-  // bis eine zweite Seite desselben Kontexts die Erlaubnis und das gelöschte «gemeldet» sieht
-  const probe = await s.context.newPage();
-  const blank = path.join(TMP, 'probe.html');
-  fs.writeFileSync(blank, '<!doctype html><title>probe</title>');
-  await probe.goto(pathToFileURL(blank).href); // dieselbe Herkunft (file://), aber ohne App: sie würde selbst melden
-  await probe.waitForFunction(() => localStorage.getItem('test.permission') === 'granted' && localStorage.getItem('followup.reminders.sent') == null, null, { timeout: 5000 }).catch(() => {});
-  await probe.close();
+  // Chromium schreibt localStorage unter file:// verzögert: geht es beim Neuladen verloren, setzt dieses Skript die
+  // Einstellungen wieder (nur was fehlt; «gemeldet» bleibt aussen vor, damit der zweite Neuladen es noch sieht)
+  const keep = await page.evaluate(() => Object.fromEntries(Object.keys(localStorage).filter(k => k !== 'followup.reminders.sent').map(k => [k, localStorage.getItem(k)])));
+  await s.context.addInitScript(values => { for (const [k, v] of Object.entries(values)) if (localStorage.getItem(k) == null) localStorage.setItem(k, v); if (window.Notification && values['test.permission']) window.Notification.permission = values['test.permission']; }, keep);
   await page.reload();
   await ready(page);
   await page.waitForFunction(() => window.__notes.length === 2);
@@ -2731,6 +2736,111 @@ section('Menü eines Unterstatus: ganz sichtbar, nicht von der unterteilten Spal
   await s.close();
 });
 
+section('Verschieben verweigert: Meldung unten links mit Balken, Maus darüber hält sie, Ereignis für Erweiterungen und Gastgeber', async () => {
+  const s = await open();
+  const { page } = s;
+  await page.clock.install();
+  await page.click('#emptySimpleBtn');
+  await addCard(page, 'Zu erledigen', 'a');
+  await columnMenu(page, 'In Arbeit', 'Vertrag');
+  const d = dialog(page);
+  await d.locator('input[value=description]').check();
+  await d.locator('button[type=submit]').click();
+  await column(page, 'In Arbeit').locator('.contract-mark').waitFor();
+  // das Ereignis am Board (DOM, kann absagen) und für Erweiterungen (card:move-refused)
+  await page.evaluate(() => {
+    window.__refused = [];
+    window.__plugin = [];
+    document.addEventListener('followup:move-refused', ev => window.__refused.push(ev.detail));
+    const emit = window.FollowUpPlugins.emit;
+    window.FollowUpPlugins.emit = (event, data) => { if (event === 'card:move-refused') window.__plugin.push(data); return emit(event, data); };
+  });
+  await card(page, 'a').focus();
+  await page.keyboard.press('Alt+ArrowRight');
+  const toast = page.locator('.toasts .toast-error');
+  await toast.waitFor();
+  assert.equal(await toast.locator('.toast-title').textContent(), '«a» nicht verschoben');
+  assert.equal(await toast.locator('.toast-text').textContent(), 'Vertrag von «In Arbeit»: Die Karte braucht eine Beschreibung.');
+  assert.equal(await page.evaluate(() => document.activeElement.closest('.card') && document.activeElement.closest('.card').textContent.includes('a')), true, 'nichts blockiert: der Fokus bleibt auf der Karte');
+  const detail = (await page.evaluate(() => window.__refused))[0];
+  assert.equal(detail.code, 'CONTRACT_DESCRIPTION');
+  assert.deepEqual([detail.card.title, detail.from.name, detail.to.name], ['a', 'Zu erledigen', 'In Arbeit']);
+  assert.match(detail.card.key, /^K-\d+$/);
+  assert.equal((await page.evaluate(() => window.__plugin))[0].code, 'CONTRACT_DESCRIPTION');
+  // unten links, über der Statusleiste; der Balken zeigt die Zeit
+  const box = await toast.boundingBox();
+  const bar = await page.locator('.statusbar').boundingBox();
+  assert.ok(box.x < 40 && box.y + box.height <= bar.y, 'unten links über der Statusleiste');
+  assert.ok(await toast.locator('.toast-bar').isVisible());
+  // ohne Maus verschwindet sie nach der Zeit
+  await page.clock.runFor(8500);
+  await toast.waitFor({ state: 'detached' });
+  // mit der Maus darüber: kein Balken mehr, sie bleibt, bis × sie schliesst
+  await card(page, 'a').focus();
+  await page.keyboard.press('Alt+ArrowRight');
+  await toast.waitFor();
+  await toast.hover();
+  assert.equal(await toast.locator('.toast-bar').isVisible(), false);
+  await page.mouse.move(600, 400);
+  await page.clock.runFor(30000);
+  assert.equal(await toast.count(), 1, 'bleibt nach der Zeit');
+  await toast.locator('.toast-close').click();
+  await toast.waitFor({ state: 'detached' });
+  // wer absagt (preventDefault), bekommt keine Meldung; das Ereignis kam trotzdem
+  await page.evaluate(() => document.addEventListener('followup:move-refused', ev => ev.preventDefault()));
+  await card(page, 'a').focus();
+  await page.keyboard.press('Alt+ArrowRight');
+  await page.waitForFunction(() => window.__refused.length === 3);
+  assert.equal(await page.locator('.toasts .toast').count(), 0);
+  await s.close();
+});
+
+section('Theme-Wechsler: Knöpfe über der Statusleiste, Name mit Balken, anhalten, von Hand wechseln', async () => {
+  const s = await open({ init: () => {
+    if (!localStorage.getItem('followup.plugins')) {
+      localStorage.setItem('followup.plugins', JSON.stringify(['themes.js', 'theme-wechsler.js']));
+      localStorage.setItem('followup.plugin.theme-rotation.settings', JSON.stringify({ interval: 30, order: 'sequence', themes: ['nordlicht', 'sand', 'tiefsee'] }));
+    }
+  } });
+  const { page } = s;
+  await page.clock.install();
+  await page.reload();
+  await ready(page);
+  const left = page.locator('.theme-rotation-controls.left');
+  const right = page.locator('.theme-rotation-controls.right');
+  await right.waitFor();
+  // über der Statusleiste, nicht darauf
+  const bar = await page.locator('.statusbar').boundingBox();
+  for (const g of [left, right]) assert.ok((await g.boundingBox()).y + (await g.boundingBox()).height <= bar.y, 'über der Statusleiste');
+  const themeId = () => page.evaluate(() => document.documentElement.dataset.themeId);
+  const label = () => page.locator('.theme-rotation-name span').textContent();
+  // von Hand: weiter und zurück; der Name folgt
+  await page.click('[data-rotation="next"]');
+  await page.waitForFunction(() => document.documentElement.dataset.themeId !== '');
+  const first = await themeId();
+  await page.click('[data-rotation="next"]');
+  await page.waitForFunction(f => document.documentElement.dataset.themeId !== f, first);
+  await page.click('[data-rotation="prev"]');
+  await page.waitForFunction(f => document.documentElement.dataset.themeId === f, first);
+  assert.ok((await label()).length > 0);
+  // im Intervall: nach 30 Sekunden das nächste
+  await page.clock.runFor(31000);
+  await page.waitForFunction(f => document.documentElement.dataset.themeId !== f, first);
+  // angehalten: die Zeit läuft, das Theme bleibt; das bleibt auch nach dem Neuladen
+  await page.click('[data-rotation="pause"]');
+  assert.equal(await page.locator('[data-rotation="pause"]').getAttribute('aria-pressed'), 'true');
+  const held = await themeId();
+  await page.clock.runFor(65000);
+  assert.equal(await themeId(), held);
+  await page.reload();
+  await ready(page);
+  await right.waitFor();
+  assert.equal(await page.locator('[data-rotation="pause"]').getAttribute('aria-pressed'), 'true');
+  await page.clock.runFor(65000);
+  assert.equal(await themeId(), held);
+  await s.close();
+});
+
 section('Eingebettet: FollowUpEmbed.mount in einer fremden Seite (embed/, Beispiel packages/embed/demo.html)', async () => {
   const demo = pathToFileURL(path.join(ROOT, 'packages', 'embed', 'demo.html')).href;
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, locale: 'de-CH' });
@@ -2768,6 +2878,21 @@ section('Eingebettet: FollowUpEmbed.mount in einer fremden Seite (embed/, Beispi
   await confirm.waitFor();
   await confirm.locator('button[type=submit]').click();
   await page.waitForFunction(() => document.querySelectorAll('.fu-embed .card').length === 4);
+  // «In Arbeit» ist voll: das Backend des Gastgebers verweigert (Fehler mit code aus BACKEND.md), Ereignis und Meldung im Element
+  await page.evaluate(() => {
+    window.__refused = [];
+    document.getElementById('host').addEventListener('followup:move-refused', ev => window.__refused.push(ev.detail));
+  });
+  await page.locator('.fu-embed .card', { hasText: 'Sitzung vorbereiten' }).focus();
+  await page.keyboard.press('Alt+ArrowLeft');
+  const embToast = page.locator('#host .toasts .toast-error');
+  await embToast.waitFor();
+  assert.equal(await embToast.locator('.toast-text').textContent(), 'Die Spalte «In Arbeit» ist voll (WIP-Limite 2).');
+  assert.deepEqual(await page.evaluate(() => [window.__refused[0].code, window.__refused[0].card.key, window.__refused[0].to.name]), ['WIP_LIMIT', 'CP-12', 'In Arbeit']);
+  const eb = await embToast.boundingBox();
+  const hb = await page.locator('#host').boundingBox();
+  assert.ok(eb.x - hb.x < 40 && hb.y + hb.height - (eb.y + eb.height) < 40, 'unten links im Element');
+  await embToast.locator('.toast-close').click();
   // eigene Karten: der Inhalt kommt vom Gastgeber, die Hülle (Tastatur, Ziehen) bleibt
   await page.check('#customCards');
   await page.waitForSelector('.fu-embed .card.card-custom .host-card');

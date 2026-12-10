@@ -303,6 +303,16 @@ Answers and choices of v0.10.0:
   scoped to `.fu-embed` into a checked-in `embed/` (part of `npm run build`), and `package.json` `files` ships only that folder,
   so a git dependency on a tag needs neither the submodule nor `npm install` here. No data layer, shell, menu, plugins or agents
   in the embedded view; dialogs and menus appear inside the element (`FollowUpUI.setOverlayHost`).
+- **D98** (owner) A move refused by a rule of the board (contract of a column or swimlane, WIP limit of the column, swimlane or
+  person: `FollowUpBackend.MOVE_REFUSALS`) shows a non-blocking message at the bottom left instead of the status bar, 8 seconds
+  with a bar for the time left; pointing at it (mouse or focus) removes the bar and it stays until × or Esc. Before it, the DOM
+  event `followup:move-refused` (bubbles, cancelable: `preventDefault()` suppresses the message) goes out on the board, the
+  plugin event `card:move-refused` and, embedded, `onMoveRefused` (false suppresses). At most three messages at once. Errors
+  that are not refusals stay in the status bar; in the card dialog the refusal stays in the dialog.
+- **D99** (owner) The theme switcher 1.2.0 is taken over from Cockpit (Stillseal/cockpit, there a copy of v1.0.0): buttons
+  above the status bar (previous; name with a bar for the time left, pause/resume, next), a clock that stops while paused or a
+  dialog is open, pause kept across reloads. Adapted: FollowUp's colour tokens only, placed above the status bar; the message
+  at the bottom left moves above the left button.
 - **D91** Key figures are prepared, not built: the data is recorded from now on (`card.move` with column ids), the proposals and
   questions are in `docs/plan/metrics.md`.
 

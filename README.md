@@ -32,7 +32,7 @@ und ohne Bündler, SQLite über sql.js, der NoNotes-Kern als Git-Submodul.
   oder nach Bahn, Priorität, Person. Die Schrift behält ihre Farbe; der Kontrast jeder Farbe ist geprüft.
 - **Darstellung und Themes:** Hell, Dunkel oder wie das System; 52 Themes mit Hintergrund für das Board. Die Themes sind eine
   **Erweiterung**, die sich ausschalten lässt; eigene Erweiterungen und Themes beschreibt [docs/PLUGINS.md](docs/PLUGINS.md). Die Erweiterung
-  «Theme-Wechsler» wechselt in einem Intervall zwischen Themes und blendet weich über.
+  «Theme-Wechsler» wechselt in einem Intervall zwischen Themes und blendet weich über; Knöpfe über der Statusleiste wechseln von Hand, halten an und zeigen den Namen des Themes mit der verbleibenden Zeit.
 - **Ideensammlung, Kommentare, Arbeit:** eine Spalte ist der Backlog; jede Karte hält fest, wann sie daraus gezogen und wann sie
   abgeschlossen wurde. Begonnene Karten lassen sich kommentieren; je Board einschaltbar sind Zeiterfassung («Arbeit
   protokollieren», auch `/protocol 1h 30m` im Kommentar wie bei GitLab) und Zeitschätzungen. Eine Karte lässt sich in 2 oder N
@@ -77,6 +77,9 @@ und ohne Bündler, SQLite über sql.js, der NoNotes-Kern als Git-Submodul.
 - **Einbetten:** andere Anwendungen setzen die Board-Ansicht mit `FollowUpEmbed.mount(…)` in ihre Seite und liefern die Daten
   selbst; Inhalt der Karten, Kopf der Spalten, Öffnen einer Karte und Farben lassen sich anpassen. Der Ordner `embed/` enthält
   dafür eine Skriptdatei und ein Stylesheet: [docs/EMBED.md](docs/EMBED.md).
+- **Meldung bei verweigertem Verschieben:** verhindert ein Vertrag oder eine Limite das Verschieben, erscheint unten links eine
+  Meldung mit dem Grund, die nach kurzer Zeit verschwindet (der Balken zeigt, wie lange noch); mit der Maus darüber bleibt sie.
+  Erweiterungen und einbettende Anwendungen bekommen dazu ein Ereignis.
 - Deutsch (Schweiz) und Englisch, hell und dunkel, Hilfe mit `F1`.
 
 Was als Nächstes kommen kann, steht in `docs/plan/README.md`.

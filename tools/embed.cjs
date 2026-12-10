@@ -157,6 +157,7 @@ function build(version) {
     `.fu-embed > .board { flex: 1; min-height: 0; }\n` +
     `.fu-embed > .fu-embed-status { position: absolute; left: 12px; bottom: 8px; max-width: calc(100% - 24px); font-size: 13px; padding: 2px 10px; border-radius: 999px; background: var(--panel); border: 1px solid var(--border); color: var(--text); pointer-events: none; }\n` +
     `.fu-embed > .fu-embed-status:empty { display: none; }\n` +
+    `.fu-embed > .toasts { position: absolute; left: 14px; bottom: 14px; }\n` +
     `.fu-embed > .fu-embed-status[data-kind="error"] { color: var(--danger); border-color: var(--danger); }\n`;
   const files = {
     'followup-embed.js': js,

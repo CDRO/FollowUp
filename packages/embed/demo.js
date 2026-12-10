@@ -28,6 +28,9 @@
       return copy(card);
     },
     async moveCard(id, columnId, options) {
+      // wie FollowUp: eine Regel des Boards verweigert mit einem Fehler mit code (docs/BACKEND.md); hier eine volle Spalte
+      const full = lane(columnId).wipLimit != null && lane(columnId).cards.length >= lane(columnId).wipLimit && !lane(columnId).cards.some(x => x.id === id);
+      if (full) throw Object.assign(new Error('voll'), { code: 'WIP_LIMIT', params: { spalte: lane(columnId).name, limite: lane(columnId).wipLimit } });
       const card = take(id);
       const target = lane(columnId).cards;
       const at = options && options.beforeId != null ? target.findIndex(x => x.id === options.beforeId) : -1;

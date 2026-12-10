@@ -179,6 +179,52 @@
   }, true);
   global.addEventListener('resize', () => { if (openMenu && openMenu.temporary) closeMenus(); });
 
+  // ---------- Meldung unten links ----------
+
+  const TOAST_MS = 8000;
+  const TOAST_MAX = 3;
+  /** Eine Meldung unten links, die nichts blockiert: Titel, Text, ein Balken für die verbleibende Zeit, ×. Fährt die Maus darüber
+   *  (oder kommt der Fokus hinein), verschwindet der Balken und die Meldung bleibt, bis sie mit × oder Esc geschlossen wird.
+   *  options: title, kind ('error' | ''), duration (ms). Rückgabe: { node, close }. Sie erscheint im Element des Gastgebers
+   *  (setOverlayHost), sonst in der Seite; höchstens drei auf einmal, die älteste geht zuerst. */
+  function toast(text, options) {
+    const o = options || {};
+    const host = overlayHost();
+    let list = [...host.children].find(n => n.classList && n.classList.contains('toasts'));
+    if (!list) { list = el('div', { class: 'toasts', role: 'region', 'aria-label': t('Meldungen') }); host.append(list); }
+    const ms = Math.max(1000, Number(o.duration) || TOAST_MS);
+    const bar = el('span', { class: 'toast-bar', 'aria-hidden': 'true' });
+    let timer = null;
+    let run = null;
+    const close = () => {
+      clearTimeout(timer);
+      if (run) run.cancel();
+      node.remove();
+      if (!list.children.length) list.remove();
+    };
+    const node = el('div', { class: 'toast' + (o.kind === 'error' ? ' toast-error' : ''), role: o.kind === 'error' ? 'alert' : 'status', tabindex: '-1' },
+      el('div', { class: 'toast-body' },
+        o.title ? el('strong', { class: 'toast-title', text: o.title }) : null,
+        el('span', { class: 'toast-text', text })),
+      el('button', { type: 'button', class: 'ghost small toast-close', 'aria-label': t('Schliessen'), title: t('Schliessen'), text: '×', on: { click: close } }),
+      bar);
+    // angefasst: kein Timer mehr, die Meldung bleibt bis × oder Esc
+    const hold = () => {
+      if (node.classList.contains('toast-held')) return;
+      node.classList.add('toast-held');
+      clearTimeout(timer);
+      if (run) run.cancel();
+    };
+    node.addEventListener('mouseenter', hold);
+    node.addEventListener('focusin', hold);
+    node.addEventListener('keydown', ev => { if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); close(); } });
+    list.append(node);
+    while (list.children.length > TOAST_MAX) list.firstElementChild.remove();
+    timer = setTimeout(close, ms);
+    if (bar.animate) run = bar.animate([{ transform: 'scaleX(1)' }, { transform: 'scaleX(0)' }], { duration: ms, easing: 'linear', fill: 'forwards' });
+    return { node, close };
+  }
+
   /** Ein Menü an einer Stelle der Seite (Rechtsklick im Editor): items = [{ label, title, action } | 'sep']. Es hängt im
    *  obersten offenen Dialog, damit es über ihm liegt; ein Klick oder Esc schliesst es. */
   function contextMenu(items, x, y) {
@@ -206,5 +252,5 @@
   const overlayHost = () => (overlay && overlay.isConnected ? overlay : document.body);
   function setOverlayHost(node) { overlay = node || null; }
 
-  global.FollowUpUI = { el, field, option, dialog, confirm, toggleMenu, closeMenus, popupMenu, contextMenu, errorText, setOverlayHost };
+  global.FollowUpUI = { el, field, option, dialog, confirm, toggleMenu, closeMenus, popupMenu, contextMenu, errorText, setOverlayHost, toast };
 })(window);

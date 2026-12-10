@@ -40,6 +40,7 @@ const view = FollowUpEmbed.mount(document.getElementById('board'), {
   theme: 'auto',                             // 'light', 'dark' oder 'auto' (wie das System)
   accent: 'green',                           // wahlweise: eine der acht Hauptfarben (FollowUpRules.ACCENTS)
   filter: { q: '', person: null },           // wahlweise: Filter wie in FollowUp (FollowUpRules.cleanFilter)
+  onMoveRefused: detail => …,                // wahlweise: eine Regel hat ein Verschieben verweigert; false: keine Meldung von FollowUp
   onError: text => …,                        // wahlweise: Fehlermeldungen (erscheinen auch unten im Element)
 });
 await view.ready;
@@ -99,6 +100,27 @@ mit `Error` (mit einem `code` aus [BACKEND.md](BACKEND.md) erscheint der Text vo
   einer gewöhnlichen Regel, etwa `.fu-embed { --accent: #8a4b08; --radius: 4px; }` oder nur hell
   `.fu-embed[data-theme="light"] { … }`. Die Variablen: `--bg`, `--panel`, `--text`, `--muted`, `--border`, `--accent`,
   `--accent-contrast`, `--accent-ink`, `--danger`, `--ok`, `--warn`, `--hover`, `--active`, `--col-bg`, `--col-w`, `--radius`, `--shadow`.
+
+## Verweigertes Verschieben
+
+Lehnt das Backend ein Verschieben mit einer Kennung aus `FollowUpBackend.MOVE_REFUSALS` ab (Vertrag, `WIP_LIMIT`,
+`SWIMLANE_WIP`, `PERSON_WIP`; Fehler mit `code` und `params` wie in [BACKEND.md](BACKEND.md)), bleibt die Karte, wo sie war, und:
+
+1. Am Element geht das DOM-Ereignis `followup:move-refused` hinaus (es steigt auf und lässt sich absagen). `detail`:
+   `{ code, params, message, card: { id, key, title }, from: { id, name }, to: { id, name }, swimlaneId }`.
+2. `onMoveRefused(detail)` wird gerufen; gibt es `false` zurück, zeigt FollowUp keine Meldung.
+3. Hat niemand abgesagt (`preventDefault()` oder `false`), erscheint unten links im Element eine Meldung, die nichts blockiert:
+   ein Balken zeigt die verbleibende Zeit (8 Sekunden); mit der Maus darüber verschwindet er und die Meldung bleibt, bis × oder Esc
+   sie schliesst.
+
+```js
+element.addEventListener('followup:move-refused', ev => {
+  meinCockpit.melden(ev.detail.message, ev.detail.card.key);
+  ev.preventDefault(); // dann zeigt FollowUp nichts
+});
+```
+
+Andere Fehler beim Verschieben erscheinen wie bisher unten im Element (`onError`).
 
 ## Grenzen
 

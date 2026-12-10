@@ -204,6 +204,10 @@ Karten kommen nicht mit. Vorschlag, Prüfung und Vorschau der Zuordnung sind rei
 
 ## Fehlerkennungen
 
+Die Kennungen, mit denen eine Regel des Boards ein Verschieben verweigert (Verträge, `WIP_LIMIT`, `SWIMLANE_WIP`, `PERSON_WIP`),
+stehen in `FollowUpBackend.MOVE_REFUSALS` (`isMoveRefusal(e)`): die Oberfläche zeigt sie unten links und löst das Ereignis
+`card:move-refused` aus ([PLUGINS.md](PLUGINS.md), [EMBED.md](EMBED.md)).
+
 | Kennung | Bedeutung |
 | --- | --- |
 | `NOT_SQLITE_FILE` | Die Datei ist keine SQLite-Datenbank (oder beschädigt). |

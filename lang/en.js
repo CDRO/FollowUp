@@ -790,4 +790,7 @@ NoNotesI18n.extend('en', {
   "Aus CSV importiert: {neu} neu, {geaendert} geändert": "Imported from CSV: {neu} new, {geaendert} changed",
   "Kürzel der Karten": "Card prefix",
   "Vor der Nummer jeder Karte, etwa «{schluessel}». Links finden die Karte auch nach einer Änderung.": "Before the number of every card, for instance “{schluessel}”. Links still find the card after a change.",
+  "Meldungen": "Messages",
+  "«{karte}» nicht verschoben": "“{karte}” not moved",
+  "Karte nicht verschoben": "Card not moved",
 });

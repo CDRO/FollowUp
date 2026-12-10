@@ -1,7 +1,7 @@
 /* FollowUp – das Board eingebettet in eine fremde Seite (docs/EMBED.md). Ein Gastgeber (etwa Cockpit) lädt die Dateien aus embed/
    (npm run embed) und ruft
 
-     const view = FollowUpEmbed.mount(element, { backend, can, renderCard, renderColumnHead, onCardOpen, cardLink, language, theme, accent });
+     const view = FollowUpEmbed.mount(element, { backend, can, renderCard, renderColumnHead, onCardOpen, onMoveRefused, cardLink, language, theme, accent });
 
    element bekommt die Klasse fu-embed; das Stylesheet embed/followup-embed.css gilt nur darin, Dialoge und Menüs erscheinen
    ebenfalls darin. backend braucht mindestens getBoard(); was es sonst kann, bestimmt zusammen mit can, was die Ansicht anbietet:
@@ -171,9 +171,16 @@
         await act(async () => { created = await backend.createCard(laneId, data); }, focus);
         if (created) await ctx.openCard(findCard(created.id) || created, { describe: true });
       }),
-      moveCard: withOverlay((cardId, laneId, opts) => act(() => (has('checkMove')
-        ? global.FollowUpDialogs.moveCard(dialogCtx, cardId, laneId, opts)
-        : backend.moveCard(cardId, laneId, opts || {})), { card: cardId })),
+      // verweigert eine Regel das Verschieben: Ereignis «followup:move-refused» am Element, onMoveRefused, dann die Meldung unten links
+      moveCard: withOverlay((cardId, laneId, opts) => act(async () => {
+        try {
+          await (has('checkMove') ? global.FollowUpDialogs.moveCard(dialogCtx, cardId, laneId, opts) : backend.moveCard(cardId, laneId, opts || {}));
+        } catch (e) {
+          if (!global.FollowUpBackend.isMoveRefusal(e)) throw e;
+          global.FollowUpBoardView.moveRefused(container, board, e, cardId, laneId, opts,
+            typeof o.onMoveRefused === 'function' ? detail => o.onMoveRefused(detail) : null);
+        }
+      }, { card: cardId })),
       deleteCard: withOverlay(card => guard(async () => {
         if (!(await UI.confirm(t('Die Karte «{karte}» löschen?', { karte: card.title }), t('Löschen'), { danger: true, title: t('Karte löschen') }))) return;
         await act(() => backend.deleteCard(card.id));

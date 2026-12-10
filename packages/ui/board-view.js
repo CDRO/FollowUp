@@ -462,5 +462,28 @@
     return node;
   }
 
-  global.FollowUpBoardView = { render, lanes, formatDate };
+  /** Ein Verschieben, das eine Regel des Boards verweigert hat (FollowUpBackend.isMoveRefusal): löst am Board (container) das
+   *  Ereignis «followup:move-refused» aus (bubbles, cancelable; detail: { code, params, message, card: { id, key, title },
+   *  from, to: { id, name }, swimlaneId }), dann before(detail) (Erweiterungen, Gastgeber; false sagt ab), und zeigt, wenn
+   *  niemand abgesagt hat (preventDefault), die Meldung unten links. Gibt detail zurück. */
+  function moveRefused(container, board, error, cardId, laneId, options, before) {
+    const list = global.FollowUpDialogs.laneList(board);
+    const all = lanes(board);
+    const card = all.flatMap(l => l.cards).find(c => c.id === cardId) || null;
+    const lane = id => { const hit = list.find(l => l.id === id); return hit ? { id, name: hit.label } : { id, name: '' }; };
+    const detail = {
+      code: error.code, params: Object.assign({}, error.params), message: UI.errorText(error),
+      card: card ? { id: card.id, key: card.key || null, title: card.title } : { id: cardId, key: null, title: '' },
+      from: card ? lane(card.columnId) : null, to: lane(laneId),
+      swimlaneId: options && 'swimlaneId' in options ? options.swimlaneId : card ? card.swimlaneId : null,
+    };
+    let shown = container.dispatchEvent(new CustomEvent('followup:move-refused', { detail, bubbles: true, cancelable: true }));
+    if (typeof before === 'function') { try { if (before(detail) === false) shown = false; } catch (e) { global.console.warn(e); } }
+    if (shown) {
+      UI.toast(detail.message, { kind: 'error', title: detail.card.title ? t('«{karte}» nicht verschoben', { karte: detail.card.title }) : t('Karte nicht verschoben') });
+    }
+    return detail;
+  }
+
+  global.FollowUpBoardView = { render, lanes, formatDate, moveRefused };
 })(window);

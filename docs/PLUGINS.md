@@ -56,7 +56,7 @@ Ereignisse und ihre Themes; hat sie kein `deactivate`, ist sie erst nach dem Neu
 | `ctx.storage.get(key)` / `ctx.storage.set(key, wert)` | Eigene Einstellungen der Erweiterung in diesem Browser (JSON; `null` löscht). |
 | `ctx.settings(fn)` | Meldet die Einstellungen an: der Dialog «Erweiterungen» zeigt dann «Einstellungen…» und ruft `fn`. |
 | `ctx.ui` | Bausteine für einen eigenen Dialog: `el(tag, eigenschaften, …kinder)`, `dialog({ title, lead, body, submitLabel, onSubmit, extra })`, `field`, `option`, `confirm`. |
-| `ctx.on(ereignis, fn)` → Funktion zum Abmelden | `ready` (`{ board }`, einmal nach dem Start), `board:rendered` (`{ board }`, nach jedem Zeichnen), `board:replaced` (`{ board }`, ein anderes Board wurde geöffnet oder neu geladen). |
+| `ctx.on(ereignis, fn)` → Funktion zum Abmelden | `ready` (`{ board }`, einmal nach dem Start), `board:rendered` (`{ board }`, nach jedem Zeichnen), `board:replaced` (`{ board }`, ein anderes Board wurde geöffnet oder neu geladen), `card:move-refused` (eine Regel des Boards hat ein Verschieben verweigert, siehe unten). |
 | `await ctx.getBoard()` | Das Board wie `getBoard()` in `docs/BACKEND.md`. |
 | `ctx.notify(text)` | Kurze Meldung in der Statusleiste. |
 
@@ -66,12 +66,33 @@ schaltet diese mit ein (und lädt sie zuerst); wird eine davon ausgeschaltet, ge
 
 Ein Fehler in einer Erweiterung trifft nur sie: Er steht im Dialog «Erweiterungen» und in der Konsole.
 
+**Verweigertes Verschieben.** Verweigert eine Regel des Boards das Verschieben einer Karte (Vertrag einer Spalte oder Bahn,
+WIP-Limite der Spalte, der Bahn oder einer Person; die Kennungen stehen in `FollowUpBackend.MOVE_REFUSALS`), zeigt FollowUp unten
+links eine Meldung, die nichts blockiert: mit einem Balken für die verbleibende Zeit (8 Sekunden); fährt die Maus darüber oder
+kommt der Fokus hinein, verschwindet der Balken und die Meldung bleibt, bis × oder Esc sie schliesst. Vorher gehen zwei Ereignisse
+mit denselben Angaben hinaus:
+
+```js
+{ code: 'CONTRACT_DESCRIPTION', params: { spalte: 'In Arbeit' }, message: 'Vertrag von «In Arbeit»: …',
+  card: { id: 12, key: 'FU-12', title: '…' }, from: { id: 1, name: 'Zu erledigen' }, to: { id: 2, name: 'In Arbeit' }, swimlaneId: null }
+```
+
+- `ctx.on('card:move-refused', detail => …)` für Erweiterungen (meldet nur, sagt nichts ab).
+- Das DOM-Ereignis `followup:move-refused` am Board (`#board`, es steigt bis `document` auf), mit `detail` wie oben. Es lässt sich
+  absagen: `ev.preventDefault()` unterdrückt die Meldung, wer selbst etwas zeigen will. Eingebettet kommt es am Element des
+  Gastgebers an (`docs/EMBED.md`).
+
 ## Der Theme-Wechsler
 
 `plugins/theme-wechsler.js` wechselt in einem Intervall zum nächsten Theme und blendet in zwei Sekunden weich über. Einschalten
 unter **Ansicht ▾ › Erweiterungen…** («Themes» kommt mit), dann «Einstellungen…»: Intervall (30 Sekunden bis eine Stunde),
 Reihenfolge (der Reihe nach oder zufällig) und welche Themes mitmachen (Schnellwahl: alle, nur helle, nur dunkle). Solange ein
 Dialog offen ist, wartet der Wechsel. Die Einstellungen gelten für diesen Browser.
+
+Seit 1.2.0 (übernommen aus Cockpit) stehen Knöpfe über der Statusleiste: links «vorheriges Theme», rechts der Name des Themes
+mit einem Balken, der bis zum nächsten Wechsel schmaler wird, «anhalten/fortsetzen» und «nächstes Theme». Von Hand gewechselt
+beginnt das Intervall neu. Angehalten (auch nach dem Neuladen) oder bei offenem Dialog steht der Balken und läuft danach mit
+der Restzeit weiter. Die Meldung unten links rückt über den linken Knopf.
 
 ## Themes
 

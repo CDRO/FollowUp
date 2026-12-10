@@ -226,7 +226,14 @@
       if (created) await viewCtx.openCard(created, { describe: true });
     }),
     // verschieben über eine Spaltengrenze: der Vertrag der Zielspalte gilt (Dialogs.moveCard fragt nach, wo etwas zu bestätigen ist)
-    moveCard: (id, laneId, options) => act(() => Dialogs.moveCard(dialogCtx, id, laneId, options), { card: id }),
+    // verweigert eine Regel das Verschieben, erscheint die Meldung unten links und das Ereignis «card:move-refused» (Erweiterungen)
+    moveCard: (id, laneId, options) => act(async () => {
+      try { await Dialogs.moveCard(dialogCtx, id, laneId, options); }
+      catch (e) {
+        if (!global.FollowUpBackend.isMoveRefusal(e)) throw e;
+        global.FollowUpBoardView.moveRefused($('board'), board, e, id, laneId, options, detail => { emit('card:move-refused', detail); });
+      }
+    }, { card: id }),
     editContract: (lane, parent) => guard(async () => {
       await Dialogs.contract(dialogCtx, lane, parent ? global.FollowUpRules.leafLabel(parent.name, lane.name) : lane.name);
       await refresh({ column: lane.id });
