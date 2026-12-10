@@ -2695,6 +2695,32 @@ section('Sprachen: Englisch vollständig, Wechsel bleibt', async () => {
   await s.close();
 });
 
+section('Menü eines Unterstatus: ganz sichtbar, nicht von der unterteilten Spalte abgeschnitten', async () => {
+  const s = await open();
+  const { page } = s;
+  await page.click('#emptySimpleBtn');
+  await page.locator('.column').nth(1).locator('.column-menu-btn').first().click();
+  await page.locator('.popup-menu button', { hasText: 'Unterteilen' }).click();
+  await page.locator('dialog[open] button[type=submit]').click();
+  await page.waitForSelector('.subcolumn');
+  const subs = page.locator('.sub-head .column-menu-btn');
+  for (let i = 0; i < 2; i++) {
+    await subs.nth(i).click();
+    const visible = await page.locator('.popup-menu:not([hidden])').evaluate(panel => [...panel.querySelectorAll('button')].map(x => {
+      const r = x.getBoundingClientRect();
+      const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      return hit === x || x.contains(hit);
+    }));
+    assert.deepEqual(visible, visible.map(() => true), `Unterstatus ${i + 1}: jeder Punkt des Menüs ist zu sehen und klickbar`);
+    await page.keyboard.press('Escape');
+  }
+  // ein Punkt des Menüs wirkt
+  await subs.nth(1).click();
+  await page.locator('.popup-menu button', { hasText: 'Nach links' }).click();
+  await page.waitForFunction(() => document.querySelector('.subcolumn .sub-name').textContent === 'Bereit');
+  await s.close();
+});
+
 section('Eingebettet: FollowUpEmbed.mount in einer fremden Seite (embed/, Beispiel packages/embed/demo.html)', async () => {
   const demo = pathToFileURL(path.join(ROOT, 'packages', 'embed', 'demo.html')).href;
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, locale: 'de-CH' });

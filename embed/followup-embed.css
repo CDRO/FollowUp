@@ -1,4 +1,4 @@
-/* FollowUp v0.13.0 – Stylesheet der eingebetteten Board-Ansicht, nur innerhalb von .fu-embed. Von tools/embed.cjs erzeugt. */
+/* FollowUp v0.13.1 – Stylesheet der eingebetteten Board-Ansicht, nur innerhalb von .fu-embed. Von tools/embed.cjs erzeugt. */
 
 /* ---- vendor/nonotes/packages/ui/app.css ---- */
 :where(.fu-embed) {--bg: #f4f5f7; --panel: #ffffff; --text: #1c1e22; --muted: #6b7280; --border: #e2e5ea; --accent: #2563eb; --accent-contrast: #ffffff; --accent-ink: #2563eb; /* die Hauptfarbe als Schrift auf dem Hintergrund */ --danger: #b4350f; --ok: #15803d; --warn: #b45309; --hover: #eef1f5; --active: #e3ecfd; --radius: 10px; --shadow: 0 1px 2px rgba(0, 0, 0, .06), 0 10px 28px rgba(0, 0, 0, .08); --sidebar-w: 320px;}
@@ -878,7 +878,7 @@
 .fu-embed .wip[data-state="over"] {color: var(--accent-contrast); background: var(--wip-over); border-color: var(--wip-over); font-weight: 600;}
 .fu-embed .column-menu {flex: none;}
 .fu-embed .column-menu-btn {font-size: 16px; line-height: 1; padding: 4px 8px;}
-.fu-embed .popup-menu {position: absolute; top: 100%; right: 0; z-index: 30; min-width: 180px;}
+.fu-embed .popup-menu {position: fixed; top: auto; right: auto; z-index: 30; min-width: 180px; max-height: calc(100vh - 8px); overflow-y: auto;}
 .fu-embed .cards {list-style: none; margin: 0; padding: 2px 8px 2px; display: flex; flex-direction: column; gap: 8px; overflow-y: auto; min-height: 12px; flex: 1;}
 .fu-embed .card {background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 9px 11px; cursor: pointer; display: flex; flex-direction: column; gap: 3px; box-shadow: 0 1px 1px rgba(0, 0, 0, .04);}
 .fu-embed .card:hover {border-color: color-mix(in srgb, var(--accent) 45%, var(--border));}

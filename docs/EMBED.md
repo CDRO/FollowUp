@@ -9,7 +9,7 @@ Backend auf. Es gibt keine Datenschicht, keine SQLite-Datei, keine Hülle und ke
 FollowUp als Git-Abhängigkeit auf einen Tag:
 
 ```json
-"dependencies": { "followup": "github:CDRO/FollowUp#v0.13.0" }
+"dependencies": { "followup": "github:CDRO/FollowUp#v0.13.1" }
 ```
 
 `package.json` von FollowUp liefert nur den Ordner `embed/` aus (`"files": ["embed/"]`). Den kopiert der Build des Gastgebers

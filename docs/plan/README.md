@@ -58,6 +58,9 @@ add field to the cards (D95).
 **v0.13.0** (2026-12-10): card keys «prefix-number» with links that open the card (D96); embedding as a library with
 `FollowUpEmbed.mount`, hooks for card content, column head, opening and colours, and the checked-in `embed/` (D97, `docs/EMBED.md`).
 
+**v0.13.1** (2026-12-10): the menu of a sub-status is no longer cut off by its split column (column menus are placed fixed at
+their button inside the window).
+
 ## Next packages (from the project description, in the proposed order)
 
 | Package | Content |
