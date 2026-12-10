@@ -158,7 +158,26 @@
       items.map(item => el('button', { type: 'button', role: 'menuitem', class: item.danger ? 'danger' : '', disabled: !!item.disabled, text: item.label, on: { click: () => { closeMenus(); item.run(); } } })));
     button.parentNode.append(panel);
     toggleMenu(button, panel, true);
+    place(button, panel);
   }
+
+  /** Ein Menü am Knopf, aber fest im Fenster (position: fixed): so schneidet es keine Spalte mit overflow ab (unterteilte
+   *  Spalte, Raster der Bahnen). Rechtsbündig unter dem Knopf; was nicht passt, rückt ins Fenster oder öffnet nach oben. */
+  function place(button, panel) {
+    const b = button.getBoundingClientRect();
+    const r = panel.getBoundingClientRect();
+    const w = global.innerWidth, h = global.innerHeight;
+    const left = Math.max(4, Math.min(b.right - r.width, w - r.width - 4));
+    const below = b.bottom + 4;
+    const top = below + r.height <= h - 4 ? below : Math.max(4, b.top - r.height - 4);
+    panel.style.left = left + 'px';
+    panel.style.top = top + 'px';
+  }
+  // ein festes Menü bliebe beim Rollen stehen, während der Knopf wandert: dann schliessen
+  document.addEventListener('scroll', ev => {
+    if (openMenu && openMenu.temporary && !openMenu.panel.contains(ev.target)) closeMenus();
+  }, true);
+  global.addEventListener('resize', () => { if (openMenu && openMenu.temporary) closeMenus(); });
 
   /** Ein Menü an einer Stelle der Seite (Rechtsklick im Editor): items = [{ label, title, action } | 'sep']. Es hängt im
    *  obersten offenen Dialog, damit es über ihm liegt; ein Klick oder Esc schliesst es. */
