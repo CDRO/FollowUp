@@ -2238,6 +2238,8 @@ NoNotesI18n.extend('en', {
   "Die Karte «{schluessel}» gibt es in diesem Board nicht.": "There is no card “{schluessel}” on this board.",
   "Schlüssel der Karte": "Key of the card",
   "Schlüssel": "Key",
+  "Öffnet die Karte in einem neuen Tab": "Opens the card in a new tab",
+  "Kopieren geht hier nicht: den Link oben markieren und kopieren.": "Copying does not work here: select the link above and copy it.",
   "Link kopiert.": "Link copied.",
   "Karte {schluessel}": "Card {schluessel}",
   "Kürzel der Karten: «{alt}» → «{neu}»": "Card prefix: “{alt}” → “{neu}”",
@@ -11149,9 +11151,10 @@ NoNotesEditorLabels.register('en', {
     const link = c.key && ctx.cardLink ? ctx.cardLink(c) : null;
     const keyRow = c.key ? el('p', { class: 'card-key-row' },
       el('span', { class: 'card-key-label', text: t('Schlüssel') }), el('code', { class: 'card-key-value', text: c.key }),
+      link ? el('a', { class: 'card-link', href: link, target: '_blank', rel: 'noopener', title: t('Öffnet die Karte in einem neuen Tab'), text: link }) : null,
       link ? el('button', { type: 'button', class: 'small', name: 'copyLink', text: t('Link kopieren'), on: { click: async () => {
         try { await global.navigator.clipboard.writeText(link); linkState.textContent = t('Link kopiert.'); }
-        catch (e) { linkState.textContent = link; }
+        catch (e) { linkState.textContent = t('Kopieren geht hier nicht: den Link oben markieren und kopieren.'); }
       } } }) : null, linkState) : null;
     const dialogDone = UI.dialog({
       title: c.key ? t('Karte {schluessel}', { schluessel: c.key }) : t('Karte'),

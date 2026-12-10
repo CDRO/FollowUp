@@ -504,4 +504,5 @@ button.primary.danger-solid { background: var(--danger); color: var(--accent-con
 .card-key-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 0 0 8px; }
 .card-key-label { color: var(--muted); font-size: 13px; }
 .card-key-value { font-size: 13px; }
+.card-link { flex: 1 1 200px; min-width: 0; font-size: 12px; color: var(--accent-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; user-select: all; }
 .prefix-input { text-transform: uppercase; }

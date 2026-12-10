@@ -2099,10 +2099,16 @@ section('Schlüssel der Karten: auf der Karte, im Dialog, Link öffnet die Karte
   d = dialog(page);
   assert.equal(await d.locator('h2').textContent(), `Karte ${key}`);
   assert.equal(await d.locator('.card-key-value').textContent(), key);
+  // der Link steht sofort im Dialog, ohne Klick
+  assert.match(await d.locator('a.card-link').textContent(), new RegExp(`#b=[^&]+&card=${key}$`));
+  assert.equal(await d.locator('a.card-link').getAttribute('href'), await d.locator('a.card-link').textContent());
+  assert.equal(await d.locator('a.card-link').getAttribute('target'), '_blank');
   await s.context.grantPermissions(['clipboard-read', 'clipboard-write']).catch(() => {});
   await d.locator('button[name=copyLink]').click();
   await d.locator('.card-link-state').filter({ hasText: /\S/ }).waitFor();
-  const link = await page.evaluate(() => navigator.clipboard.readText().catch(() => '')) || await d.locator('.card-link-state').textContent();
+  const link = await d.locator('a.card-link').textContent();
+  const copied = await page.evaluate(() => navigator.clipboard.readText().catch(() => ''));
+  if (copied) assert.equal(copied, link);
   assert.match(link, new RegExp(`#b=[^&]+&card=${key}$`));
   await d.locator('button', { hasText: 'Abbrechen' }).click();
   await saved(page);

@@ -1198,6 +1198,7 @@
 .fu-embed .card-key-row {display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 0 0 8px;}
 .fu-embed .card-key-label {color: var(--muted); font-size: 13px;}
 .fu-embed .card-key-value {font-size: 13px;}
+.fu-embed .card-link {flex: 1 1 200px; min-width: 0; font-size: 12px; color: var(--accent-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; user-select: all;}
 .fu-embed .prefix-input {text-transform: uppercase;}
 
 /* ---- packages/core/colors.js: Grundfarben, Farben der Spalten, Bahnen und Karten je Fassung ---- */
