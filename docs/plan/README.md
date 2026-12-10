@@ -55,6 +55,9 @@ browser and board); reminders from that board then come only for your cards and 
 **v0.12.0** (2026-12-07): CSV import with preview and sample (D94); Shift+Enter opens a new card, Tab/Shift+Tab from the
 add field to the cards (D95).
 
+**v0.13.0** (2026-12-10): card keys «prefix-number» with links that open the card (D96); embedding as a library with
+`FollowUpEmbed.mount`, hooks for card content, column head, opening and colours, and the checked-in `embed/` (D97, `docs/EMBED.md`).
+
 ## Next packages (from the project description, in the proposed order)
 
 | Package | Content |
@@ -282,6 +285,18 @@ Answers and choices of v0.10.0:
 - **D95** (owner) Keyboard when adding: Shift+Enter adds the card and opens it with the focus in the description; Shift+Tab goes
   from the add field to the bottom card of that column, Tab to the top card of the next column (its add field when empty); from
   there the arrows. In the empty add field ↑ goes to the bottom card and ←/→ to the neighbouring column.
+- **D96** (owner) Every card has a key «prefix-number» (`FU-12`), shown on the card and in its dialog; the number is the card id
+  (AUTOINCREMENT, never reused), so no schema change. The prefix is set in the board settings («Kürzel der Karten», A–Z and
+  digits, at most 6, starting with a letter) and kept in `meta.card_prefix`; without one it comes from the board name (initials,
+  else the first three letters, else «K»). A link `…#b=<board>&card=FU-12` opens the card once the board is drawn; «Link
+  kopieren» in the card dialog copies it. Changing the prefix changes every key (old links keep working through the number).
+- **D97** (owner) FollowUp can be embedded as a library (`docs/EMBED.md`): `FollowUpEmbed.mount(element, options)` draws the
+  board from a backend the host provides (a lean board gets defaults), with hooks for the card content (`renderCard`), the
+  column head (`renderColumnHead`), opening a card (`onCardOpen`), what is offered (`can`; editing columns is off unless asked
+  for) and colours via CSS variables. Smallest option for the delivery: `tools/embed.cjs` writes one script and one stylesheet
+  scoped to `.fu-embed` into a checked-in `embed/` (part of `npm run build`), and `package.json` `files` ships only that folder,
+  so a git dependency on a tag needs neither the submodule nor `npm install` here. No data layer, shell, menu, plugins or agents
+  in the embedded view; dialogs and menus appear inside the element (`FollowUpUI.setOverlayHost`).
 - **D91** Key figures are prepared, not built: the data is recorded from now on (`card.move` with column ids), the proposals and
   questions are in `docs/plan/metrics.md`.
 

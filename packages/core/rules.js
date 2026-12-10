@@ -470,6 +470,31 @@
     return r.minutes;
   }
 
+  // ---------- Schlüssel einer Karte ----------
+  // Jede Karte hat einen Schlüssel aus dem Kürzel des Boards und ihrer Nummer, etwa «FU-12» (wie bei Jira oder GitLab). Die Nummer
+  // vergibt die Datei nie zweimal; das Kürzel lässt sich ändern, ein Link findet die Karte trotzdem (über die Nummer).
+  const PREFIX_RE = /^[A-Z][A-Z0-9]{0,5}$/;
+  /** Ein Kürzel: 1 bis 6 Zeichen, Buchstaben A–Z und Ziffern, vorne ein Buchstabe; klein geschrieben wird gross. */
+  function cleanPrefix(value) {
+    const v = String(value == null ? '' : value).trim().toUpperCase();
+    if (!PREFIX_RE.test(v)) throw fail('INVALID_PREFIX');
+    return v;
+  }
+  /** Ein Kürzel aus dem Namen eines Boards: die Anfangsbuchstaben der Wörter (2 bis 4), sonst die ersten drei Buchstaben, sonst «K». */
+  function prefixFromName(name) {
+    const plain = String(name || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase().replace(/[^A-Z0-9\s]/g, ' ');
+    const words = plain.split(/\s+/).filter(w => /^[A-Z]/.test(w));
+    if (words.length >= 2) return words.slice(0, 4).map(w => w[0]).join('');
+    if (words.length === 1) return words[0].replace(/[^A-Z0-9]/g, '').slice(0, 3);
+    return 'K';
+  }
+  const cardKey = (prefix, id) => `${prefix}-${id}`;
+  /** Die Nummer aus einem Schlüssel («FU-12», «fu-12», «#12», «12»); sonst null. Das Kürzel zählt nicht. */
+  function cardNumber(text) {
+    const m = /^\s*(?:[A-Za-z][A-Za-z0-9]{0,5}-|#)?(\d{1,9})\s*$/.exec(String(text == null ? '' : text));
+    return m ? Number(m[1]) : null;
+  }
+
   /** 750 → «1d 4h 30m» (Wochen, Tage, Stunden, Minuten wie GitLab; ohne Monate). 0 → «0m». */
   function formatDuration(minutes) {
     let n = Math.abs(Math.round(Number(minutes) || 0));
@@ -530,6 +555,7 @@
     SOON_DAYS, DUE_FILTERS, cleanDate, isoDate, addDays, dueState, initials, cleanFilter, filterActive, matchCard,
     WIP_MODES, NAME_MAX, TITLE_MAX, STRUCTURE_FORMAT, SUB_COUNT,
     CONTRACT_RULES, RULE_NUMBERS, CONFIRM_MAX, CONFIRM_TEXT_MAX, ruleName,
+    cleanPrefix, prefixFromName, cardKey, cardNumber,
     PRIORITIES, PRIORITY_DEFAULT, priorityRank, cleanPriority, ACCENTS, CARD_COLORS, CARD_COLOR_MODES, ACCENT_TO_CARD, PRIORITY_COLOR, cleanColor, cardColor,
     daysBetween, cleanCount, MINUTES, parseDuration, formatDuration, parseCommands,
     fail, cleanName, cleanTitle, cleanWipLimit, wipState, wipAllows, leafLabel,

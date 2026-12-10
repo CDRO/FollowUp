@@ -96,6 +96,7 @@
     TIME_FUTURE: N_('Arbeit lässt sich nicht für ein Datum in der Zukunft erfassen ({datum}).'),
     TIME_NEGATIVE: N_('So viel lässt sich nicht abziehen: erfasst sind {erfasst}.'),
     SPLIT_COUNT: N_('Eine Karte lässt sich in 2 bis {max} Karten teilen.'),
+    INVALID_PREFIX: N_('Das Kürzel hat 1 bis 6 Zeichen: Buchstaben A–Z und Ziffern, vorne ein Buchstabe.'),
     IMPORT_TOO_MANY: N_('Höchstens {n} Zeilen auf einmal. Bitte die Datei aufteilen.'),
     IMPORT_NO_COLUMN: N_('Das Board hat noch keine Spalte. Bitte in der Tabelle eine Spalte angeben.'),
     CSV_EMPTY: N_('Die Datei ist leer.'),

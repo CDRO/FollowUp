@@ -2081,6 +2081,44 @@ section('CSV-Import: Beispiel herunterladen, Vorschau, importieren, Export bearb
   await s.close();
 });
 
+section('Schlüssel der Karten: auf der Karte, im Dialog, Link öffnet die Karte, Kürzel in den Einstellungen', async () => {
+  const s = await open();
+  const { page } = s;
+  await page.click('#emptySimpleBtn');
+  await menu(page, 'settingsBtn');
+  let d = dialog(page);
+  assert.equal(await d.locator('input[name=cardPrefix]').inputValue(), 'K', 'ein Board ohne Namen: «K»');
+  await d.locator('input[name=cardPrefix]').fill('fu');
+  await d.locator('button[type=submit]').click();
+  await page.locator('dialog[open]').waitFor({ state: 'detached' });
+  await addCard(page, 'Zu erledigen', 'Erste');
+  await addCard(page, 'Zu erledigen', 'Zweite');
+  const key = await card(page, 'Zweite').locator('.card-key').textContent();
+  assert.match(key, /^FU-\d+$/);
+  await card(page, 'Zweite').click();
+  d = dialog(page);
+  assert.equal(await d.locator('h2').textContent(), `Karte ${key}`);
+  assert.equal(await d.locator('.card-key-value').textContent(), key);
+  await s.context.grantPermissions(['clipboard-read', 'clipboard-write']).catch(() => {});
+  await d.locator('button[name=copyLink]').click();
+  await d.locator('.card-link-state').filter({ hasText: /\S/ }).waitFor();
+  const link = await page.evaluate(() => navigator.clipboard.readText().catch(() => '')) || await d.locator('.card-link-state').textContent();
+  assert.match(link, new RegExp(`#b=[^&]+&card=${key}$`));
+  await d.locator('button', { hasText: 'Abbrechen' }).click();
+  await saved(page);
+  // der Link in einem neuen Tab öffnet die Karte; ein Schlüssel, den es nicht gibt, meldet sich
+  const other = await s.context.newPage();
+  await other.goto(link);
+  await ready(other);
+  await other.locator('dialog[open] h2', { hasText: `Karte ${key}` }).waitFor();
+  assert.equal(await other.locator('dialog[open] input[name=title]').inputValue(), 'Zweite');
+  await other.locator('dialog[open] button', { hasText: 'Abbrechen' }).click();
+  await other.evaluate(() => { location.hash = '#card=FU-999'; });
+  await other.locator('#status', { hasText: 'Die Karte «FU-999» gibt es in diesem Board nicht.' }).waitFor();
+  await other.close();
+  await s.close();
+});
+
 section('Tastatur: Alt+Zahl wechselt das Board', async () => {
   const s = await open();
   const { page } = s;
@@ -2655,6 +2693,91 @@ section('Sprachen: Englisch vollständig, Wechsel bleibt', async () => {
   const german = await page.evaluate(() => document.body.innerText.split('\n').filter(l => /\b(und|der|die|das|nicht|Spalte|Karte|Datei)\b/.test(l) && !/Zu erledigen|In Arbeit|Erledigt/.test(l)));
   assert.deepEqual(german, []);
   await s.close();
+});
+
+section('Eingebettet: FollowUpEmbed.mount in einer fremden Seite (embed/, Beispiel packages/embed/demo.html)', async () => {
+  const demo = pathToFileURL(path.join(ROOT, 'packages', 'embed', 'demo.html')).href;
+  const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, locale: 'de-CH' });
+  const page = await context.newPage();
+  const errors = [];
+  page.on('pageerror', e => errors.push(e.message));
+  await page.goto(demo + '#card=CP-7');
+  await page.waitForSelector('.fu-embed .card');
+  // ein schlankes Board ({ columns: [{ id, name, cards: [{ id, title }] }] }) mit Vorgaben; Schlüssel aus dem Kürzel
+  assert.deepEqual(await page.locator('.fu-embed .card-key').allTextContents(), ['CP-3', 'CP-4', 'CP-7', 'CP-12']);
+  // der Link #card=CP-7 öffnet die Karte in der Ansicht des Gastgebers (onCardOpen)
+  await page.waitForFunction(() => !document.getElementById('detail').hidden);
+  assert.equal(await page.locator('#detailKey').textContent(), 'CP-7');
+  await page.click('#detailClose');
+  // Kopf der Spalte: was der Gastgeber zeichnet; ohne editColumns kein Menü und kein Ziehen der Spalten
+  assert.deepEqual(await page.locator('.fu-embed .column-extra .host-badge').allTextContents(), ['Σ 2', 'Σ 1', 'Σ 1']);
+  assert.equal(await page.locator('.fu-embed .column-menu-btn').count(), 0);
+  assert.equal(await page.locator('.fu-embed .column-head[draggable=true]').count(), 0);
+  // das lang der Seite bleibt, das Element trägt die Sprache der Ansicht
+  assert.equal(await page.evaluate(() => document.documentElement.lang), 'de');
+  assert.equal(await page.locator('#host').getAttribute('lang'), 'de');
+  // anlegen, mit der Tastatur verschieben, öffnen, löschen: alles über das Backend des Gastgebers
+  await page.locator('.fu-embed [data-lane="1"] .add-card input').fill('Neu im Cockpit');
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(() => document.querySelectorAll('.fu-embed .card').length === 5);
+  await page.locator('.fu-embed .card', { hasText: 'Offerte prüfen' }).focus();
+  await page.keyboard.press('Alt+ArrowRight');
+  await page.waitForFunction(() => [...document.querySelectorAll('.fu-embed [data-lane="2"] .card-title')].some(n => n.textContent === 'Offerte prüfen'));
+  assert.equal(await page.evaluate(() => document.activeElement.closest('.card').dataset.id), '3', 'der Fokus bleibt auf der verschobenen Karte');
+  await page.locator('.fu-embed .card', { hasText: 'Neu im Cockpit' }).click();
+  assert.equal(await page.locator('#detailKey').textContent(), 'CP-13');
+  await page.locator('.fu-embed .card', { hasText: 'Neu im Cockpit' }).focus();
+  await page.keyboard.press('Delete');
+  const confirm = page.locator('#host dialog[open]');
+  await confirm.waitFor();
+  await confirm.locator('button[type=submit]').click();
+  await page.waitForFunction(() => document.querySelectorAll('.fu-embed .card').length === 4);
+  // eigene Karten: der Inhalt kommt vom Gastgeber, die Hülle (Tastatur, Ziehen) bleibt
+  await page.check('#customCards');
+  await page.waitForSelector('.fu-embed .card.card-custom .host-card');
+  assert.equal(await page.locator('.fu-embed .card.card-custom[tabindex="0"][draggable="true"]').count(), 4);
+  // Fassung: dunkel nach Wahl des Gastgebers; die Farben gelten nur im Element, die Seite behält ihre
+  await page.selectOption('#theme', 'dark');
+  assert.equal(await page.locator('#host').getAttribute('data-theme'), 'dark');
+  assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('.fu-embed')).getPropertyValue('--bg').trim()), '#101216');
+  assert.equal(await page.evaluate(() => getComputedStyle(document.body).backgroundColor), 'rgb(250, 247, 240)');
+  assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('.host-bar')).fontFamily), 'Georgia, serif', 'das Stylesheet greift nicht in die Seite');
+  // der Gastgeber überschreibt Variablen auf .fu-embed (hier nur hell)
+  await page.selectOption('#theme', 'light');
+  assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('.fu-embed')).getPropertyValue('--accent').trim()), '#8a4b08');
+
+  // ohne onCardOpen: der Dialog der Karte von FollowUp, im Element; ohne createCard kein Feld «Karte hinzufügen»
+  await page.evaluate(() => {
+    window.demoView.destroy();
+    const cards = [{ id: 1, title: 'Eins', description: '' }];
+    window.updates = [];
+    window.second = window.FollowUpEmbed.mount(document.getElementById('host'), {
+      language: 'en',
+      backend: {
+        getBoard: async () => ({ name: 'Zwei', cardPrefix: 'ZW', columns: [{ id: 10, name: 'Offen', cards: JSON.parse(JSON.stringify(cards)) }] }),
+        updateCard: async (id, patch) => { window.updates.push(patch); Object.assign(cards[0], patch); return cards[0]; },
+        listComments: async () => [], listHistory: async () => [],
+      },
+      cardLink: card => 'https://cockpit.example/#card=' + card.key,
+    });
+  });
+  await page.waitForSelector('.fu-embed .card');
+  assert.equal(await page.locator('.fu-embed .add-card:visible').count(), 0);
+  assert.equal(await page.locator('#host').getAttribute('lang'), 'en');
+  await page.locator('.fu-embed .card').click();
+  const d = page.locator('#host dialog[open]');
+  await d.waitFor();
+  assert.equal(await d.locator('.card-key-value').textContent(), 'ZW-1');
+  await d.locator('input[name=title]').fill('Eins geändert');
+  await d.locator('button[type=submit]').click();
+  await page.waitForFunction(() => document.querySelector('.fu-embed .card-title').textContent === 'Eins geändert');
+  assert.equal(await page.evaluate(() => window.updates[0].title), 'Eins geändert');
+  // destroy räumt auf
+  await page.evaluate(() => window.second.destroy());
+  assert.equal(await page.locator('#host').getAttribute('class'), 'host-board');
+  assert.equal(await page.locator('#host *').count(), 0);
+  assert.deepEqual(errors, []);
+  await context.close();
 });
 
 (async () => {

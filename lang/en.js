@@ -778,4 +778,15 @@ NoNotesI18n.extend('en', {
   "Aus dem Feld «Karte hinzufügen» zur untersten Karte der Spalte, oder zur obersten der nächsten Spalte": "From the field “Add card” to the bottom card of the column, or to the top card of the next column",
   "«Datei ▾ › CSV importieren…» übernimmt Karten aus einer Tabelle: Überschriften wie im CSV-Export (eine Beispiel-CSV gibt es im Dialog). Eine Zeile mit der ID einer Karte dieses Boards ändert diese Karte, auch ihre Spalte; jede andere Zeile wird eine neue Karte. Fehlende Spalten, Personen, Tags und Bahnen werden angelegt. Die Vorschau zeigt vorher, was geschieht und welche Zeilen nicht gehen (etwa wegen einer Limite oder eines Vertrags).": "“File ▾ › Import CSV…” takes over cards from a table: headings as in the CSV export (a sample CSV is in the dialog). A row with the ID of a card of this board changes that card, also its column; every other row becomes a new card. Missing columns, people, tags and swimlanes are created. The preview shows beforehand what will happen and which rows do not work (for instance because of a limit or a contract).",
   "CSV importieren…": "Import CSV…",
+  // Schlüssel der Karten
+  "Das Kürzel hat 1 bis 6 Zeichen: Buchstaben A–Z und Ziffern, vorne ein Buchstabe.": "The prefix has 1 to 6 characters: letters A–Z and digits, starting with a letter.",
+  "Die Karte «{schluessel}» gibt es in diesem Board nicht.": "There is no card “{schluessel}” on this board.",
+  "Schlüssel der Karte": "Key of the card",
+  "Schlüssel": "Key",
+  "Link kopiert.": "Link copied.",
+  "Karte {schluessel}": "Card {schluessel}",
+  "Kürzel der Karten: «{alt}» → «{neu}»": "Card prefix: “{alt}” → “{neu}”",
+  "Aus CSV importiert: {neu} neu, {geaendert} geändert": "Imported from CSV: {neu} new, {geaendert} changed",
+  "Kürzel der Karten": "Card prefix",
+  "Vor der Nummer jeder Karte, etwa «{schluessel}». Links finden die Karte auch nach einer Änderung.": "Before the number of every card, for instance “{schluessel}”. Links still find the card after a change.",
 });

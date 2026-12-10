@@ -115,6 +115,7 @@
     const seen = global.FollowUpBoardView.render($('board'), board, viewCtx, focus, { filter });
     emit('board:rendered', { board });
     maybeAskBacklog();
+    if (wantedCard) setTimeout(openWantedCard, 0);
     const active = global.FollowUpRules.filterActive(filter);
     $('filterCount').textContent = active ? t('{n} von {alle} Karten', { n: seen.shown, alle: seen.total }) : '';
     $('filterResetBtn').hidden = !active;
@@ -169,7 +170,29 @@
     await refresh(failed && focus ? Object.assign({}, focus, { keep: true }) : focus);
   }
 
-  const dialogCtx = { get backend() { return backend; }, get shell() { return shell; } };
+  /** Ein Link auf eine Karte: diese Seite mit dem Board und dem Schlüssel der Karte (#b=…&card=FU-12). */
+  const cardLink = c => global.location.href.split('#')[0] + '#b=' + encodeURIComponent(shell.state().boardId) + '&card=' + encodeURIComponent(c.key);
+  const dialogCtx = { get backend() { return backend; }, get shell() { return shell; }, cardLink };
+
+  // ---------- Link auf eine Karte ----------
+  // Steht in der Adresse ein Schlüssel (#b=…&card=FU-12), öffnet sich die Karte, sobald ihr Board gezeichnet ist. Die Hülle schreibt
+  // die Adresse danach wieder auf das Board allein.
+  let wantedCard = null;
+  const hashParam = name => { const m = new RegExp(`[#&]${name}=([^&]*)`).exec(global.location.hash || ''); return m ? decodeURIComponent(m[1]) : null; };
+  function noteWantedCard() {
+    const key = hashParam('card');
+    if (key) wantedCard = { key, board: hashParam('b') };
+  }
+  function openWantedCard() {
+    if (!wantedCard || !board) return;
+    if (wantedCard.board && shell.state().boardId !== wantedCard.board) return; // das Board wird noch gewechselt
+    const { key } = wantedCard;
+    wantedCard = null;
+    const n = global.FollowUpRules.cardNumber(key);
+    const hit = n == null ? null : global.FollowUpBoardView.lanes(board).flatMap(l => l.cards).find(c => c.id === n);
+    if (hit) viewCtx.openCard(hit);
+    else notify(t('Die Karte «{schluessel}» gibt es in diesem Board nicht.', { schluessel: key }), 'error');
+  }
 
   async function pickStructure() {
     const picked = await shell.readStructureFile();
@@ -675,6 +698,8 @@
   }
 
   async function boot() {
+    noteWantedCard(); // vor der Hülle: sie schreibt die Adresse auf das Board allein
+    global.addEventListener('hashchange', () => { noteWantedCard(); if (wantedCard) setTimeout(openWantedCard, 0); });
     I18n.init();
     Theme.init();
     I18n.translateDom(document.body);

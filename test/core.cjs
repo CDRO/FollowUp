@@ -1165,7 +1165,7 @@ section('Prioritäten, Blockiert, Farben und Alter von Karten', () => {
     assert.ok(DB.getBoard(db).columns[1].cards.every(c => !c.aging));
 
     // Einstellungen des Boards und Farben von Spalten
-    assert.deepEqual(DB.setBoardSettings(db, { accent: 'teal', cardColors: 'priority', personWip: '2' }), { accent: 'teal', cardColors: 'priority', personWip: 2, agingDays: null, swimlanesOn: true, timeTracking: false, estimates: false });
+    assert.deepEqual(DB.setBoardSettings(db, { accent: 'teal', cardColors: 'priority', personWip: '2' }), { accent: 'teal', cardColors: 'priority', personWip: 2, agingDays: null, swimlanesOn: true, timeTracking: false, estimates: false, cardPrefix: 'MUS' });
     throwsCode(() => DB.setBoardSettings(db, { cardColors: 'bunt' }), 'INVALID_COLOR');
     throwsCode(() => DB.setBoardSettings(db, { accent: 'rosa' }), 'INVALID_COLOR');
     throwsCode(() => DB.setBoardSettings(db, { personWip: 0 }), 'INVALID_NUMBER');
@@ -1973,6 +1973,36 @@ section('Eine Karte teilen: Schätzung verteilt, Arbeit und Kommentare bleiben',
   db.close();
 });
 
+// ---------- Schlüssel der Karten ----------
+
+section('Schlüssel der Karten: Kürzel und Nummer, ändern, Links über die Nummer', () => {
+  assert.deepEqual(['Follow Up', 'Projekt Alpha Beta Gamma Delta', 'Marketing', 'Über 2 Ämter', '', '!!'].map(R.prefixFromName), ['FU', 'PABG', 'MAR', 'UA', 'K', 'K']);
+  assert.equal(R.cleanPrefix(' fu2 '), 'FU2');
+  for (const bad of ['', '2FU', 'F-U', 'ABCDEFG', 'Ä']) throwsCode(() => R.cleanPrefix(bad), 'INVALID_PREFIX');
+  assert.deepEqual(['FU-12', 'fu-12', '#12', '12', ' XY-7 ', 'FU-', 'FU-12a', 'ABCDEFG-1'].map(R.cardNumber), [12, 12, 12, 12, 7, null, null, null]);
+
+  const db = DB.create(SQL, { name: 'Follow Up' });
+  const col = DB.createColumn(db, { name: 'Offen' });
+  const a = DB.createCard(db, col.id, { title: 'a' });
+  const b = DB.createCard(db, col.id, { title: 'b' });
+  assert.deepEqual([a.key, b.key, DB.getBoard(db).cardPrefix], [`FU-${a.id}`, `FU-${b.id}`, 'FU']);
+  // gelöscht: die Nummer kommt nicht wieder
+  DB.deleteCard(db, b.id);
+  const c = DB.createCard(db, col.id, { title: 'c' });
+  assert.ok(c.id > b.id, 'eine Nummer wird nie zweimal vergeben');
+  // umbenennen ändert das Kürzel nicht; setzen schon, mit Verlauf
+  DB.setBoardName(db, 'Ganz anders');
+  assert.equal(DB.getBoard(db).cardPrefix, 'FU');
+  DB.setBoardSettings(db, { cardPrefix: 'ops' });
+  assert.equal(DB.getBoard(db).columns[0].cards[0].key, `OPS-${a.id}`);
+  assert.deepEqual(DB.listHistory(db).filter(h => h.action === 'board.prefix').map(h => h.data), [{ from: 'FU', to: 'OPS' }]);
+  throwsCode(() => DB.setBoardSettings(db, { cardPrefix: '1x' }), 'INVALID_PREFIX');
+  // eine ältere Datei ohne Kürzel leitet es aus dem Namen ab
+  db.run("DELETE FROM meta WHERE key = 'card_prefix'");
+  assert.equal(DB.getBoard(db).cardPrefix, 'GA');
+  db.close();
+});
+
 // ---------- CSV-Import ----------
 
 section('CSV lesen: Trennzeichen, Anführungszeichen, Überschriften, Werte', () => {
@@ -2083,7 +2113,7 @@ section('Schichten', () => {
     // plugins.js (Kopie des Kerns) lädt die Skripte der Erweiterungen und braucht dafür das Dokument
     assert.doesNotMatch(read(f), f.endsWith('/plugins.js') ? /\b(indexedDB|FollowUpDB|FollowUpStorage|initSqlJs)\b/ : /\b(indexedDB|document\.|FollowUpDB|FollowUpStorage|initSqlJs)\b/, `${f}: core kennt weder Daten noch Speicher noch Dokument`);
   }
-  for (const f of jsIn('packages/ui')) {
+  for (const f of [...jsIn('packages/ui'), 'packages/embed/embed.js']) {
     const src = read(f);
     assert.doesNotMatch(src, /\b(indexedDB|showOpenFilePicker|showSaveFilePicker|FollowUpDB|FollowUpStorage|initSqlJs)\b/, `${f}: die Oberfläche kennt nur Backend und Hülle`);
     assert.doesNotMatch(src, /\b(SELECT|INSERT INTO|UPDATE \w+ SET|DELETE FROM)\b/, `${f}: kein SQL in der Oberfläche`);
@@ -2099,7 +2129,7 @@ section('Schichten', () => {
     assert.doesNotMatch(read(f), /confirmed\s*:|confirmed\s*=/, `${f}: der Katalog bestätigt nie einen Vertrag`);
   }
   // Jede Browser-Datei ist eine IIFE mit genau einer globalen Variable FollowUp…
-  for (const f of [...jsIn('packages/core'), ...jsIn('packages/data'), ...jsIn('packages/store-local'), ...jsIn('packages/ui'), ...jsIn('packages/agent'), 'editions/local/edition.js']) {
+  for (const f of [...jsIn('packages/core'), ...jsIn('packages/data'), ...jsIn('packages/store-local'), ...jsIn('packages/ui'), ...jsIn('packages/agent'), 'packages/embed/embed.js', 'editions/local/edition.js']) {
     const globals = [...read(f).matchAll(/\bglobal\.(FollowUp\w+)\s*=[^=]/g)].map(m => m[1]);
     assert.equal(new Set(globals).size, 1, `${f}: genau eine globale Variable, gefunden: ${globals.join(', ') || 'keine'}`);
   }
@@ -2113,10 +2143,44 @@ section('Schichten', () => {
   }
 });
 
+section('Eingebettet: embed/ ist aktuell, das Stylesheet gilt nur in .fu-embed', () => {
+  const { execFileSync } = require('node:child_process');
+  execFileSync(process.execPath, [path.join(ROOT, 'tools/embed.cjs'), '--check'], { stdio: 'pipe' }); // wirft, wenn embed/ veraltet ist
+  const { scopeSelector, scopeCss } = require(path.join(ROOT, 'tools/embed.cjs'));
+  assert.equal(scopeSelector(':root'), ':where(.fu-embed)');
+  assert.equal(scopeSelector('html'), ':where(.fu-embed)');
+  assert.equal(scopeSelector(':where(:root)'), ':where(.fu-embed)');
+  assert.equal(scopeSelector('body:not(.view-list) .layout'), ':where(.fu-embed:not(.view-list)) .layout');
+  assert.equal(scopeSelector(':root[data-theme="dark"] [data-color="rot"]'), ':where(.fu-embed[data-theme="dark"]) [data-color="rot"]');
+  assert.equal(scopeSelector('.card:hover'), '.fu-embed .card:hover');
+  assert.equal(scopeSelector('bodyguard .x'), '.fu-embed bodyguard .x');
+  assert.equal(scopeSelector('.swatch', 'dark'), '.fu-embed[data-theme="dark"] .swatch');
+  const out = scopeCss('/* a { } */ :root { --a: 1; }\n@media (prefers-color-scheme: dark) { :root { --a: 2; } .x { color: red; } }\n@media print { .y, html { display: none; } }\n@property --a { syntax: "<color>"; inherits: true; initial-value: red; }\n:root.theme-fading { transition: none; }\n.u { background: url("data:image/svg+xml,%3Csvg%3E{}%3C/svg%3E"); }\n@keyframes spin { to { transform: rotate(1turn); } }');
+  assert.match(out, /^:where\(\.fu-embed\) \{--a: 1;\}$/m);
+  assert.match(out, /^:where\(\.fu-embed\[data-theme="dark"\]\) \{--a: 2;\}$/m);
+  assert.match(out, /^\.fu-embed\[data-theme="dark"\] \.x \{color: red;\}$/m);
+  assert.match(out, /@media print \{\n\.fu-embed \.y, :where\(\.fu-embed\) \{display: none;\}\n\}/);
+  assert.match(out, /\.fu-embed \.u \{background: url\("data:image\/svg\+xml,%3Csvg%3E\{\}%3C\/svg%3E"\);\}/);
+  assert.match(out, /@keyframes spin \{ to \{ transform: rotate\(1turn\); \} \}/);
+  assert.doesNotMatch(out, /@property|theme-fading|prefers-color-scheme|a \{ \}/);
+  // jede Regel des fertigen Blatts beginnt bei .fu-embed (ausser in @keyframes)
+  const css = read('embed/followup-embed.css').replace(/\/\*[\s\S]*?\*\//g, '').replace(/@keyframes[^{]*\{(?:[^{}]*\{[^{}]*\})*[^{}]*\}/g, '');
+  const loose = css.split('\n').filter(l => /\{/.test(l) && !/^(@media|@supports|@page)/.test(l))
+    .flatMap(l => l.slice(0, l.indexOf('{')).split(/,(?![^()]*\))/).map(x => x.trim())).filter(x => x && !/^(:where\()?\.fu-embed/.test(x));
+  assert.deepEqual(loose, [], 'Selektoren ausserhalb von .fu-embed');
+  // nur die Teile, die die Ansicht braucht: keine Datenschicht, kein Speicher, keine Hülle, keine App
+  const js = read('embed/followup-embed.js');
+  for (const name of ['FollowUpDB', 'FollowUpStorage', 'FollowUpLocalShell', 'FollowUpApp', 'initSqlJs']) assert.doesNotMatch(js, new RegExp(`global\\.${name}\\s*=`), `${name} gehört nicht ins Einbetten`);
+  assert.match(js, /global\.FollowUpEmbed = /);
+  assert.match(js, /FOLLOWUP_EMBED_VERSION = "v\d+\.\d+\.\d+"/);
+  for (const f of ['LICENSE', 'NOTICE', 'nonotes-editor-LICENSE.txt']) assert.ok(fs.existsSync(path.join(ROOT, 'embed', f)), `embed/${f}`);
+  assert.deepEqual(JSON.parse(read('package.json')).files, ['embed/'], 'eine Git-Abhängigkeit bekommt nur embed/');
+});
+
 /** Alle Textschlüssel im Quelltext: t('…'), tn('…', '…'), N_('…'). */
 function sourceKeys() {
   const keys = new Set();
-  const files = [...jsIn('packages/core'), ...jsIn('packages/data'), ...jsIn('packages/store-local'), ...jsIn('packages/ui'), 'editions/local/edition.js'];
+  const files = [...jsIn('packages/core'), ...jsIn('packages/data'), ...jsIn('packages/store-local'), ...jsIn('packages/ui'), 'packages/embed/embed.js', 'editions/local/edition.js'];
   const lit = String.raw`'((?:[^'\\]|\\.)*)'`;
   for (const f of files) {
     const src = read(f);

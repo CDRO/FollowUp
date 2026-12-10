@@ -230,7 +230,7 @@
     const swim = board.swimlanes.find(s => s.id === card.swimlaneId);
     const tagNames = new Map((board.tags || []).map(x => [x.id, x.name]));
     return {
-      id: card.id, title: card.title, lane_id: lane.id, lane: lane.label, position: card.position,
+      id: card.id, key: card.key || null, title: card.title, lane_id: lane.id, lane: lane.label, position: card.position,
       due_date: card.dueDate, due: R.dueState(card.dueDate, ctx.today(), lane.isDone, swim ? swim.dueWarnDays : undefined),
       started_at: card.startedAt, finished_at: card.finishedAt, estimate: card.estimate == null ? null : R.formatDuration(card.estimate), spent: card.spent ? R.formatDuration(card.spent) : null, comments: card.comments || 0,
       priority: card.priority, blocked: card.blocked != null, blocked_reason: card.blocked || null, color: card.color || null, days_in_lane: card.age,
@@ -249,6 +249,7 @@
     if (item.tags.length) parts.push(item.tags.map(x => '#' + x.name).join(' '));
     if (item.swimlane) parts.push(`swimlane ${quote(item.swimlane.name)}`);
     if (item.checklist.total) parts.push(`checklist ${item.checklist.done}/${item.checklist.total}`);
+    if (item.key) parts.push(`key ${item.key}`);
     return parts.join(' — ');
   }
 

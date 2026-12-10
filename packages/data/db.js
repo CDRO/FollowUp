@@ -218,6 +218,7 @@
       setMeta(db, 'schema', SCHEMA);
       setMeta(db, 'board_id', newId());
       setMeta(db, 'board_name', R.cleanName(o.name));
+      setMeta(db, 'card_prefix', R.prefixFromName(o.name)); // fest ab dem Anlegen: der Schlüssel einer Karte ändert sich nicht mit dem Namen
       setMeta(db, 'wip_mode', 'warn');
       setMeta(db, 'created_at', clock());
     });
@@ -427,7 +428,13 @@
     const mode = getMeta(db, 'card_colors');
     return { accent: R.ACCENTS.includes(accent) ? accent : R.ACCENTS[0], cardColors: R.CARD_COLOR_MODES.includes(mode) ? mode : 'manual',
       personWip: count('person_wip'), agingDays: count('aging_days'), swimlanesOn: lanesOn(db),
-      timeTracking: getMeta(db, 'time_tracking') === '1', estimates: getMeta(db, 'estimates') === '1' };
+      timeTracking: getMeta(db, 'time_tracking') === '1', estimates: getMeta(db, 'estimates') === '1', cardPrefix: prefixOf(db) };
+  }
+
+  /** Das Kürzel der Schlüssel: gesetzt, sonst (ältere Dateien) aus dem Namen des Boards. */
+  function prefixOf(db) {
+    const v = getMeta(db, 'card_prefix');
+    try { return v ? R.cleanPrefix(v) : R.prefixFromName(getMeta(db, 'board_name')); } catch (e) { return R.prefixFromName(getMeta(db, 'board_name')); }
   }
 
   /** Sind die Bahnen quer eingeschaltet? Ausgeschaltet bleiben Zuteilung, Regeln und Limiten gespeichert, gelten aber nicht:
@@ -483,6 +490,7 @@
       card.comments = commentsBy.get(r.id) || 0;
       card.age = R.daysBetween(card.enteredAt, now);
       card.aging = !!set.agingDays && work.has(card.columnId) && card.age >= set.agingDays;
+      card.key = R.cardKey(set.cardPrefix, card.id);
       return card;
     });
     const of = id => cards.filter(c => c.columnId === id);
@@ -508,7 +516,7 @@
       schema: SCHEMA,
       wipMode: wipMode(db),
       accent: set.accent, cardColors: set.cardColors, personWip: set.personWip, agingDays: set.agingDays, swimlanesOn: set.swimlanesOn,
-      timeTracking: set.timeTracking, estimates: set.estimates, backlogColumn: backlog,
+      timeTracking: set.timeTracking, estimates: set.estimates, backlogColumn: backlog, cardPrefix: set.cardPrefix,
       structureFrom: getMeta(db, 'structure_from') || '',
       structureAt: getMeta(db, 'structure_at') || '',
       people,
@@ -547,6 +555,12 @@
     if ('agingDays' in p) setMeta(db, 'aging_days', R.cleanCount(p.agingDays, 365));
     if ('timeTracking' in p) setMeta(db, 'time_tracking', p.timeTracking ? '1' : '0');
     if ('estimates' in p) setMeta(db, 'estimates', p.estimates ? '1' : '0');
+    if ('cardPrefix' in p) {
+      const from = prefixOf(db);
+      const to = R.cleanPrefix(p.cardPrefix);
+      setMeta(db, 'card_prefix', to);
+      if (to !== from) log(db, 'board.prefix', null, { from, to });
+    }
     if ('swimlanesOn' in p && !!p.swimlanesOn !== lanesOn(db)) {
       setMeta(db, 'swimlanes_off', p.swimlanesOn ? '0' : '1');
       log(db, p.swimlanesOn ? 'swimlanes.on' : 'swimlanes.off', null, {});

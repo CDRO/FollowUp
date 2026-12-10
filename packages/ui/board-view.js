@@ -3,6 +3,11 @@
    ctx: { backend, act(fn, focus), moveCard(id, laneId, options), openCard, deleteCard, editColumn, editContract, editSwimlane, deleteColumn,
    splitColumn, unsplitColumn, addColumn, simpleStart, pickTemplate, pickStructure }; view: { filter, today }.
 
+   Für einen Gastgeber, der FollowUp einbettet (packages/embed/embed.js, docs/EMBED.md), dazu wahlweise im ctx:
+   - can: { addCard, moveCard, deleteCard, editColumns } – was die Ansicht anbietet (fehlt ein Eintrag, gilt er).
+   - renderCard(card, { lane, board, column }) → Knoten oder null: der Inhalt der Karte (die Hülle mit Tastatur und Ziehen bleibt).
+   - renderColumnHead(column, { board, parent }) → Knoten oder null: kommt in den Kopf der Spalte oder des Unterstatus.
+
    Eine unterteilte Spalte zeigt ihre zwei Unterstatus nebeneinander unter einem Kopf, getrennt durch eine gestrichelte Linie.
    Karten liegen in «Bahnen» der Spalten: gewöhnlichen Spalten und Unterstatus.
 
@@ -21,6 +26,14 @@
   const el = UI.el;
 
   let drag = null; // { type: 'card' | 'column', id }
+  const can = (ctx, what) => !ctx.can || ctx.can[what] !== false;
+  /** Was ein Gastgeber in den Kopf einer Spalte legt (renderColumnHead); ein Fehler dort lässt die Spalte stehen. */
+  function headExtra(ctx, col, extra) {
+    if (typeof ctx.renderColumnHead !== 'function') return null;
+    let node = null;
+    try { node = ctx.renderColumnHead(col, extra); } catch (e) { global.console.warn(e); }
+    return node && typeof node === 'object' && 'nodeType' in node ? el('span', { class: 'column-extra' }, node) : null;
+  }
 
   /** Die Bahnen der Spalten von links nach rechts: gewöhnliche Spalten und die Unterstatus der unterteilten. */
   function lanes(board) {
@@ -87,6 +100,7 @@
   function contractMark(lane, ctx) {
     if (!lane.contract) return null;
     const lines = global.FollowUpDialogs.contractLines(lane.contract, ctx.lanes);
+    if (!can(ctx, 'editColumns')) return el('span', { class: 'contract-mark contract-mark-static', title: t('Vertrag: {punkte}', { punkte: lines.join(' · ') }), text: '§' });
     return el('button', { type: 'button', class: 'contract-mark ghost small', title: t('Vertrag: {punkte}', { punkte: lines.join(' · ') }),
       'aria-label': t('Vertrag von «{spalte}» bearbeiten', { spalte: lane.name }), text: '§', on: { click: () => ctx.editContract(lane) } });
   }
@@ -124,6 +138,10 @@
     container.classList.toggle('board-lanes', grid && board.columns.length > 0);
     container.style.gridTemplateColumns = '';
     container.style.gridTemplateRows = '';
+    if (!board.columns.length && !can(ctx, 'editColumns')) {
+      container.append(el('div', { class: 'empty-state' }, el('h2', { text: t('Dieses Board hat noch keine Spalten.') })));
+      return { shown: 0, total: 0 };
+    }
     if (!board.columns.length) {
       container.append(el('div', { class: 'empty-state' },
         el('h2', { text: t('Dieses Board hat noch keine Spalten.') }),
@@ -156,7 +174,8 @@
           el('h2', { class: 'swimlane-name', text: row.name }), el('span', { class: 'swimlane-count', text: tn('{n} Karte', '{n} Karten', count) }),
           row.id != null && row.wipLimit != null ? el('span', { class: 'wip swimlane-wip', 'data-state': row.wipState, title: t('{n} von höchstens {limite} Karten dieser Bahn in Arbeit', { n: row.count, limite: row.wipLimit }), text: `${row.count} / ${row.wipLimit}` }) : null,
           row.id != null && row.ignoresWip ? el('span', { class: 'swimlane-flag', title: t('Karten dieser Bahn zählen nicht gegen die Limiten der Spalten'), text: t('ohne Spaltenlimite') }) : null,
-          row.id != null && row.contract ? el('button', { type: 'button', class: 'contract-mark ghost small', title: t('Regeln der Bahn: {punkte}', { punkte: D.contractLines(row.contract, labels).join(' · ') }),
+          row.id != null && row.contract && !can(ctx, 'editColumns') ? el('span', { class: 'contract-mark contract-mark-static', title: t('Regeln der Bahn: {punkte}', { punkte: D.contractLines(row.contract, labels).join(' · ') }), text: '§' }) : null,
+          row.id != null && row.contract && can(ctx, 'editColumns') ? el('button', { type: 'button', class: 'contract-mark ghost small', title: t('Regeln der Bahn: {punkte}', { punkte: D.contractLines(row.contract, labels).join(' · ') }),
             'aria-label': t('Regeln der Bahn «{bahn}» bearbeiten', { bahn: row.name }), text: '§', on: { click: () => ctx.editSwimlane(row) } }) : null);
         title.style.gridRow = String(3 + 2 * k);
         container.append(title);
@@ -207,7 +226,7 @@
     const list = el('ol', { class: 'cards', role: 'list', 'aria-label': where },
       cards.map((card, cardIndex) => cardNode(state, lane, row, cards, card, cardIndex)));
     const input = el('input', { type: 'text', maxlength: 300, autocomplete: 'off', placeholder: t('Karte hinzufügen…'), 'aria-label': t('Neue Karte in «{spalte}»', { spalte: lane.name }), 'aria-keyshortcuts': 'Enter Shift+Enter Tab Shift+Tab', title: t('Enter: Karte anlegen · Shift+Enter: anlegen und öffnen · Shift+Tab, Tab: zu den Karten') });
-    const form = el('form', { class: 'add-card', on: { submit: ev => {
+    const form = el('form', { class: 'add-card', hidden: !can(ctx, 'addCard'), on: { submit: ev => {
       ev.preventDefault();
       const title = input.value.trim();
       if (!title) return;
@@ -252,7 +271,7 @@
     if (grid) host.dataset.swimlane = row.id == null ? '' : row.id;
     const target = ev => { const before = cardBefore(list, ev.clientY, drag.id); return before; };
     host.addEventListener('dragover', ev => {
-      if (!drag || drag.type !== 'card') return;
+      if (!drag || drag.type !== 'card' || !can(ctx, 'moveCard')) return;
       ev.preventDefault();
       ev.dataTransfer.dropEffect = 'move';
       clearMarks(container);
@@ -262,7 +281,7 @@
       host.classList.add('drop-target');
     });
     host.addEventListener('drop', ev => {
-      if (!drag || drag.type !== 'card') return;
+      if (!drag || drag.type !== 'card' || !can(ctx, 'moveCard')) return;
       ev.preventDefault();
       const d = drag;
       const before = target(ev);
@@ -301,13 +320,15 @@
       { label: t('Löschen…'), danger: true, run: () => ctx.deleteColumn(col) },
     ].filter(Boolean));
 
-    const header = el('header', { class: 'column-head', draggable: 'true', title: t('Ziehen, um die Spalte zu verschieben') },
+    const columnsEditable = can(ctx, 'editColumns');
+    const header = el('header', { class: 'column-head', draggable: columnsEditable ? 'true' : 'false', title: columnsEditable ? t('Ziehen, um die Spalte zu verschieben') : null },
       el('h2', { class: 'column-name', text: col.name }),
       col.isBacklog ? el('span', { class: 'backlog-mark', title: t('Ideensammlung (Backlog): was hier liegt, ist noch nicht begonnen'), text: t('Backlog') }) : null,
       col.isDone ? el('span', { class: 'done-mark', title: t('Erledigt-Spalte'), 'aria-label': t('Erledigt-Spalte'), text: '✓' }) : null,
       split ? null : contractMark(col, ctx),
+      headExtra(ctx, col, { board, parent: null }),
       wipBadge(col),
-      menu);
+      columnsEditable ? menu : null);
 
     const section = el('section', { class: 'column' + (split ? ' column-split' : ''), 'data-id': col.id, 'data-wip-state': col.wipState, 'data-color': col.color || null, 'aria-label': col.name }, header);
     if (split) {
@@ -320,7 +341,7 @@
           { label: t('Unterteilung aufheben'), run: () => ctx.unsplitColumn(col) },
         ]);
         const node = el('div', { class: 'subcolumn', 'data-id': sub.id, 'data-wip-state': sub.wipState, role: 'group', 'aria-label': t('{spalte}, Unterstatus {status}', { spalte: col.name, status: sub.name }) },
-          el('div', { class: 'sub-head' }, el('h3', { class: 'sub-name', text: sub.name }), contractMark(sub, { editContract: lane => ctx.editContract(lane, col) }), wipBadge(sub), subMenu));
+          el('div', { class: 'sub-head' }, el('h3', { class: 'sub-name', text: sub.name }), contractMark(sub, { lanes: ctx.lanes, can: ctx.can, editContract: lane => ctx.editContract(lane, col) }), headExtra(ctx, sub, { board, parent: col }), wipBadge(sub), columnsEditable ? subMenu : null));
         if (grid) node.style.gridColumn = String(subIndex + 1);
         laneFields(state, sub, node, 3); // im Unterstatus beginnt das Raster bei seinem Kopf (Zeile 2 des Boards)
         return node;
@@ -369,6 +390,7 @@
     const mark = D.PRIORITY_MARKS[card.priority];
     const tags = (card.tags || []).map(id => state.tags.get(id)).filter(Boolean);
     const meta = [
+      card.key ? el('span', { class: 'card-key', title: t('Schlüssel der Karte'), text: card.key }) : null,
       card.blocked != null ? el('span', { class: 'card-blocked', title: card.blocked ? t('Blockiert: {grund}', { grund: card.blocked }) : t('Blockiert'), text: card.blocked ? t('Blockiert: {grund}', { grund: card.blocked }) : t('Blockiert') }) : null,
       card.checklist.total ? el('span', { class: 'card-checklist', 'data-done': String(card.checklist.done === card.checklist.total),
         title: t('Checkliste: {erledigt} von {alle} erledigt', { erledigt: card.checklist.done, alle: card.checklist.total }),
@@ -382,7 +404,7 @@
       people.length ? el('span', { class: 'card-people', 'aria-label': t('Personen: {namen}', { namen: people.map(p => p.name).join(', ') }) },
         people.map(p => el('span', { class: 'person-badge' + (p.overloaded ? ' person-over' : ''), title: p.overloaded ? t('{name}: {n} Karten in Arbeit, über der Limite je Person', { name: p.name, n: p.load }) : p.name, 'data-person': p.id, 'data-card-color': p.color, text: p.initials }))) : null,
     ].filter(Boolean);
-    const node = el('li', { class: 'card' + (card.blocked != null ? ' card-is-blocked' : ''), tabindex: '0', draggable: 'true', 'data-id': card.id, 'data-priority': card.priority,
+    const node = el('li', { class: 'card' + (card.blocked != null ? ' card-is-blocked' : ''), tabindex: '0', draggable: can(ctx, 'moveCard') ? 'true' : 'false', 'data-id': card.id, 'data-priority': card.priority,
       'data-card-color': R.cardColor(card, state.board) || null, 'aria-keyshortcuts': 'Enter Alt+ArrowLeft Alt+ArrowRight Alt+ArrowUp Alt+ArrowDown Delete' },
       el('span', { class: 'card-head' },
         mark ? el('span', { class: 'card-priority', 'data-priority': card.priority, title: t('Priorität: {prioritaet}', { prioritaet: D.priorityName(card.priority) }), 'aria-label': t('Priorität: {prioritaet}', { prioritaet: D.priorityName(card.priority) }), text: mark }) : null,
@@ -392,6 +414,12 @@
       text ? el('span', { class: 'card-text', text }) : null,
       meta.length ? el('span', { class: 'card-meta' }, meta) : null);
 
+    // ein Gastgeber kann den Inhalt der Karte selbst zeichnen; Tastatur, Ziehen und Öffnen bleiben bei der Ansicht
+    if (typeof ctx.renderCard === 'function') {
+      let custom = null;
+      try { custom = ctx.renderCard(card, { lane, board: state.board, column: lane }); } catch (e) { global.console.warn(e); }
+      if (custom && typeof custom === 'object' && 'nodeType' in custom) { node.replaceChildren(custom); node.classList.add('card-custom'); }
+    }
     node.addEventListener('click', () => ctx.openCard(card));
     node.addEventListener('dragstart', ev => {
       drag = { type: 'card', id: card.id };
@@ -414,10 +442,11 @@
       if (ev.target !== node || ev.ctrlKey || ev.metaKey) return;
       const key = ev.key;
       if (key === 'Enter' || key === 'F2') { ev.preventDefault(); ctx.openCard(card); return; }
-      if (key === 'Delete') { ev.preventDefault(); ctx.deleteCard(card); return; }
+      if (key === 'Delete') { if (can(ctx, 'deleteCard')) { ev.preventDefault(); ctx.deleteCard(card); } return; }
       if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(key)) return;
       ev.preventDefault();
       if (ev.altKey) {
+        if (!can(ctx, 'moveCard')) return;
         // innerhalb des Felds: vor die sichtbare Karte darüber, oder hinter die darunter (vor die übernächste)
         if (key === 'ArrowUp' && cardIndex > 0) ctx.moveCard(card.id, lane.id, { beforeId: cards[cardIndex - 1].id });
         else if (key === 'ArrowDown' && cardIndex < cards.length - 1) ctx.moveCard(card.id, lane.id, { beforeId: cards[cardIndex + 2] ? cards[cardIndex + 2].id : null });

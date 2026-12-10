@@ -170,6 +170,9 @@ button.primary.danger-solid { background: var(--danger); color: var(--accent-con
 .card-checklist { align-self: flex-start; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--muted); padding: 0 6px; border: 1px solid var(--border); border-radius: 999px; }
 .card-checklist[data-done="true"] { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 50%, var(--border)); }
 .contract-mark { flex: none; font-weight: 700; color: var(--accent-ink); padding: 2px 7px; line-height: 1.2; }
+.contract-mark-static { cursor: help; }
+.column-extra { display: inline-flex; align-items: center; gap: 4px; min-width: 0; }
+.card.card-custom { display: block; }
 .chip-contract { margin-left: 6px; color: var(--accent-ink); font-weight: 700; }
 
 /* ---------- Kartendialog mit dem Editor (Paket nonotes-editor) ---------- */
@@ -495,3 +498,10 @@ button.primary.danger-solid { background: var(--danger); color: var(--accent-con
 .import-summary { font-weight: 600; }
 .import-made, .import-errors { margin: 4px 0 8px; padding-left: 1.2em; }
 .import-errors { max-height: 12em; overflow: auto; color: var(--danger); }
+
+/* Schlüssel einer Karte («FU-12») */
+.card-key { font-family: var(--mono, ui-monospace, monospace); font-size: 11px; color: var(--muted); }
+.card-key-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 0 0 8px; }
+.card-key-label { color: var(--muted); font-size: 13px; }
+.card-key-value { font-size: 13px; }
+.prefix-input { text-transform: uppercase; }

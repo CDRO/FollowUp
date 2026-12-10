@@ -1,0 +1,10 @@
+/* Beispiel eines Gastgebers: die Seite gehört nicht zu FollowUp. */
+html, body { height: 100%; margin: 0; font: 14px/1.4 Georgia, serif; background: #faf7f0; color: #222; }
+body { display: flex; flex-direction: column; }
+.host-bar { display: flex; gap: 16px; align-items: center; padding: 8px 16px; background: #2d2a26; color: #f4efe6; flex-wrap: wrap; }
+.host-board { flex: 1; min-height: 0; }
+.host-board.fu-embed[data-theme="light"] { --accent: #8a4b08; --accent-ink: #8a4b08; }
+.host-detail { position: fixed; right: 16px; top: 64px; width: 280px; padding: 12px 16px; background: #fff; border: 2px solid #2d2a26; }
+.host-card { display: flex; flex-direction: column; gap: 4px; }
+.host-card .host-card-key { font: 11px/1 monospace; color: #8a4b08; }
+.host-badge { font-size: 11px; padding: 0 6px; border-radius: 999px; background: #8a4b08; color: #fff; }

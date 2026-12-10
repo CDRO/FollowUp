@@ -7,7 +7,7 @@ Gerät. Kein Server, keine Installation, nichts verlässt das Gerät.
 Technisch steht FollowUp auf derselben Grundlage wie SteeringBoard und NoNotes: reines HTML, CSS und JavaScript ohne Framework
 und ohne Bündler, SQLite über sql.js, der NoNotes-Kern als Git-Submodul.
 
-## Stand: v0.12.0
+## Stand: v0.13.0
 
 - **Board, Spalten, Karten:** Spalten anlegen, benennen, ordnen (Menü oder ziehen), löschen; Karten im Feld unten in der Spalte
   anlegen (Titel, Enter), öffnen, beschreiben, mit der Maus ziehen oder mit `Alt` + Pfeilen verschieben.
@@ -72,6 +72,11 @@ und ohne Bündler, SQLite über sql.js, der NoNotes-Kern als Git-Submodul.
   **ohne deren Karten**. Hat das eigene Board schon Spalten, wird jede bestehende Spalte (und jeder Unterstatus) einer neuen zugeordnet; dorthin kommen
   ihre Karten. Ohne vollständige Zuordnung wird nichts übernommen, keine Karte geht verloren. Auch ein neues Board kann so
   beginnen («Datei ▾ › Neues Board…»).
+- **Schlüssel der Karten:** jede Karte hat einen Schlüssel aus Kürzel und Nummer (`FU-12`), das Kürzel steht in den
+  Board-Einstellungen. «Link kopieren» im Dialog der Karte gibt einen Link, der das Board öffnet und die Karte gleich dazu.
+- **Einbetten:** andere Anwendungen setzen die Board-Ansicht mit `FollowUpEmbed.mount(…)` in ihre Seite und liefern die Daten
+  selbst; Inhalt der Karten, Kopf der Spalten, Öffnen einer Karte und Farben lassen sich anpassen. Der Ordner `embed/` enthält
+  dafür eine Skriptdatei und ein Stylesheet: [docs/EMBED.md](docs/EMBED.md).
 - Deutsch (Schweiz) und Englisch, hell und dunkel, Hilfe mit `F1`.
 
 Was als Nächstes kommen kann, steht in `docs/plan/README.md`.
@@ -119,7 +124,8 @@ Die Versionsnummer steht danach in der App (oben neben dem Namen). Vor einem Rel
 
 `FOLLOWUP_TEST_ONLY=Struktur node test/app.cjs` lässt nur passende Abschnitte laufen, `FOLLOWUP_CHROMIUM=/pfad/zu/chrome` nutzt
 ein vorhandenes Chromium. Aufbau: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), Datenmodell und Methoden:
-[docs/BACKEND.md](docs/BACKEND.md), Werkzeuge für Agenten: [docs/AGENTS.md](docs/AGENTS.md).
+[docs/BACKEND.md](docs/BACKEND.md), Werkzeuge für Agenten: [docs/AGENTS.md](docs/AGENTS.md), Einbetten in andere Anwendungen:
+[docs/EMBED.md](docs/EMBED.md) (`npm run build` erzeugt auch `embed/`; den Ordner mit einchecken).
 
 ## Lizenz
 
