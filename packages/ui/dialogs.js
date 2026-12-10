@@ -466,10 +466,9 @@
     const link = c.key && ctx.cardLink ? ctx.cardLink(c) : null;
     const keyRow = c.key ? el('p', { class: 'card-key-row' },
       el('span', { class: 'card-key-label', text: t('Schlüssel') }), el('code', { class: 'card-key-value', text: c.key }),
-      link ? el('a', { class: 'card-link', href: link, target: '_blank', rel: 'noopener', title: t('Öffnet die Karte in einem neuen Tab'), text: link }) : null,
       link ? el('button', { type: 'button', class: 'small', name: 'copyLink', text: t('Link kopieren'), on: { click: async () => {
         try { await global.navigator.clipboard.writeText(link); linkState.textContent = t('Link kopiert.'); }
-        catch (e) { linkState.textContent = t('Kopieren geht hier nicht: den Link oben markieren und kopieren.'); }
+        catch (e) { linkState.textContent = t('Kopieren geht hier nicht. Der Link: {link}', { link }); }
       } } }) : null, linkState) : null;
     const dialogDone = UI.dialog({
       title: c.key ? t('Karte {schluessel}', { schluessel: c.key }) : t('Karte'),
