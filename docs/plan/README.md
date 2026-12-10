@@ -61,6 +61,9 @@ add field to the cards (D95).
 **v0.13.1** (2026-12-10): the menu of a sub-status is no longer cut off by its split column (column menus are placed fixed at
 their button inside the window).
 
+**v0.13.2** (2026-12-10): «Link kopieren» in the card dialog says when the browser does not allow copying and then shows the
+link.
+
 ## Next packages (from the project description, in the proposed order)
 
 | Package | Content |

@@ -1,7 +1,7 @@
-/* FollowUp v0.13.1 – eingebettete Board-Ansicht (docs/EMBED.md). Von tools/embed.cjs erzeugt, nicht von Hand ändern.
+/* FollowUp v0.13.2 – eingebettete Board-Ansicht (docs/EMBED.md). Von tools/embed.cjs erzeugt, nicht von Hand ändern.
    Enthält: FollowUp (MIT), den Kern NoNotes (Sprachen, Palette) und das Paket nonotes-editor 1.4.0 (MIT); Lizenzen in LICENSE,
    NOTICE und nonotes-editor-LICENSE.txt neben dieser Datei. */
-globalThis.FOLLOWUP_EMBED_VERSION = "v0.13.1";
+globalThis.FOLLOWUP_EMBED_VERSION = "v0.13.2";
 
 /* ---- vendor/nonotes/packages/core/i18n.js ---- */
 /* NoNotes – Sprachen.
@@ -2238,6 +2238,7 @@ NoNotesI18n.extend('en', {
   "Die Karte «{schluessel}» gibt es in diesem Board nicht.": "There is no card “{schluessel}” on this board.",
   "Schlüssel der Karte": "Key of the card",
   "Schlüssel": "Key",
+  "Kopieren geht hier nicht. Der Link: {link}": "Copying does not work here. The link: {link}",
   "Link kopiert.": "Link copied.",
   "Karte {schluessel}": "Card {schluessel}",
   "Kürzel der Karten: «{alt}» → «{neu}»": "Card prefix: “{alt}” → “{neu}”",
@@ -11151,7 +11152,7 @@ NoNotesEditorLabels.register('en', {
       el('span', { class: 'card-key-label', text: t('Schlüssel') }), el('code', { class: 'card-key-value', text: c.key }),
       link ? el('button', { type: 'button', class: 'small', name: 'copyLink', text: t('Link kopieren'), on: { click: async () => {
         try { await global.navigator.clipboard.writeText(link); linkState.textContent = t('Link kopiert.'); }
-        catch (e) { linkState.textContent = link; }
+        catch (e) { linkState.textContent = t('Kopieren geht hier nicht. Der Link: {link}', { link }); }
       } } }) : null, linkState) : null;
     const dialogDone = UI.dialog({
       title: c.key ? t('Karte {schluessel}', { schluessel: c.key }) : t('Karte'),

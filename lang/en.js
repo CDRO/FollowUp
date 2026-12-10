@@ -783,6 +783,7 @@ NoNotesI18n.extend('en', {
   "Die Karte «{schluessel}» gibt es in diesem Board nicht.": "There is no card “{schluessel}” on this board.",
   "Schlüssel der Karte": "Key of the card",
   "Schlüssel": "Key",
+  "Kopieren geht hier nicht. Der Link: {link}": "Copying does not work here. The link: {link}",
   "Link kopiert.": "Link copied.",
   "Karte {schluessel}": "Card {schluessel}",
   "Kürzel der Karten: «{alt}» → «{neu}»": "Card prefix: “{alt}” → “{neu}”",

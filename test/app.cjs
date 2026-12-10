@@ -2099,10 +2099,12 @@ section('Schlüssel der Karten: auf der Karte, im Dialog, Link öffnet die Karte
   d = dialog(page);
   assert.equal(await d.locator('h2').textContent(), `Karte ${key}`);
   assert.equal(await d.locator('.card-key-value').textContent(), key);
+  assert.equal(await d.locator('a.card-link').count(), 0, 'der Link selbst steht nicht im Dialog');
   await s.context.grantPermissions(['clipboard-read', 'clipboard-write']).catch(() => {});
   await d.locator('button[name=copyLink]').click();
   await d.locator('.card-link-state').filter({ hasText: /\S/ }).waitFor();
-  const link = await page.evaluate(() => navigator.clipboard.readText().catch(() => '')) || await d.locator('.card-link-state').textContent();
+  const state = await d.locator('.card-link-state').textContent();
+  const link = state === 'Link kopiert.' ? await page.evaluate(() => navigator.clipboard.readText()) : state.replace(/^.*Der Link: /, '');
   assert.match(link, new RegExp(`#b=[^&]+&card=${key}$`));
   await d.locator('button', { hasText: 'Abbrechen' }).click();
   await saved(page);
@@ -2385,6 +2387,14 @@ section('Erinnerungen an fällige Karten: je Browser, meine oder alle, Mitteilun
   await d.locator('button', { hasText: 'Abbrechen' }).click();
   await saved(page);
   await page.evaluate(() => localStorage.removeItem('followup.reminders.sent'));
+  // unter Last sieht die neu geladene Seite localStorage manchmal noch im alten Stand (wie beim Theme-Wechsler): erst warten,
+  // bis eine zweite Seite desselben Kontexts die Erlaubnis und das gelöschte «gemeldet» sieht
+  const probe = await s.context.newPage();
+  const blank = path.join(TMP, 'probe.html');
+  fs.writeFileSync(blank, '<!doctype html><title>probe</title>');
+  await probe.goto(pathToFileURL(blank).href); // dieselbe Herkunft (file://), aber ohne App: sie würde selbst melden
+  await probe.waitForFunction(() => localStorage.getItem('test.permission') === 'granted' && localStorage.getItem('followup.reminders.sent') == null, null, { timeout: 5000 }).catch(() => {});
+  await probe.close();
   await page.reload();
   await ready(page);
   await page.waitForFunction(() => window.__notes.length === 2);

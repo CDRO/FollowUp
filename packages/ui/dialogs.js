@@ -468,7 +468,7 @@
       el('span', { class: 'card-key-label', text: t('Schlüssel') }), el('code', { class: 'card-key-value', text: c.key }),
       link ? el('button', { type: 'button', class: 'small', name: 'copyLink', text: t('Link kopieren'), on: { click: async () => {
         try { await global.navigator.clipboard.writeText(link); linkState.textContent = t('Link kopiert.'); }
-        catch (e) { linkState.textContent = link; }
+        catch (e) { linkState.textContent = t('Kopieren geht hier nicht. Der Link: {link}', { link }); }
       } } }) : null, linkState) : null;
     const dialogDone = UI.dialog({
       title: c.key ? t('Karte {schluessel}', { schluessel: c.key }) : t('Karte'),
