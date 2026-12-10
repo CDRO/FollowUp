@@ -92,7 +92,7 @@
         if (opener && opener.isConnected && typeof opener.focus === 'function') opener.focus();
         resolve(result);
       });
-      document.body.append(dlg);
+      overlayHost().append(dlg);
       dlg.showModal();
       const first = form.querySelector('[autofocus], input:not([type=radio]):not([type=checkbox]):not([type=file]), textarea, select');
       if (first) { first.focus(); if (typeof first.select === 'function' && first.tagName === 'INPUT') first.select(); }
@@ -164,7 +164,7 @@
    *  obersten offenen Dialog, damit es über ihm liegt; ein Klick oder Esc schliesst es. */
   function contextMenu(items, x, y) {
     const dialogs = document.querySelectorAll('dialog[open]');
-    const parent = dialogs.length ? dialogs[dialogs.length - 1] : document.body;
+    const parent = dialogs.length ? dialogs[dialogs.length - 1] : overlayHost();
     const close = () => { panel.remove(); document.removeEventListener('pointerdown', outside, true); document.removeEventListener('keydown', key, true); };
     const outside = ev => { if (!panel.contains(ev.target)) close(); };
     const key = ev => { if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); close(); } };
@@ -181,5 +181,11 @@
     if (first) first.focus();
   }
 
-  global.FollowUpUI = { el, field, option, dialog, confirm, toggleMenu, closeMenus, popupMenu, contextMenu, errorText };
+  /** Wohin Dialoge und Menüs kommen: sonst ans Ende der Seite; eingebettet in den Bereich des Gastgebers (setOverlayHost), damit
+   *  die Stile von FollowUp, die nur dort gelten, auch für sie gelten. */
+  let overlay = null;
+  const overlayHost = () => (overlay && overlay.isConnected ? overlay : document.body);
+  function setOverlayHost(node) { overlay = node || null; }
+
+  global.FollowUpUI = { el, field, option, dialog, confirm, toggleMenu, closeMenus, popupMenu, contextMenu, errorText, setOverlayHost };
 })(window);

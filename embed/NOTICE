@@ -1,0 +1,25 @@
+FollowUp – Hinweise zu Fremdbestandteilen
+
+FollowUp enthält die folgenden Bestandteile von Dritten. Sie behalten ihre eigene Lizenz.
+
+sql.js 1.14.2 (SQLite 3.49.1), Ordner vendor/sql.js/
+  SQLite, nach JavaScript übersetzt (Datei sql-asm.js, ohne WebAssembly).
+  Lizenz: MIT, Copyright (c) 2017 sql.js authors. Der Lizenztext liegt in vendor/sql.js/LICENSE.
+  Quelle: https://github.com/sql-js/sql.js
+  SQLite selbst ist gemeinfrei: https://sqlite.org/copyright.html
+
+NoNotes 4.8.0 (Kern), Dateien in js/nonotes/, lang/nonotes/ und css/app.css
+  Sprachen (i18n.js), Grundgestaltung (app.css), Sprachpakete; dazu angepasste Kopien (Liste: tools/SYNC.md im Repository).
+  Copyright (c) 2026 CDRO. Quelle: https://github.com/CDRO/NoNotes (im Repository von FollowUp ein Git-Submodul).
+
+NoNotes-editor 1.4.0 (Markdown-Engine und Editor), Dateien in js/nonotes/ und css/editor.css
+  js/nonotes/labels.js, editor.de.js, editor.en.js, placeholders.js, dates.js, questions.js, mentions.js, tasks.js, embeds.js,
+  tables.js, markdown.js, editing.js, datepicker.js, scrollsync.js, editor.js; css/editor.css.
+  Lizenz: MIT, Copyright (c) 2026 CDRO. Der Lizenztext liegt in js/nonotes/nonotes-editor-LICENSE.txt.
+  Quelle: https://github.com/CDRO/NoNotes-editor (im Repository von FollowUp eine devDependency; der Build kopiert die Dateien)
+
+Nur für die Entwicklung (nicht im ausgelieferten Paket):
+
+Playwright (Apache-2.0) für den Test im Browser.
+
+Wer FollowUp weitergibt, muss diese Datei, LICENSE, vendor/sql.js/LICENSE und js/nonotes/nonotes-editor-LICENSE.txt beilegen.

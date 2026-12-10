@@ -18,11 +18,15 @@ packages/
   ui/           index.html (Vorlage), app.js (Start, Menü, Statusleiste, Leisten), board-view.js (Spalten, Karten, Ziehen,
                 Tastatur, Bahnen quer, Filter), dialogs.js (Spalte, Karte mit dem Editor, Vertrag, Personen, Bahnen, Verlauf,
                 Export, Board, Strukturen, Board-Check), print.js (Druckdokument), components.js (Bausteine), board.css
+  embed/        embed.js: die Board-Ansicht in einer fremden Seite (FollowUpEmbed.mount, docs/EMBED.md), Daten vom Gastgeber;
+                demo.html/demo.js: ein Gastgeber mit einem Backend im Speicher (auch die Testseite)
 editions/
   local/        edition.json (Skripte, Hilfeabschnitt, Dateien), edition.js, version.js, help-storage.html,
                 agent/followup-mcp.cjs (MCP-Programm für Agenten auf dem eigenen Rechner, Kopie des Kerns)
 lang/           en.js: ergänzt das englische Paket des Kerns; Deutsch (Schweiz) ist die Ausgangssprache
-tools/          build.cjs (Bau), package.cjs (ZIP), SYNC.md (Kopien des Kerns)
+tools/          build.cjs (Bau), embed.cjs (der Ordner embed/ zum Einbetten), package.cjs (ZIP), SYNC.md (Kopien des Kerns)
+embed/          erzeugt von tools/embed.cjs und eingecheckt: followup-embed.js und followup-embed.css für Gastgeber, die
+                FollowUp als Git-Abhängigkeit nehmen (package.json «files» liefert nur diesen Ordner aus)
 .github/        workflows/package.yml: ZIP und Release (ohne Tests)
 test/           core.cjs (ohne Browser), app.cjs (Abläufe im Browser gegen dist/), lib.cjs
 vendor/nonotes/ der Kern (Submodul, nur lesen); daraus auch sql.js

@@ -4,11 +4,15 @@
   "private": true,
   "description": "Kanban-Boards als Datei im Browser: eine Seite, eine SQLite-Datei je Board (sql.js). Kein Server, keine Installation.",
   "license": "SEE LICENSE IN LICENSE",
+  "files": [
+    "embed/"
+  ],
   "scripts": {
-    "build": "node tools/build.cjs",
+    "build": "node tools/build.cjs && node tools/embed.cjs",
     "package": "node tools/package.cjs",
     "test": "node tools/build.cjs && node test/core.cjs && node test/app.cjs",
-    "test:core": "node test/core.cjs"
+    "test:core": "node test/core.cjs",
+    "embed": "node tools/embed.cjs"
   },
   "devDependencies": {
     "nonotes-editor": "github:CDRO/NoNotes-editor#v1.4.0",

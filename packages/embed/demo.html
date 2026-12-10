@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>FollowUp eingebettet – Beispiel</title>
+  <link rel="stylesheet" href="../../embed/followup-embed.css">
+  <link rel="stylesheet" href="demo.css">
+</head>
+<body>
+  <header class="host-bar">
+    <strong>Gastgeber</strong>
+    <span>Diese Seite ist nicht FollowUp: sie bettet das Board ein und liefert die Daten selbst (packages/embed/demo.js).</span>
+    <label><input type="checkbox" id="customCards"> eigene Karten</label>
+    <select id="theme" aria-label="Fassung"><option value="auto">System</option><option value="light">Hell</option><option value="dark">Dunkel</option></select>
+  </header>
+  <main id="host" class="host-board"></main>
+  <aside id="detail" class="host-detail" hidden>
+    <h2 id="detailTitle"></h2>
+    <p id="detailKey"></p>
+    <button type="button" id="detailClose">Schliessen</button>
+  </aside>
+  <script src="../../embed/followup-embed.js"></script>
+  <script src="demo.js"></script>
+</body>
+</html>
