@@ -7,7 +7,7 @@ Gerät. Kein Server, keine Installation, nichts verlässt das Gerät.
 Technisch steht FollowUp auf derselben Grundlage wie SteeringBoard und NoNotes: reines HTML, CSS und JavaScript ohne Framework
 und ohne Bündler, SQLite über sql.js, der NoNotes-Kern als Git-Submodul.
 
-## Stand: v0.13.2
+## Stand: v0.14.0
 
 - **Board, Spalten, Karten:** Spalten anlegen, benennen, ordnen (Menü oder ziehen), löschen; Karten im Feld unten in der Spalte
   anlegen (Titel, Enter), öffnen, beschreiben, mit der Maus ziehen oder mit `Alt` + Pfeilen verschieben.

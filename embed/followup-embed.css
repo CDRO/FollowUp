@@ -1,4 +1,4 @@
-/* FollowUp v0.13.2 – Stylesheet der eingebetteten Board-Ansicht, nur innerhalb von .fu-embed. Von tools/embed.cjs erzeugt. */
+/* FollowUp v0.14.0 – Stylesheet der eingebetteten Board-Ansicht, nur innerhalb von .fu-embed. Von tools/embed.cjs erzeugt. */
 
 /* ---- vendor/nonotes/packages/ui/app.css ---- */
 :where(.fu-embed) {--bg: #f4f5f7; --panel: #ffffff; --text: #1c1e22; --muted: #6b7280; --border: #e2e5ea; --accent: #2563eb; --accent-contrast: #ffffff; --accent-ink: #2563eb; /* die Hauptfarbe als Schrift auf dem Hintergrund */ --danger: #b4350f; --ok: #15803d; --warn: #b45309; --hover: #eef1f5; --active: #e3ecfd; --radius: 10px; --shadow: 0 1px 2px rgba(0, 0, 0, .06), 0 10px 28px rgba(0, 0, 0, .08); --sidebar-w: 320px;}

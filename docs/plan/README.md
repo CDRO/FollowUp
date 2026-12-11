@@ -64,6 +64,11 @@ their button inside the window).
 **v0.13.2** (2026-12-10): «Link kopieren» in the card dialog says when the browser does not allow copying and then shows the
 link.
 
+**v0.14.0** (2026-12-11): a refused move (contract, WIP limit of column, swimlane or person) shows a non-blocking message at
+the bottom left with a bar for the time left; hovering keeps it until × or Esc. Plugins get `card:move-refused`, the board
+element fires `followup:move-refused` (cancelable), the library takes `onMoveRefused` (D98). The theme switcher 1.2.0 from
+Cockpit with back, pause and next above the status bar (D99).
+
 ## Next packages (from the project description, in the proposed order)
 
 | Package | Content |
