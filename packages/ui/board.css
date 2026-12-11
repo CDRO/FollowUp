@@ -505,3 +505,19 @@ button.primary.danger-solid { background: var(--danger); color: var(--accent-con
 .card-key-label { color: var(--muted); font-size: 13px; }
 .card-key-value { font-size: 13px; }
 .prefix-input { text-transform: uppercase; }
+
+/* ---------- Meldung unten links (FollowUpUI.toast): nicht blockierend, Balken für die verbleibende Zeit ----------
+   Über der Statusleiste; steht dort der Knopf «vorheriges Theme» des Theme-Wechslers, darüber. Eingebettet unten links im
+   Element (tools/embed.cjs). */
+.toasts { position: fixed; left: 14px; bottom: calc(var(--statusbar-h, 0px) + 14px); z-index: 50; display: flex; flex-direction: column; gap: 8px; width: min(380px, calc(100vw - 28px)); pointer-events: none; }
+body:has(.theme-rotation-controls.left) .toasts { bottom: calc(var(--statusbar-h, 0px) + 66px); }
+.toast { position: relative; overflow: hidden; display: flex; align-items: flex-start; gap: 8px; padding: 10px 8px 12px 14px; background: var(--panel); color: var(--text);
+  border: 1px solid var(--border); border-left: 4px solid var(--accent); border-radius: 8px; box-shadow: var(--shadow); pointer-events: auto; font-size: 13px; line-height: 1.4; }
+.toast-error { border-left-color: var(--danger); }
+.toast-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; overflow-wrap: anywhere; }
+.toast-title { font-size: 13px; }
+.toast-close { flex: none; font-size: 16px; line-height: 1; padding: 2px 7px; }
+.toast-bar { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: currentColor; opacity: .35; transform-origin: left center; }
+.toast-error .toast-bar { background: var(--danger); opacity: .6; }
+.toast-held .toast-bar { display: none; }
+@media print { .toasts { display: none; } }

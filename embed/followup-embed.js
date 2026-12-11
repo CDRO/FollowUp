@@ -1,7 +1,7 @@
-/* FollowUp v0.13.2 – eingebettete Board-Ansicht (docs/EMBED.md). Von tools/embed.cjs erzeugt, nicht von Hand ändern.
+/* FollowUp v0.14.0 – eingebettete Board-Ansicht (docs/EMBED.md). Von tools/embed.cjs erzeugt, nicht von Hand ändern.
    Enthält: FollowUp (MIT), den Kern NoNotes (Sprachen, Palette) und das Paket nonotes-editor 1.4.0 (MIT); Lizenzen in LICENSE,
    NOTICE und nonotes-editor-LICENSE.txt neben dieser Datei. */
-globalThis.FOLLOWUP_EMBED_VERSION = "v0.13.2";
+globalThis.FOLLOWUP_EMBED_VERSION = "v0.14.0";
 
 /* ---- vendor/nonotes/packages/core/i18n.js ---- */
 /* NoNotes – Sprachen.
@@ -2245,6 +2245,9 @@ NoNotesI18n.extend('en', {
   "Aus CSV importiert: {neu} neu, {geaendert} geändert": "Imported from CSV: {neu} new, {geaendert} changed",
   "Kürzel der Karten": "Card prefix",
   "Vor der Nummer jeder Karte, etwa «{schluessel}». Links finden die Karte auch nach einer Änderung.": "Before the number of every card, for instance “{schluessel}”. Links still find the card after a change.",
+  "Meldungen": "Messages",
+  "«{karte}» nicht verschoben": "“{karte}” not moved",
+  "Karte nicht verschoben": "Card not moved",
 });
 
 /* ---- nonotes-editor/src/labels.js ---- */
@@ -10447,6 +10450,13 @@ NoNotesEditorLabels.register('en', {
     MAPPING_INCOMPLETE: N_('Bitte für die Spalte «{spalte}» wählen, in welche neue Spalte ihre Karten kommen.'),
   };
 
+  /** Ein Verschieben, das eine Regel des Boards verweigert: Vertrag einer Spalte oder Bahn, WIP-Limite der Spalte, der Bahn oder
+   *  einer Person. Die Oberfläche meldet es unten links und löst das Ereignis «card:move-refused» aus (docs/PLUGINS.md, EMBED.md). */
+  const MOVE_REFUSALS = ['WIP_LIMIT', 'SWIMLANE_WIP', 'PERSON_WIP', 'CONTRACT_DESCRIPTION', 'CONTRACT_CHECKLIST', 'CONTRACT_CHECKLIST_DONE',
+    'CONTRACT_CONFIRM', 'CONTRACT_PEOPLE', 'CONTRACT_DUE', 'CONTRACT_DUE_PAST', 'CONTRACT_DUE_DAYS', 'CONTRACT_PRIORITY', 'CONTRACT_NO_SKIP',
+    'CONTRACT_NO_BACKWARD', 'CONTRACT_AGENT'];
+  const isMoveRefusal = e => !!(e && MOVE_REFUSALS.includes(e.code));
+
   function registerErrors(more) {
     for (const [code, text] of Object.entries(more || {})) {
       if (Object.prototype.hasOwnProperty.call(ERRORS, code)) throw new Error(`Fehlerkennung ${code} gibt es schon`); // i18n-ignore
@@ -10466,7 +10476,7 @@ NoNotesEditorLabels.register('en', {
     return I18n.t('Unbekannter Fehler');
   }
 
-  global.FollowUpBackend = { METHODS, MUTATING, ERRORS, registerErrors, missing, errorText };
+  global.FollowUpBackend = { METHODS, MUTATING, ERRORS, MOVE_REFUSALS, isMoveRefusal, registerErrors, missing, errorText };
 })(typeof window !== 'undefined' ? window : globalThis);
 
 /* ---- packages/ui/components.js ---- */
@@ -10651,6 +10661,52 @@ NoNotesEditorLabels.register('en', {
   }, true);
   global.addEventListener('resize', () => { if (openMenu && openMenu.temporary) closeMenus(); });
 
+  // ---------- Meldung unten links ----------
+
+  const TOAST_MS = 8000;
+  const TOAST_MAX = 3;
+  /** Eine Meldung unten links, die nichts blockiert: Titel, Text, ein Balken für die verbleibende Zeit, ×. Fährt die Maus darüber
+   *  (oder kommt der Fokus hinein), verschwindet der Balken und die Meldung bleibt, bis sie mit × oder Esc geschlossen wird.
+   *  options: title, kind ('error' | ''), duration (ms). Rückgabe: { node, close }. Sie erscheint im Element des Gastgebers
+   *  (setOverlayHost), sonst in der Seite; höchstens drei auf einmal, die älteste geht zuerst. */
+  function toast(text, options) {
+    const o = options || {};
+    const host = overlayHost();
+    let list = [...host.children].find(n => n.classList && n.classList.contains('toasts'));
+    if (!list) { list = el('div', { class: 'toasts', role: 'region', 'aria-label': t('Meldungen') }); host.append(list); }
+    const ms = Math.max(1000, Number(o.duration) || TOAST_MS);
+    const bar = el('span', { class: 'toast-bar', 'aria-hidden': 'true' });
+    let timer = null;
+    let run = null;
+    const close = () => {
+      clearTimeout(timer);
+      if (run) run.cancel();
+      node.remove();
+      if (!list.children.length) list.remove();
+    };
+    const node = el('div', { class: 'toast' + (o.kind === 'error' ? ' toast-error' : ''), role: o.kind === 'error' ? 'alert' : 'status', tabindex: '-1' },
+      el('div', { class: 'toast-body' },
+        o.title ? el('strong', { class: 'toast-title', text: o.title }) : null,
+        el('span', { class: 'toast-text', text })),
+      el('button', { type: 'button', class: 'ghost small toast-close', 'aria-label': t('Schliessen'), title: t('Schliessen'), text: '×', on: { click: close } }),
+      bar);
+    // angefasst: kein Timer mehr, die Meldung bleibt bis × oder Esc
+    const hold = () => {
+      if (node.classList.contains('toast-held')) return;
+      node.classList.add('toast-held');
+      clearTimeout(timer);
+      if (run) run.cancel();
+    };
+    node.addEventListener('mouseenter', hold);
+    node.addEventListener('focusin', hold);
+    node.addEventListener('keydown', ev => { if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); close(); } });
+    list.append(node);
+    while (list.children.length > TOAST_MAX) list.firstElementChild.remove();
+    timer = setTimeout(close, ms);
+    if (bar.animate) run = bar.animate([{ transform: 'scaleX(1)' }, { transform: 'scaleX(0)' }], { duration: ms, easing: 'linear', fill: 'forwards' });
+    return { node, close };
+  }
+
   /** Ein Menü an einer Stelle der Seite (Rechtsklick im Editor): items = [{ label, title, action } | 'sep']. Es hängt im
    *  obersten offenen Dialog, damit es über ihm liegt; ein Klick oder Esc schliesst es. */
   function contextMenu(items, x, y) {
@@ -10678,7 +10734,7 @@ NoNotesEditorLabels.register('en', {
   const overlayHost = () => (overlay && overlay.isConnected ? overlay : document.body);
   function setOverlayHost(node) { overlay = node || null; }
 
-  global.FollowUpUI = { el, field, option, dialog, confirm, toggleMenu, closeMenus, popupMenu, contextMenu, errorText, setOverlayHost };
+  global.FollowUpUI = { el, field, option, dialog, confirm, toggleMenu, closeMenus, popupMenu, contextMenu, errorText, setOverlayHost, toast };
 })(window);
 
 /* ---- packages/ui/dialogs.js ---- */
@@ -12219,14 +12275,37 @@ NoNotesEditorLabels.register('en', {
     return node;
   }
 
-  global.FollowUpBoardView = { render, lanes, formatDate };
+  /** Ein Verschieben, das eine Regel des Boards verweigert hat (FollowUpBackend.isMoveRefusal): löst am Board (container) das
+   *  Ereignis «followup:move-refused» aus (bubbles, cancelable; detail: { code, params, message, card: { id, key, title },
+   *  from, to: { id, name }, swimlaneId }), dann before(detail) (Erweiterungen, Gastgeber; false sagt ab), und zeigt, wenn
+   *  niemand abgesagt hat (preventDefault), die Meldung unten links. Gibt detail zurück. */
+  function moveRefused(container, board, error, cardId, laneId, options, before) {
+    const list = global.FollowUpDialogs.laneList(board);
+    const all = lanes(board);
+    const card = all.flatMap(l => l.cards).find(c => c.id === cardId) || null;
+    const lane = id => { const hit = list.find(l => l.id === id); return hit ? { id, name: hit.label } : { id, name: '' }; };
+    const detail = {
+      code: error.code, params: Object.assign({}, error.params), message: UI.errorText(error),
+      card: card ? { id: card.id, key: card.key || null, title: card.title } : { id: cardId, key: null, title: '' },
+      from: card ? lane(card.columnId) : null, to: lane(laneId),
+      swimlaneId: options && 'swimlaneId' in options ? options.swimlaneId : card ? card.swimlaneId : null,
+    };
+    let shown = container.dispatchEvent(new CustomEvent('followup:move-refused', { detail, bubbles: true, cancelable: true }));
+    if (typeof before === 'function') { try { if (before(detail) === false) shown = false; } catch (e) { global.console.warn(e); } }
+    if (shown) {
+      UI.toast(detail.message, { kind: 'error', title: detail.card.title ? t('«{karte}» nicht verschoben', { karte: detail.card.title }) : t('Karte nicht verschoben') });
+    }
+    return detail;
+  }
+
+  global.FollowUpBoardView = { render, lanes, formatDate, moveRefused };
 })(window);
 
 /* ---- packages/embed/embed.js ---- */
 /* FollowUp – das Board eingebettet in eine fremde Seite (docs/EMBED.md). Ein Gastgeber (etwa Cockpit) lädt die Dateien aus embed/
    (npm run embed) und ruft
 
-     const view = FollowUpEmbed.mount(element, { backend, can, renderCard, renderColumnHead, onCardOpen, cardLink, language, theme, accent });
+     const view = FollowUpEmbed.mount(element, { backend, can, renderCard, renderColumnHead, onCardOpen, onMoveRefused, cardLink, language, theme, accent });
 
    element bekommt die Klasse fu-embed; das Stylesheet embed/followup-embed.css gilt nur darin, Dialoge und Menüs erscheinen
    ebenfalls darin. backend braucht mindestens getBoard(); was es sonst kann, bestimmt zusammen mit can, was die Ansicht anbietet:
@@ -12396,9 +12475,16 @@ NoNotesEditorLabels.register('en', {
         await act(async () => { created = await backend.createCard(laneId, data); }, focus);
         if (created) await ctx.openCard(findCard(created.id) || created, { describe: true });
       }),
-      moveCard: withOverlay((cardId, laneId, opts) => act(() => (has('checkMove')
-        ? global.FollowUpDialogs.moveCard(dialogCtx, cardId, laneId, opts)
-        : backend.moveCard(cardId, laneId, opts || {})), { card: cardId })),
+      // verweigert eine Regel das Verschieben: Ereignis «followup:move-refused» am Element, onMoveRefused, dann die Meldung unten links
+      moveCard: withOverlay((cardId, laneId, opts) => act(async () => {
+        try {
+          await (has('checkMove') ? global.FollowUpDialogs.moveCard(dialogCtx, cardId, laneId, opts) : backend.moveCard(cardId, laneId, opts || {}));
+        } catch (e) {
+          if (!global.FollowUpBackend.isMoveRefusal(e)) throw e;
+          global.FollowUpBoardView.moveRefused(container, board, e, cardId, laneId, opts,
+            typeof o.onMoveRefused === 'function' ? detail => o.onMoveRefused(detail) : null);
+        }
+      }, { card: cardId })),
       deleteCard: withOverlay(card => guard(async () => {
         if (!(await UI.confirm(t('Die Karte «{karte}» löschen?', { karte: card.title }), t('Löschen'), { danger: true, title: t('Karte löschen') }))) return;
         await act(() => backend.deleteCard(card.id));

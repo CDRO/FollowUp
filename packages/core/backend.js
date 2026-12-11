@@ -105,6 +105,13 @@
     MAPPING_INCOMPLETE: N_('Bitte für die Spalte «{spalte}» wählen, in welche neue Spalte ihre Karten kommen.'),
   };
 
+  /** Ein Verschieben, das eine Regel des Boards verweigert: Vertrag einer Spalte oder Bahn, WIP-Limite der Spalte, der Bahn oder
+   *  einer Person. Die Oberfläche meldet es unten links und löst das Ereignis «card:move-refused» aus (docs/PLUGINS.md, EMBED.md). */
+  const MOVE_REFUSALS = ['WIP_LIMIT', 'SWIMLANE_WIP', 'PERSON_WIP', 'CONTRACT_DESCRIPTION', 'CONTRACT_CHECKLIST', 'CONTRACT_CHECKLIST_DONE',
+    'CONTRACT_CONFIRM', 'CONTRACT_PEOPLE', 'CONTRACT_DUE', 'CONTRACT_DUE_PAST', 'CONTRACT_DUE_DAYS', 'CONTRACT_PRIORITY', 'CONTRACT_NO_SKIP',
+    'CONTRACT_NO_BACKWARD', 'CONTRACT_AGENT'];
+  const isMoveRefusal = e => !!(e && MOVE_REFUSALS.includes(e.code));
+
   function registerErrors(more) {
     for (const [code, text] of Object.entries(more || {})) {
       if (Object.prototype.hasOwnProperty.call(ERRORS, code)) throw new Error(`Fehlerkennung ${code} gibt es schon`); // i18n-ignore
@@ -124,5 +131,5 @@
     return I18n.t('Unbekannter Fehler');
   }
 
-  global.FollowUpBackend = { METHODS, MUTATING, ERRORS, registerErrors, missing, errorText };
+  global.FollowUpBackend = { METHODS, MUTATING, ERRORS, MOVE_REFUSALS, isMoveRefusal, registerErrors, missing, errorText };
 })(typeof window !== 'undefined' ? window : globalThis);
