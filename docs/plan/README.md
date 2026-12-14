@@ -323,7 +323,7 @@ Answers and choices of v0.10.0:
   skipping» and «no moving back» are asked by the target lane only. A column can be an exit (`columns.is_exit`, schema 8, for
   example «Cancelled»): moving into it asks only for its own contract; a sub-status follows its column; only people set it. The
   confirm dialog groups the items per lane («Verträge bis «Ziel»»). Creating: an agent is checked as if the card came from the
-  first lane; a person still creates cards anywhere without a check (unchanged, open question to the owner).
+  first lane; a person still creates cards anywhere without a check (unchanged; confirmed by the owner as the deliberate exception).
 - **D91** Key figures are prepared, not built: the data is recorded from now on (`card.move` with column ids), the proposals and
   questions are in `docs/plan/metrics.md`.
 
