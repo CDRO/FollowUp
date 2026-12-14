@@ -69,6 +69,10 @@ the bottom left with a bar for the time left; hovering keeps it until × or Esc.
 element fires `followup:move-refused` (cancelable), the library takes `onMoveRefused` (D98). The theme switcher 1.2.0 from
 Cockpit with back, pause and next above the status bar (D99).
 
+**v0.15.0** (2026-12-14): contracts count along the way – moving forward, a card meets the contracts of every lane up to the
+target, including skipped ones, confirmed per lane in one dialog; moving back only the target's. A column can be an exit
+(«Ausstieg», for example «Abgebrochen») that asks only for its own contract (schema 8, D100).
+
 ## Next packages (from the project description, in the proposed order)
 
 | Package | Content |
