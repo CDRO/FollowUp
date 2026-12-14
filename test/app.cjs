@@ -2736,6 +2736,56 @@ section('Menü eines Unterstatus: ganz sichtbar, nicht von der unterteilten Spal
   await s.close();
 });
 
+section('Verträge beim Überspringen: alle Spalten bis zum Ziel, je Spalte bestätigt; der Ausstieg verlangt nur seinen', async () => {
+  const s = await open();
+  const { page } = s;
+  await page.click('#emptySimpleBtn'); // Zu erledigen, In Arbeit, Erledigt
+  const contract = async (col, rules, confirm) => {
+    await columnMenu(page, col, 'Vertrag');
+    const d = dialog(page);
+    for (const r of rules) await d.locator(`input[value=${r}]`).check();
+    await d.locator('textarea[name=confirm]').fill(confirm.join('\n'));
+    await d.locator('button[type=submit]').click();
+    await column(page, col).locator('.contract-mark').waitFor();
+  };
+  await contract('In Arbeit', ['description'], ['Verstanden']);
+  await contract('Erledigt', [], ['Abgenommen']);
+  // die Spalte «Abgebrochen» als Ausstieg
+  await page.click('#addColumnBtn');
+  let d = dialog(page);
+  await d.locator('input[name=name]').fill('Abgebrochen');
+  await d.locator('input[name=exit]').check();
+  await d.locator('button[type=submit]').click();
+  await column(page, 'Abgebrochen').locator('.exit-mark').waitFor();
+  await addCard(page, 'Zu erledigen', 'a');
+  await addCard(page, 'Zu erledigen', 'Zweite');
+
+  // direkt nach Erledigt: der Vertrag von «In Arbeit» gilt auch
+  await card(page, 'a').dragTo(column(page, 'Erledigt').locator('.cards'));
+  await refused(page, 'Vertrag von «In Arbeit»: Die Karte braucht eine Beschreibung.');
+  assert.deepEqual((await short(page))['Zu erledigen'], ['a', 'Zweite']);
+  await editCard(page, 'a', { description: 'Beschrieben' });
+  await card(page, 'a').dragTo(column(page, 'Erledigt').locator('.cards'));
+  d = dialog(page);
+  assert.equal(await d.locator('h2').first().textContent(), 'Verträge bis «Erledigt»');
+  assert.deepEqual(await d.locator('.contract-list > li').evaluateAll(l => l.map(x => x.textContent.trim())),
+    ['In Arbeit', '✓ Die Karte hat eine Beschreibung', 'Verstanden', 'Erledigt', 'Abgenommen']);
+  await d.locator('input[name=confirm]').first().check();
+  await d.locator('button[type=submit]').click();
+  await page.waitForFunction(() => document.querySelector('dialog[open] .form-error').textContent.includes('bestätigen'));
+  assert.equal(await dialog(page).count(), 1, 'jeder Punkt muss bestätigt sein');
+  await d.locator('input[name=confirm]').nth(1).check();
+  await d.locator('button[type=submit]').click();
+  await page.locator('dialog[open]').waitFor({ state: 'detached' });
+  assert.deepEqual((await short(page)).Erledigt, ['a']);
+
+  // «Zweite» ohne Beschreibung in den Ausstieg: nichts verlangt
+  await card(page, 'Zweite').dragTo(column(page, 'Abgebrochen').locator('.cards'));
+  await column(page, 'Abgebrochen').locator('.card', { hasText: 'Zweite' }).waitFor();
+  assert.equal(await dialog(page).count(), 0);
+  await s.close();
+});
+
 section('Verschieben verweigert: Meldung unten links mit Balken, Maus darüber hält sie, Ereignis für Erweiterungen und Gastgeber', async () => {
   const s = await open();
   const { page } = s;

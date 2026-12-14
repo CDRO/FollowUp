@@ -325,6 +325,7 @@
       el('h2', { class: 'column-name', text: col.name }),
       col.isBacklog ? el('span', { class: 'backlog-mark', title: t('Ideensammlung (Backlog): was hier liegt, ist noch nicht begonnen'), text: t('Backlog') }) : null,
       col.isDone ? el('span', { class: 'done-mark', title: t('Erledigt-Spalte'), 'aria-label': t('Erledigt-Spalte'), text: '✓' }) : null,
+      col.isExit ? el('span', { class: 'exit-mark', title: t('Ausstieg: hier gilt nur der Vertrag dieser Spalte'), 'aria-label': t('Ausstieg'), text: '⇥' }) : null,
       split ? null : contractMark(col, ctx),
       headExtra(ctx, col, { board, parent: null }),
       wipBadge(col),

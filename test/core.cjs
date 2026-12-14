@@ -410,6 +410,75 @@ section('Verträge: Regeln', () => {
   assert.deepEqual(R.structureLeaves(s).map(l => l.contract), [{ rules: ['description'], confirm: [] }, null, { rules: [], confirm: ['Fertig?'] }]);
 });
 
+section('Verträge beim Überspringen: vorwärts alle bis zum Ziel, rückwärts das Ziel, Ausstieg nur der eigene', () => {
+  const db = DB.create(SQL, { name: 'Sprung' });
+  const backlog = DB.createColumn(db, { name: 'Backlog' });
+  const bereit = DB.createColumn(db, { name: 'Bereit' });
+  const umsetzung = DB.createColumn(db, { name: 'Umsetzung' });
+  const erledigt = DB.createColumn(db, { name: 'Erledigt', isDone: true });
+  const abgebrochen = DB.createColumn(db, { name: 'Abgebrochen', isExit: true });
+  DB.setContract(db, bereit.id, { rules: ['description', 'no_skip'], confirm: ['Verstanden'] });
+  DB.setContract(db, umsetzung.id, { rules: ['min_people'].map(rule => ({ rule, n: 1 })) });
+  DB.setContract(db, erledigt.id, { confirm: ['Abgenommen'] });
+  DB.setContract(db, abgebrochen.id, { confirm: ['Grund notiert'] });
+  assert.deepEqual(DB.getBoard(db).columns.map(c => c.isExit), [false, false, false, false, true]);
+  const anna = DB.createPerson(db, { name: 'Anna' });
+  const x = DB.createCard(db, backlog.id, { title: 'x' });
+
+  // Backlog → Umsetzung: auch der Vertrag von Bereit gilt; «nicht überspringen» von Bereit fragt nur, wer in Bereit eintritt
+  let check = DB.checkMove(db, x.id, umsetzung.id);
+  assert.deepEqual(check.steps.map(st => [st.column, st.auto.map(a => `${a.rule}:${a.ok}`), st.confirm]),
+    [['Bereit', ['description:false'], ['Verstanden']], ['Umsetzung', ['min_people:false'], []]]);
+  assert.equal(throwsCode(() => DB.moveCard(db, x.id, umsetzung.id), 'CONTRACT_DESCRIPTION').params.spalte, 'Bereit');
+  DB.updateCard(db, x.id, { description: 'Beschrieben' });
+  assert.equal(throwsCode(() => DB.moveCard(db, x.id, umsetzung.id), 'CONTRACT_PEOPLE').params.spalte, 'Umsetzung');
+  DB.updateCard(db, x.id, { people: [anna.id] });
+  throwsCode(() => DB.moveCard(db, x.id, umsetzung.id), 'CONTRACT_CONFIRM'); // «Verstanden» von Bereit
+  DB.moveCard(db, x.id, umsetzung.id, null, { confirmed: true });
+
+  // rückwärts: nur der Vertrag des Ziels (hier mit «nicht überspringen», das rückwärts nicht greift)
+  check = DB.checkMove(db, x.id, bereit.id);
+  assert.deepEqual(check.steps.map(st => st.column), ['Bereit']);
+  // in die Ausstiegsspalte: nur ihr eigener Vertrag, nicht der von Erledigt
+  check = DB.checkMove(db, x.id, abgebrochen.id);
+  assert.deepEqual([check.steps.map(st => st.column), check.confirm], [['Abgebrochen'], ['Grund notiert']]);
+  DB.moveCard(db, x.id, abgebrochen.id, null, { confirmed: true });
+  // eine Karte ohne alles kommt aus dem Backlog direkt in den Ausstieg
+  const y = DB.createCard(db, backlog.id, { title: 'y' });
+  DB.moveCard(db, y.id, abgebrochen.id, null, { confirmed: true });
+
+  // anlegen: ein Mensch legt überall an (wie bisher); für einen Agenten zählt, als käme die Karte von ganz links
+  DB.createCard(db, umsetzung.id, { title: 'neu' });
+  DB.createCard(db, abgebrochen.id, { title: 'gleich abgebrochen' });
+
+  // die Struktur nimmt den Ausstieg mit; das Häkchen gilt nur für Spalten, nicht für Unterstatus
+  const structure = DB.getStructure(db);
+  assert.deepEqual(structure.columns.map(c => !!c.isExit), [false, false, false, false, true]);
+  assert.equal(R.cleanStructure(structure).columns[4].isExit, true);
+  const [l] = DB.splitColumn(db, abgebrochen.id, [{ name: 'L' }, { name: 'R' }]).subs;
+  DB.updateColumn(db, l.id, { isExit: false });
+  assert.equal(DB.getBoard(db).columns[4].subs[0].isExit, true, 'ein Unterstatus folgt seiner Spalte');
+  assert.deepEqual(DB.listHistory(db).filter(h => h.action === 'column.exit').length, 0, 'beim Anlegen kein Eintrag');
+  DB.updateColumn(db, bereit.id, { isExit: true });
+  assert.deepEqual(DB.listHistory(db).filter(h => h.action === 'column.exit').map(h => h.data.name), ['Bereit']);
+});
+
+section('Schema 7 (v0.14.0) wird beim Öffnen angehoben: Ausstieg', () => {
+  const db7 = DB.create(SQL, { name: 'Sieben' });
+  DB.createColumn(db7, { name: 'A' });
+  const raw = new SQL.Database(DB.exportBytes(db7));
+  raw.run('ALTER TABLE columns DROP COLUMN is_exit');
+  raw.run('PRAGMA user_version = 7');
+  raw.run("UPDATE meta SET value = '7' WHERE key = 'schema'");
+  const bytes = raw.export();
+  raw.close();
+  const db = DB.open(SQL, bytes);
+  const board = DB.getBoard(db);
+  assert.deepEqual([board.schema, board.columns.map(c => c.isExit)], [8, [false]]);
+  DB.updateColumn(db, board.columns[0].id, { isExit: true });
+  assert.equal(DB.getBoard(DB.open(SQL, DB.exportBytes(db))).columns[0].isExit, true);
+});
+
 section('Verträge: Karten verschieben', () => {
   const { db, offen, arbeit, fertig } = sample(); // Offen (a, b), In Arbeit (c), Fertig (d)
   const [a, b] = DB.getBoard(db).columns[0].cards;
@@ -418,7 +487,8 @@ section('Verträge: Karten verschieben', () => {
   assert.deepEqual(DB.getBoard(db).columns.map(c => !!c.contract), [false, true, true]);
 
   // was der Vertrag verlangt, ohne etwas zu ändern
-  assert.deepEqual(DB.checkMove(db, a.id, arbeit.id), { needed: true, column: 'In Arbeit', auto: [{ rule: 'description', ok: false }, { rule: 'checklist_done', ok: true }], confirm: [], ok: false, swimlane: '' });
+  const autoArbeit = [{ rule: 'description', ok: false, column: 'In Arbeit' }, { rule: 'checklist_done', ok: true, column: 'In Arbeit' }];
+  assert.deepEqual(DB.checkMove(db, a.id, arbeit.id), { needed: true, column: 'In Arbeit', auto: autoArbeit, confirm: [], steps: [{ column: 'In Arbeit', auto: autoArbeit, confirm: [] }], ok: false, swimlane: '' });
   assert.equal(DB.checkMove(db, a.id, offen.id).needed, false, 'in der eigenen Spalte gilt kein Vertrag');
   assert.equal(throwsCode(() => DB.moveCard(db, a.id, arbeit.id), 'CONTRACT_DESCRIPTION').params.spalte, 'In Arbeit');
   assert.deepEqual(titles(db, 'Offen'), ['a', 'b'], 'die Karte bleibt, wo sie ist');
@@ -431,7 +501,7 @@ section('Verträge: Karten verschieben', () => {
   DB.createCard(db, arbeit.id, { title: 'neu' }); // anlegen: der Vertrag gilt für das Verschieben
 
   // Punkte, die die Person bestätigt
-  assert.deepEqual(DB.checkMove(db, a.id, fertig.id), { needed: true, column: 'Fertig', swimlane: '', auto: [], confirm: ['Abgenommen', 'Dokumentiert'], ok: true });
+  assert.deepEqual(DB.checkMove(db, a.id, fertig.id), { needed: true, column: 'Fertig', swimlane: '', auto: [], confirm: ['Abgenommen', 'Dokumentiert'], steps: [{ column: 'Fertig', auto: [], confirm: ['Abgenommen', 'Dokumentiert'] }], ok: true });
   throwsCode(() => DB.moveCard(db, a.id, fertig.id), 'CONTRACT_CONFIRM');
   throwsCode(() => DB.moveCard(db, a.id, fertig.id, null, { confirmed: 'ja' }), 'CONTRACT_CONFIRM');
   DB.moveCard(db, a.id, fertig.id, null, { confirmed: true });
@@ -443,6 +513,9 @@ section('Verträge: Karten verschieben', () => {
   assert.deepEqual([DB.getBoard(db).columns[1].contract, links.contract.rules, rechts.contract], [null, ['description', 'checklist_done'], null]);
   throwsCode(() => DB.setContract(db, arbeit.id, { rules: ['description'] }), 'COLUMN_IS_SPLIT');
   DB.setContract(db, rechts.id, { rules: ['checklist'], confirm: [] });
+  // direkt nach R: der Vertrag von L, durch den die Karte hindurchgeht, gilt auch
+  assert.equal(throwsCode(() => DB.moveCard(db, b.id, rechts.id), 'CONTRACT_DESCRIPTION').params.spalte, 'In Arbeit › L');
+  DB.updateCard(db, b.id, { description: 'b beschrieben' });
   assert.equal(throwsCode(() => DB.moveCard(db, b.id, rechts.id), 'CONTRACT_CHECKLIST').params.spalte, 'In Arbeit › R');
   DB.unsplitColumn(db, arbeit.id);
   assert.deepEqual(DB.getBoard(db).columns[1].contract, { rules: ['description', 'checklist_done'], confirm: [] });
@@ -773,7 +846,7 @@ section('Agent: das Backend setzt Verträge und Regeln des Boards durch', async 
 
   // Punkte zum Bestätigen: für den Agenten immer zu, was immer er mitgibt
   const e1 = await rejects(agent.moveCard(b.id, erledigt.id), 'CONTRACT_AGENT');
-  assert.deepEqual(e1.params, { spalte: 'Erledigt', punkte: 'Dokumentiert' });
+  assert.deepEqual(e1.params, { spalte: 'Erledigt', punkte: 'Abgenommen · Dokumentiert' }, 'übersprungen: auch die Punkte von «Abnahme»');
   await rejects(agent.moveCard(b.id, erledigt.id, null, { confirmed: true }), 'CONTRACT_AGENT');
   await rejects(agent.moveCard(b.id, abnahme.id, null, { confirmed: true }), 'CONTRACT_AGENT');
   await rejects(agent.moveCard(a.id, abnahme.id, null, { confirmed: true }), 'CONTRACT_AGENT'); // ohne Checkliste gilt «erledigt» als erfüllt, die Bestätigung fehlt
@@ -812,6 +885,11 @@ section('Agent: das Backend setzt Verträge und Regeln des Boards durch', async 
   await agent.updateColumn(bereit.id, { name: 'Bereit', wipLimit: 2 }); // dieselbe Limite ist keine Änderung
   await agent.createPerson({ name: 'Anna' });
   await agent.createSwimlane({ name: 'Alpha' });
+  // die neue Spalte steht ganz rechts: anlegen verlangt die Verträge aller Spalten davor, ausser sie ist ein Ausstieg – das setzt der Mensch
+  await rejects(agent.createCard(neu.id, { title: 'frei' }), 'CONTRACT_AGENT_CREATE');
+  await rejects(agent.updateColumn(neu.id, { isExit: true }), 'AGENT_NOT_ALLOWED');
+  await rejects(agent.createColumn({ name: 'Weg', isExit: true }), 'AGENT_NOT_ALLOWED');
+  await human.updateColumn(neu.id, { isExit: true });
   await agent.createCard(neu.id, { title: 'frei' });
 
   // die Limite im Modus «durchsetzen» gilt auch für ihn
@@ -1807,7 +1885,7 @@ section('Schema 6 (v0.9.1) wird beim Öffnen angehoben: Ideensammlung', () => {
   // eine Spalte heisst «Backlog»: sie ist die Ideensammlung, Beginn und Abschluss kommen aus dem Verlauf
   let db = DB.open(SQL, schema6File([{ name: 'Backlog' }, { name: 'Doing' }, { name: 'Review' }, { name: 'Erledigt', done: true }]));
   let board = DB.getBoard(db);
-  assert.deepEqual([board.schema, board.backlogColumn, board.timeTracking, board.estimates], [7, 1, false, false]);
+  assert.deepEqual([board.schema, board.backlogColumn, board.timeTracking, board.estimates], [8, 1, false, false]);
   const cards = board.columns.map(c => c.cards[0]);
   assert.deepEqual(cards.map(c => [c.startedAt, c.finishedAt, c.estimate, c.spent, c.comments]), [
     [null, null, null, 0, 0],

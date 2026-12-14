@@ -55,6 +55,7 @@
 .column-head { display: flex; align-items: center; gap: 8px; padding: 10px 8px 8px 12px; cursor: grab; }
 .column-name { margin: 0; font-size: 14px; font-weight: 600; flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .done-mark { color: var(--ok); font-weight: 700; }
+.exit-mark { color: var(--muted); font-weight: 700; }
 .wip {
   flex: none; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--muted);
   padding: 1px 8px; border-radius: 999px; border: 1px solid var(--border); background: var(--panel); white-space: nowrap;
@@ -188,6 +189,8 @@ button.primary.danger-solid { background: var(--danger); color: var(--accent-con
 
 .contract-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; font-size: 14px; }
 .contract-auto { color: var(--ok); padding: 2px 10px; }
+.contract-step { font-weight: 600; padding: 8px 10px 2px; }
+.contract-step:first-child { padding-top: 2px; }
 
 /* ---------- Strukturgalerie, Board-Check ---------- */
 

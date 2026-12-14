@@ -54,7 +54,8 @@ und ohne Bündler, SQLite über sql.js, der NoNotes-Kern als Git-Submodul.
   umgehen. Beschreibung: [docs/AGENTS.md](docs/AGENTS.md).
 - **Verträge zum Übergang:** je Spalte oder Unterstatus, was eine Karte erfüllen muss, um hineinzukommen. FollowUp prüft
   Beschreibung und Checkliste selbst; weitere Punkte (Definition of Ready, Definition of Done) bestätigt, wer die Karte schiebt.
-  Ohne erfüllten Vertrag bleibt die Karte, wo sie ist.
+  Ohne erfüllten Vertrag bleibt die Karte, wo sie ist. Wer Spalten überspringt, erfüllt auch deren Verträge; eine Spalte
+  «Ausstieg» (z. B. «Abgebrochen») verlangt nur ihren eigenen.
 - **Hilfen zum Bau des eigenen Kanbans:** fünf mitgelieferte Strukturen von der Todo-Liste bis zum Team-Board mit Puffern,
   Limiten und Verträgen; «Board prüfen…» mit Hinweisen zum Aufbau; «Struktur ohne Karten herunterladen» als Vorlage zum Weitergeben.
 - **WIP-Limiten** je Spalte: der Spaltenkopf zeigt Stand und Limite, eine überfüllte Spalte wird rot. Je Board wählbar:

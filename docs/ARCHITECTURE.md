@@ -84,6 +84,12 @@ nicht erfüllt ist oder `{ confirmed: true }` fehlt. Die Oberfläche fragt vorhe
 einen Dialog mit den Punkten (`FollowUpDialogs.moveCard`: ziehen, `Alt` + Pfeile und der Kartendialog gehen alle da durch). Ein
 Vertrag gilt für das Hineinschieben, nicht für das Anlegen, und gehört zur Struktur: er wird mit ihr übernommen.
 
+Seit v0.15.0 (Schema 8) gelten vorwärts die Verträge aller Spalten bis zum Ziel, auch der übersprungenen (Backlog → Umsetzung
+verlangt den Vertrag von «Bereit» mit); rückwärts nur der des Ziels. «Nicht überspringen» und «nicht rückwärts» fragt nur die
+Zielspalte. Eine Ausstiegsspalte (`columns.is_exit`, z. B. «Abgebrochen»; ein Unterstatus folgt seiner Spalte) verlangt nur ihren
+eigenen Vertrag. `contractCheck` liefert die Stationen als `steps`; der Dialog gruppiert die Punkte zum Bestätigen je Spalte.
+Ein Agent, der anlegt, wird geprüft, als käme die Karte von ganz links.
+
 ## Das eigene Kanban bauen
 
 `packages/core/templates.js` liefert fünf Strukturen (`list`, in der Sprache der Oberfläche) und den Board-Check (`review(board)`

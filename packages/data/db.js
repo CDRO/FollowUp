@@ -7,7 +7,7 @@
   const R = global.FollowUpRules;
   const fail = R.fail;
 
-  const SCHEMA = 7; // 7 (v0.10.0): Ideensammlung, Begonnen und Abgeschlossen, Schätzung je Karte, Kommentare, erfasste Arbeit; 6 (v0.7.0): Tags des Boards und je Karte; 5 (v0.6.0): Priorität, Blockiert, Farbe und Eintritt je Karte; Farbe je Spalte; Farbe, Limiten und Vertrag je Bahn; 4 (v0.4.0): Termin und Bahn je Karte, Personen, Bahnen (Swimlanes), Verlauf; 2 (v0.2.0): columns.parent_id – eine Spalte mit zwei Unterstatus; 3 (v0.3.0): columns.contract – Vertrag zum Übergang
+  const SCHEMA = 8; // 8 (v0.15.0): Ausstiegsspalte (columns.is_exit); 7 (v0.10.0): Ideensammlung, Begonnen und Abgeschlossen, Schätzung je Karte, Kommentare, erfasste Arbeit; 6 (v0.7.0): Tags des Boards und je Karte; 5 (v0.6.0): Priorität, Blockiert, Farbe und Eintritt je Karte; Farbe je Spalte; Farbe, Limiten und Vertrag je Bahn; 4 (v0.4.0): Termin und Bahn je Karte, Personen, Bahnen (Swimlanes), Verlauf; 2 (v0.2.0): columns.parent_id – eine Spalte mit zwei Unterstatus; 3 (v0.3.0): columns.contract – Vertrag zum Übergang
   const APP = 'followup';
 
   const DDL = [
@@ -22,6 +22,7 @@
        position   INTEGER NOT NULL,
        wip_limit  INTEGER,
        is_done    INTEGER NOT NULL DEFAULT 0,
+       is_exit    INTEGER NOT NULL DEFAULT 0,
        contract   TEXT,
        color      TEXT,
        created_at TEXT    NOT NULL
@@ -260,6 +261,10 @@
   function upgrade(db, from) {
     if (from === SCHEMA) return;
     transaction(db, () => {
+      // 7 → 8 (zuerst, weil die Schritte davor Spalten mit allen Feldern lesen): Ausstiegsspalte – in sie gilt nur ihr eigener Vertrag, nicht die der übersprungenen Spalten
+      if (from < 8 && !selectAll(db, 'PRAGMA table_info(columns)').some(c => c.name === 'is_exit')) {
+        db.run('ALTER TABLE columns ADD COLUMN is_exit INTEGER NOT NULL DEFAULT 0');
+      }
       // 1 → 2: Unterstatus. Eine Spalte mit parent_id liegt unter einer anderen; Karten liegen nur in Spalten ohne Unterstatus.
       if (from < 2 && !selectAll(db, 'PRAGMA table_info(columns)').some(c => c.name === 'parent_id')) {
         db.run('ALTER TABLE columns ADD COLUMN parent_id INTEGER REFERENCES columns(id)');
@@ -347,7 +352,7 @@
   // Spalten stehen in einer Ebene (parent_id leer) nebeneinander. Eine unterteilte Spalte hat genau zwei Unterstatus: Spalten mit
   // ihrer id als parent_id. Karten liegen nur in «Blättern»: gewöhnlichen Spalten und Unterstatus.
 
-  const COLS = 'id, parent_id, name, position, wip_limit, is_done, contract, color';
+  const COLS = 'id, parent_id, name, position, wip_limit, is_done, is_exit, contract, color';
 
   /** Der Vertrag einer Zeile aus columns (JSON) oder null. */
   function contractOf(row) {
@@ -469,7 +474,7 @@
     const wipLimit = row.wip_limit == null ? null : row.wip_limit;
     return {
       id: row.id, parentId: row.parent_id == null ? null : row.parent_id, name: row.name, position: row.position,
-      wipLimit, isDone: parent ? !!parent.is_done : !!row.is_done, count, counted, wipState: R.wipState(counted, wipLimit),
+      wipLimit, isDone: parent ? !!parent.is_done : !!row.is_done, isExit: parent ? !!parent.is_exit : !!row.is_exit, count, counted, wipState: R.wipState(counted, wipLimit),
       color: (parent ? parent.color : row.color) || null, contract: split ? null : contractOf(row), cards: own, subs: subs || [],
     };
   }
@@ -618,9 +623,9 @@
     return selectAll(db, 'SELECT id FROM cards WHERE column_id = ? ORDER BY position, id', [columnId]).map(r => r.id);
   }
 
-  function insertColumn(db, parentId, name, position, wip, done, now, contract, color) {
-    db.run('INSERT INTO columns (parent_id, name, position, wip_limit, is_done, contract, color, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-      [parentId, name, position, wip, done ? 1 : 0, contract ? JSON.stringify(contract) : null, color || null, now]);
+  function insertColumn(db, parentId, name, position, wip, done, now, contract, color, exit) {
+    db.run('INSERT INTO columns (parent_id, name, position, wip_limit, is_done, is_exit, contract, color, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      [parentId, name, position, wip, done ? 1 : 0, exit ? 1 : 0, contract ? JSON.stringify(contract) : null, color || null, now]);
     return lastId(db);
   }
 
@@ -631,14 +636,16 @@
     if (!name) throw fail('NAME_REQUIRED');
     const wip = R.cleanWipLimit(d.wipLimit);
     const position = scalar(db, 'SELECT COALESCE(MAX(position), -1) + 1 AS p FROM columns WHERE parent_id IS NULL');
-    const id = insertColumn(db, null, name, position, wip, d.isDone, clock(), null, R.cleanColor(d.color, R.ACCENTS));
+    if (d.isExit) humansOnly('make an exit column');
+    const id = insertColumn(db, null, name, position, wip, d.isDone, clock(), null, R.cleanColor(d.color, R.ACCENTS), d.isExit);
     // die erste Spalte eines leeren Boards ist die Ideensammlung (bis jemand eine andere wählt)
     if (position === 0 && !d.isDone && getMeta(db, 'backlog_column') == null) setMeta(db, 'backlog_column', String(id));
     log(db, 'column.create', null, { name });
     return publicColumn(db, id);
   }
 
-  /** Ändert Name, Limite oder «erledigt». Bei einem Unterstatus gilt «erledigt» der Spalte; isDone wird dort nicht gesetzt. */
+  /** Ändert Name, Limite, «erledigt» oder «Ausstieg». Bei einem Unterstatus gelten beide der Spalte; isDone und isExit werden
+   *  dort nicht gesetzt. Eine Ausstiegsspalte verlangt beim Eintritt nur ihren eigenen Vertrag (siehe contractCheck). */
   function updateColumn(db, id, patch) {
     const row = columnRow(db, id);
     const p = patch || {};
@@ -650,8 +657,11 @@
     const wip = 'wipLimit' in p ? R.cleanWipLimit(p.wipLimit) : row.wip_limit;
     if (wip !== row.wip_limit) humansOnly('change a WIP limit');
     const done = 'isDone' in p && row.parent_id == null ? (p.isDone ? 1 : 0) : row.is_done;
+    const exit = 'isExit' in p && row.parent_id == null ? (p.isExit ? 1 : 0) : row.is_exit;
+    if (exit !== row.is_exit) humansOnly('change an exit column');
     const color = 'color' in p && row.parent_id == null ? R.cleanColor(p.color, R.ACCENTS) : row.color || null;
-    db.run('UPDATE columns SET name = ?, wip_limit = ?, is_done = ?, color = ? WHERE id = ?', [name, wip, done, color, row.id]);
+    db.run('UPDATE columns SET name = ?, wip_limit = ?, is_done = ?, is_exit = ?, color = ? WHERE id = ?', [name, wip, done, exit, color, row.id]);
+    if (exit !== row.is_exit) log(db, exit ? 'column.exit' : 'column.exit.remove', null, { name: row.name });
     if (name !== row.name) log(db, 'column.rename', null, { from: labelOf(db, row), to: name });
     if (wip !== row.wip_limit) log(db, 'column.wip', null, { name: labelOf(db, columnRow(db, row.id)), from: row.wip_limit, to: wip });
     return publicColumn(db, row.id);
@@ -836,13 +846,26 @@
     const swimChange = !card || laneOf(card.swimlane_id) !== swimlaneId;
     const fromIndex = card && laneChange ? index.get(card.column_id) : card ? toIndex : undefined;
     const ctx = { today: R.isoDate(new Date(clock())), fromIndex, toIndex, indexOf: id => index.get(id) };
-    const out = { needed: false, column: labelOf(db, target), swimlane: '', auto: [], confirm: [], ok: true };
-    const laneContract = laneChange ? contractOf(target) : null;
-    if (laneContract) {
-      const r = R.checkContract(laneContract, view, ctx);
-      out.needed = true;
-      out.auto.push(...r.auto);
-      out.confirm.push(...r.confirm);
+    const out = { needed: false, column: labelOf(db, target), swimlane: '', auto: [], confirm: [], steps: [], ok: true };
+    if (laneChange) {
+      // vorwärts gelten die Verträge aller Spalten bis zum Ziel, auch der übersprungenen (eine neue Karte kommt von ganz links);
+      // rückwärts und in eine Ausstiegsspalte nur der des Ziels. «Nicht überspringen» und «nicht rückwärts» betreffen nur den
+      // Eintritt ins Ziel: eine Spalte, durch die die Karte nur hindurchgeht, fragt sie nicht.
+      const start = card ? index.get(card.column_id) : -1;
+      const exit = !!(target.parent_id == null ? target.is_exit : (columnRow(db, target.parent_id) || {}).is_exit);
+      const path = !exit && toIndex > start ? leaves.slice(start + 1, toIndex + 1) : [target];
+      for (const leaf of path) {
+        const contract = contractOf(leaf);
+        if (!contract) continue;
+        const own = leaf.id === target.id ? contract : Object.assign({}, contract, { rules: contract.rules.filter(r => !['no_skip', 'no_backward'].includes(typeof r === 'string' ? r : r.rule)) });
+        const r = R.checkContract(own, view, ctx);
+        if (!r.auto.length && !r.confirm.length) continue;
+        const column = labelOf(db, leaf);
+        out.needed = true;
+        out.auto.push(...r.auto.map(a => Object.assign(a, { column })));
+        out.confirm.push(...r.confirm);
+        out.steps.push({ column, auto: r.auto, confirm: r.confirm });
+      }
     }
     if (swimlaneId != null && lanesOn(db) && (laneChange || swimChange)) {
       const lane = swimlaneRow(db, swimlaneId);
@@ -879,7 +902,7 @@
   function enforceContract(db, check, options) {
     if (!check.needed) return;
     const failed = check.auto.find(a => !a.ok);
-    if (failed) throw fail(CONTRACT_ERRORS[failed.rule], { spalte: failed.swimlane || check.column, n: failed.n, prioritaet: failed.priority });
+    if (failed) throw fail(CONTRACT_ERRORS[failed.rule], { spalte: failed.swimlane || failed.column || check.column, n: failed.n, prioritaet: failed.priority });
     const where = check.swimlane && !contractHasConfirm(check, false) ? check.swimlane : check.column;
     // Punkte zum Bestätigen bestätigt ein Mensch: für einen Agenten ist die Spalte zu, was immer er mitgibt
     if (check.confirm.length && isAgent()) throw fail('CONTRACT_AGENT', { spalte: where, punkte: check.confirm.join(' · ') });
@@ -1603,6 +1626,7 @@
         const col = { name: r.name, wipLimit: limitOf(r), isDone: !!r.is_done, contract: subRows(db, r.id).length ? null : contractOf(r),
           subs: subRows(db, r.id).map(s => ({ name: s.name, wipLimit: limitOf(s), contract: contractOf(s) })) };
         if (r.color) col.color = r.color; // nur wo gesetzt
+        if (r.is_exit) col.isExit = true;
         if (r.id === backlogId(db)) col.isBacklog = true;
         return col;
       }),
@@ -1627,7 +1651,7 @@
       const topIds = [];
       const leafIds = [];
       s.columns.forEach((c, i) => {
-        const id = insertColumn(db, null, c.name, base + i, c.wipLimit, c.isDone, now, c.contract, c.color);
+        const id = insertColumn(db, null, c.name, base + i, c.wipLimit, c.isDone, now, c.contract, c.color, c.isExit);
         topIds.push(id);
         if (c.subs.length) c.subs.forEach((x, j) => leafIds.push(insertColumn(db, id, x.name, j, x.wipLimit, false, now, x.contract)));
         else leafIds.push(id);
