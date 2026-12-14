@@ -232,7 +232,7 @@
   function leafLabel(parentName, name) { return parentName ? `${parentName} › ${name}` : name; }
 
   /** Bereinigt eine Struktur, wie sie aus einer anderen Datei kommt:
-   *  { name, wipMode, columns: [{ name, wipLimit, isDone, contract, subs: [{ name, wipLimit, contract }, { … }] }] }.
+   *  { name, wipMode, columns: [{ name, wipLimit, isDone, isExit?, contract, subs: [{ name, wipLimit, contract }, { … }] }] }.
    *  subs fehlt oder ist leer (eine gewöhnliche Spalte) oder nennt genau zwei Unterstatus. */
   function cleanStructure(structure) {
     const s = structure && typeof structure === 'object' ? structure : {};
@@ -250,6 +250,7 @@
       // Karten liegen in den Unterstatus: eine unterteilte Spalte trägt selbst keinen Vertrag
       const out = { name, wipLimit: cleanWipLimit(c.wipLimit), isDone: !!c.isDone, contract: subs.length ? null : cleanContract(c.contract), subs };
       if (c.color && ACCENTS.includes(c.color)) out.color = c.color; // nur wo gesetzt: ältere Strukturen bleiben, wie sie sind
+      if (c.isExit) out.isExit = true; // nur wo gesetzt
       out.isBacklog = !!c.isBacklog;
       return out;
     });

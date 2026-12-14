@@ -53,6 +53,7 @@
     const name = el('input', { type: 'text', name: 'name', maxlength: R.NAME_MAX, value: col ? col.name : '', autocomplete: 'off' });
     const wip = wipInput('wip', col ? col.wipLimit : null);
     const done = el('input', { type: 'checkbox', name: 'done', checked: !!(col && col.isDone) });
+    const exit = el('input', { type: 'checkbox', name: 'exit', checked: !!(col && col.isExit) });
     const color = sub ? null : swatches('color', 'accent', col ? col.color : null, t('Farbe'));
     return UI.dialog({
       title: sub ? t('Unterstatus bearbeiten') : col ? t('Spalte bearbeiten') : t('Neue Spalte'),
@@ -63,11 +64,12 @@
           ? t('Höchstens so viele Karten gleichzeitig in beiden Unterstatus zusammen. Leer: keine Limite.')
           : t('Höchstens so viele Karten gleichzeitig in dieser Spalte. Leer: keine Limite.')),
         sub ? null : UI.option(done, t('Erledigt-Spalte'), t('Karten in dieser Spalte gelten als erledigt.')),
+        sub ? null : UI.option(exit, t('Ausstieg'), t('Wer hierher verschiebt, muss nur den Vertrag dieser Spalte erfüllen, nicht die der übersprungenen Spalten (z. B. «Abgebrochen»).')),
         color ? color.node : null,
       ],
       onSubmit: async () => {
         const data = { name: name.value, wipLimit: wipValue(wip) };
-        if (!sub) { data.isDone = done.checked; data.color = color.value(); }
+        if (!sub) { data.isDone = done.checked; data.isExit = exit.checked; data.color = color.value(); }
         return col ? ctx.backend.updateColumn(col.id, data) : ctx.backend.createColumn(data);
       },
     });
@@ -275,23 +277,34 @@
     });
   }
 
-  /** Verschiebt eine Karte und hält dabei die Verträge ein (der Zielspalte und der Bahn quer): nicht erfüllte Regeln melden sich
-   *  als Fehler, die übrigen Punkte bestätigt die Person in einem Dialog. Ergibt die Karte oder null (abgebrochen). */
+  /** Verschiebt eine Karte und hält dabei die Verträge ein (der Zielspalte, vorwärts auch der übersprungenen Spalten, und der Bahn
+   *  quer): nicht erfüllte Regeln melden sich als Fehler, die übrigen Punkte bestätigt die Person in einem Dialog, je Spalte
+   *  gruppiert, wenn mehrere etwas verlangen. Ergibt die Karte oder null (abgebrochen). */
   async function moveCard(ctx, cardId, columnId, options) {
     const o = options || {}; // { beforeId, swimlaneId }: wohin in der Spalte, siehe moveCard im Backend
     const check = await ctx.backend.checkMove(cardId, columnId, 'swimlaneId' in o ? { swimlaneId: o.swimlaneId } : {});
     if (!check.needed || !check.ok || !check.confirm.length) return ctx.backend.moveCard(cardId, columnId, null, o); // nicht erfüllt: das Backend nennt die Regel
-    const boxes = check.confirm.map(text => [text, el('input', { type: 'checkbox', name: 'confirm' })]);
+    const boxes = [];
+    const box = text => { const b = el('input', { type: 'checkbox', name: 'confirm' }); boxes.push(b); return el('li', null, el('label', { class: 'option compact' }, b, el('span', { text }))); };
+    const steps = (check.steps || []).filter(s => s.auto.length || s.confirm.length);
+    const swimAuto = check.auto.filter(a => a.swimlane);
+    const swimConfirm = check.confirm.filter(x => !steps.some(s => s.confirm.includes(x)));
+    const grouped = steps.length > 1;
+    const items = grouped
+      ? [...steps.map(s => [el('li', { class: 'contract-step', text: s.column }),
+          s.auto.map(a => el('li', { class: 'contract-auto', text: '✓ ' + ruleLabel(a) })), s.confirm.map(box)]),
+        swimAuto.length || swimConfirm.length ? [el('li', { class: 'contract-step', text: check.swimlane }),
+          swimAuto.map(a => el('li', { class: 'contract-auto', text: '✓ ' + ruleLabel(a) })), swimConfirm.map(box)] : []]
+      : [check.auto.map(a => el('li', { class: 'contract-auto', text: '✓ ' + ruleLabel(a) })), check.confirm.map(box)];
     return UI.dialog({
-      title: t('Vertrag von «{spalte}»', { spalte: check.auto.every(a => a.swimlane) && check.swimlane && !check.auto.length ? check.swimlane : check.column }),
+      title: grouped ? t('Verträge bis «{spalte}»', { spalte: check.column })
+        : t('Vertrag von «{spalte}»', { spalte: check.auto.every(a => a.swimlane) && check.swimlane && !check.auto.length ? check.swimlane : steps.length ? steps[0].column : check.column }),
       lead: t('Bestätige jeden Punkt, um die Karte zu verschieben.'),
       submitLabel: t('Verschieben'),
       className: 'contract-dialog',
-      body: [el('ul', { class: 'contract-list' },
-        check.auto.map(a => el('li', { class: 'contract-auto', text: '✓ ' + ruleLabel(a) })),
-        boxes.map(([text, box]) => el('li', null, el('label', { class: 'option compact' }, box, el('span', { text })))))],
+      body: [el('ul', { class: 'contract-list' }, items.flat(Infinity))],
       onSubmit: async () => {
-        if (!boxes.every(([, box]) => box.checked)) throw new Error(t('Bitte jeden Punkt bestätigen.'));
+        if (!boxes.every(b => b.checked)) throw new Error(t('Bitte jeden Punkt bestätigen.'));
         return ctx.backend.moveCard(cardId, columnId, null, Object.assign({}, o, { confirmed: true }));
       },
     });
@@ -619,6 +632,8 @@
     'column.delete': d => (d.moved ? t('Spalte «{spalte}» gelöscht, {n} Karten nach «{nach}» verschoben', { spalte: d.name, n: d.moved, nach: d.to }) : t('Spalte «{spalte}» gelöscht', { spalte: d.name })),
     'column.contract': d => t('Vertrag von «{spalte}» geändert', { spalte: d.name }),
     'column.contract.remove': d => t('Vertrag von «{spalte}» entfernt', { spalte: d.name }),
+    'column.exit': d => t('«{spalte}» ist ein Ausstieg', { spalte: d.name }),
+    'column.exit.remove': d => t('«{spalte}» ist kein Ausstieg mehr', { spalte: d.name }),
     'structure.apply': d => t('Struktur von «{quelle}» übernommen ({n} Spalten)', { quelle: d.from || '?', n: d.columns }),
     'card.priority': d => t('Priorität geändert von «{von}» auf «{nach}»', { von: priorityName(d.from), nach: priorityName(d.to) }),
     'card.blocked': d => (d.reason ? t('blockiert: {grund}', { grund: d.reason }) : t('blockiert')),

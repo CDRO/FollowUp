@@ -793,4 +793,10 @@ NoNotesI18n.extend('en', {
   "Meldungen": "Messages",
   "«{karte}» nicht verschoben": "“{karte}” not moved",
   "Karte nicht verschoben": "Card not moved",
+  "Ausstieg": "Exit",
+  "Wer hierher verschiebt, muss nur den Vertrag dieser Spalte erfüllen, nicht die der übersprungenen Spalten (z. B. «Abgebrochen»).": "Moving a card here asks only for the contract of this column, not those of the columns it skips (for example “Cancelled”).",
+  "«{spalte}» ist ein Ausstieg": "“{spalte}” is an exit",
+  "«{spalte}» ist kein Ausstieg mehr": "“{spalte}” is no longer an exit",
+  "Verträge bis «{spalte}»": "Contracts up to “{spalte}”",
+  "Ausstieg: hier gilt nur der Vertrag dieser Spalte": "Exit: only the contract of this column applies",
 });

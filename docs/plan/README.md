@@ -69,6 +69,10 @@ the bottom left with a bar for the time left; hovering keeps it until × or Esc.
 element fires `followup:move-refused` (cancelable), the library takes `onMoveRefused` (D98). The theme switcher 1.2.0 from
 Cockpit with back, pause and next above the status bar (D99).
 
+**v0.15.0** (2026-12-14): contracts count along the way – moving forward, a card meets the contracts of every lane up to the
+target, including skipped ones, confirmed per lane in one dialog; moving back only the target's. A column can be an exit
+(«Ausstieg», for example «Abgebrochen») that asks only for its own contract (schema 8, D100).
+
 ## Next packages (from the project description, in the proposed order)
 
 | Package | Content |
@@ -318,6 +322,12 @@ Answers and choices of v0.10.0:
   above the status bar (previous; name with a bar for the time left, pause/resume, next), a clock that stops while paused or a
   dialog is open, pause kept across reloads. Adapted: FollowUp's colour tokens only, placed above the status bar; the message
   at the bottom left moves above the left button.
+- **D100** (owner) Contracts count along the way: moving forward, a card must meet the contracts of every lane up to the target,
+  including the ones it skips (each lane once, in order); moving back, only the contract of the target (as before). «No
+  skipping» and «no moving back» are asked by the target lane only. A column can be an exit (`columns.is_exit`, schema 8, for
+  example «Cancelled»): moving into it asks only for its own contract; a sub-status follows its column; only people set it. The
+  confirm dialog groups the items per lane («Verträge bis «Ziel»»). Creating: an agent is checked as if the card came from the
+  first lane; a person still creates cards anywhere without a check (unchanged; confirmed by the owner as the deliberate exception).
 - **D91** Key figures are prepared, not built: the data is recorded from now on (`card.move` with column ids), the proposals and
   questions are in `docs/plan/metrics.md`.
 

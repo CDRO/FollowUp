@@ -27,7 +27,7 @@
     'FollowUp is a Kanban board: columns from left to right, cards in them. One file is one board.',
     'A column can be split into two sub-statuses (for example "Doing › In Progress" and "Doing › Ready"); cards then live in the sub-statuses, not in the column itself. Everything a card can be in is called a lane and has a lane_id (see get_overview).',
     'A lane can have a WIP limit (at most that many cards; the limit of a split column counts both sub-statuses). The board either warns about a full lane or enforces the limit.',
-    'A lane can have a transition contract: what a card must meet to be moved into it. Rules checked by FollowUp: the card has a description, has a checklist, all checklist items are done. A contract may also list items a person must confirm.',
+    'A lane can have a transition contract: what a card must meet to be moved into it. Rules checked by FollowUp: the card has a description, has a checklist, all checklist items are done. A contract may also list items a person must confirm. Moving forward, a card must meet the contracts of every lane up to the target, including lanes it skips; moving back, only the contract of the target. An exit lane (for example "Cancelled") asks only for its own contract.',
     'You cannot confirm, change or bypass a contract. If move_card is refused, read the error: fix what the card lacks (update_card, check_item) and try again; if the contract needs confirmation by a person, tell the user which items and ask them to move the card in the FollowUp app. Do not delete and recreate the card elsewhere.',
     'You also cannot change WIP limits, contracts or the structure of the board (split, delete or replace columns); those belong to the people who own the board.',
     'The description of a card is Markdown. A checklist is written in it as lines "- [ ] item" / "- [x] item"; use check_item to tick one.',
@@ -276,7 +276,7 @@
     const today = ctx.today();
     const all = lanes.flatMap(l => l.cards.map(c => ({ lane: l, card: c })));
     const overdue = all.filter(e => R.dueState(e.card.dueDate, today, e.lane.isDone) === 'overdue').length;
-    const laneItem = l => ({ lane_id: l.id, name: l.label, cards: l.count, wip_limit: l.wipLimit, wip_state: l.wipState, done_column: l.isDone, contract: contractItem(l.contract) });
+    const laneItem = l => ({ lane_id: l.id, name: l.label, cards: l.count, wip_limit: l.wipLimit, wip_state: l.wipState, done_column: l.isDone, exit_column: !!l.isExit, contract: contractItem(l.contract) });
     const structured = {
       board: board.name || '(untitled board)', today, cards: all.length, overdue,
       wip_limits: board.wipMode === 'block' ? 'enforced' : 'warn only',
@@ -291,7 +291,7 @@
     const text = [
       `Board: ${structured.board} — ${plural(all.length, 'card', 'cards')}${overdue ? `, ${overdue} overdue` : ''}; WIP limits: ${structured.wip_limits}; today is ${today}`,
       'Lanes (left to right):',
-      ...lanes.map(l => `  [lane ${l.id}] ${l.label} — ${plural(l.count, 'card', 'cards')}${l.wipLimit == null ? '' : ` of at most ${l.wipLimit}${l.wipState === 'over' ? ' (over the limit)' : l.wipState === 'full' ? ' (full)' : ''}`}${l.isDone ? ' — done column' : ''}${l.contract ? ' — ' + contractText(l.contract) : ''}`),
+      ...lanes.map(l => `  [lane ${l.id}] ${l.label} — ${plural(l.count, 'card', 'cards')}${l.wipLimit == null ? '' : ` of at most ${l.wipLimit}${l.wipState === 'over' ? ' (over the limit)' : l.wipState === 'full' ? ' (full)' : ''}`}${l.isDone ? ' — done column' : ''}${l.isExit ? ' — exit column (only its own contract applies)' : ''}${l.contract ? ' — ' + contractText(l.contract) : ''}`),
       ...structured.split_columns.map(c => `  Column ${quote(c.name)} is split: ${c.cards} cards in both sub-statuses${c.wip_limit == null ? '' : ` of at most ${c.wip_limit}`}`),
       `People: ${board.people.length ? board.people.map(p => `[person ${p.id}] ${p.name}`).join(', ') : 'none'}${board.personWip == null ? '' : ` — at most ${board.personWip} cards in progress per person`}`,
       `Tags: ${(board.tags || []).length ? board.tags.map(x => `[tag ${x.id}] ${x.name}`).join(', ') : 'none'}`,

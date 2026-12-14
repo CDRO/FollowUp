@@ -36,7 +36,7 @@ unterteilte Spalte trägt selbst keine Karten; ihre Limite gilt für beide Unter
 
 ### Board
 
-- `getBoard()` → `{ id, name, schema, wipMode, accent, cardColors, personWip, agingDays, swimlanesOn, timeTracking, estimates, backlogColumn, cardPrefix, structureFrom, structureAt, people: [{ id, name, position, initials, color, load, overloaded }], tags: [{ id, name, color, position, count }], swimlanes: [{ id, name, position, color, wipLimit, ignoresWip, dueWarnDays, contract, count, wipState }], columns: [{ id, parentId, name, position, wipLimit, isDone, color, count, counted, wipState, contract, cards: [{ id, key, columnId, position, title, description, checklist: { total, done }, dueDate, swimlaneId, people: [id…], tags: [id…], priority, blocked, color, enteredAt, age, aging, createdAt, updatedAt }], subs: [] }] }`.
+- `getBoard()` → `{ id, name, schema, wipMode, accent, cardColors, personWip, agingDays, swimlanesOn, timeTracking, estimates, backlogColumn, cardPrefix, structureFrom, structureAt, people: [{ id, name, position, initials, color, load, overloaded }], tags: [{ id, name, color, position, count }], swimlanes: [{ id, name, position, color, wipLimit, ignoresWip, dueWarnDays, contract, count, wipState }], columns: [{ id, parentId, name, position, wipLimit, isDone, isExit, color, count, counted, wipState, contract, cards: [{ id, key, columnId, position, title, description, checklist: { total, done }, dueDate, swimlaneId, people: [id…], tags: [id…], priority, blocked, color, enteredAt, age, aging, createdAt, updatedAt }], subs: [] }] }`.
   `priority` ist `critical`, `high`, `normal` oder `low`; `blocked` ist `null` (nicht blockiert) oder der Grund (auch leer); `color` einer Karte eine der 16 Farben (`FollowUpRules.CARD_COLORS`) oder `null`, die einer Spalte oder Bahn eine der acht Hauptfarben (`FollowUpRules.ACCENTS`) oder `null`; welche Farbe eine Karte zeigt, gibt `FollowUpRules.cardColor(card, board)` nach `cardColors`. `age` sind die Tage seit `enteredAt` (dem Wechsel in ihre Spalte), `aging` ist `true` ab `agingDays`, für Karten in Arbeit. `counted` einer Spalte sind ihre Karten ohne die der Bahnen mit `ignoresWip`; dagegen rechnet `wipState`. `count` einer Bahn und `load` einer Person zählen die Karten **in Arbeit**: in allen Spalten ausser der ersten und den Erledigt-Spalten; `overloaded` heisst über `personWip`.
   Seit Schema 7 trägt jede Karte dazu `startedAt` (zum ersten Mal aus der Ideensammlung), `finishedAt` (in einer Erledigt-Spalte; wieder hinaus: `null`), `estimate` (Minuten oder `null`), `spent` (erfasste Minuten) und `comments` (Zahl der Kommentare mit Text); jede Spalte `isBacklog`. `backlogColumn` ist die Spalte der Ideensammlung oder `null` (eine Datei aus der Zeit vor v0.10.0 ohne Spalte «Backlog»: die Oberfläche fragt).
   `contract` ist `{ rules, confirm }` oder `null`; `checklist` zählt die Punkte `- [ ] …` der Beschreibung (`FollowUpRules.checklist`).
@@ -52,9 +52,9 @@ unterteilte Spalte trägt selbst keine Karten; ihre Limite gilt für beide Unter
 
 ### Spalten
 
-- `createColumn({ name, wipLimit, isDone })` → die Spalte (wie in `getBoard`, ohne `cards`), ganz rechts. `NAME_REQUIRED`, `INVALID_WIP`.
-- `updateColumn(id, { name, wipLimit, isDone })` – nur die genannten Felder; `id` ist eine Spalte oder ein Unterstatus (dort
-  bleibt `isDone` ohne Wirkung). Eine Limite unter dem Stand ist erlaubt (die Spalte
+- `createColumn({ name, wipLimit, isDone, isExit })` → die Spalte (wie in `getBoard`, ohne `cards`), ganz rechts. `NAME_REQUIRED`, `INVALID_WIP`.
+- `updateColumn(id, { name, wipLimit, isDone, isExit })` – nur die genannten Felder; `id` ist eine Spalte oder ein Unterstatus (dort
+  bleiben `isDone` und `isExit` ohne Wirkung; `isExit` setzt nur ein Mensch, sonst `AGENT_NOT_ALLOWED`). Eine Limite unter dem Stand ist erlaubt (die Spalte
   ist dann `over`). `COLUMN_NOT_FOUND`, `NAME_REQUIRED`, `INVALID_WIP`.
 - `moveColumn(id, index)` – an die Stelle `index` (0 = ganz links, zu gross = ganz rechts) unter ihresgleichen: ein Unterstatus
   tauscht so den Platz mit dem anderen.
@@ -95,8 +95,8 @@ unterteilte Spalte trägt selbst keine Karten; ihre Limite gilt für beide Unter
   Limite der Karten in Arbeit erreicht hat und die Karte neu in Arbeit kommt, und `PERSON_WIP`, wenn eine ihrer Personen dadurch
   über `personWip` käme.
 - `deleteCard(id)` → `{ deleted }`.
-- `checkMove(id, columnId, { swimlaneId })` → `{ needed, column, swimlane, auto: [{ rule, ok, n?, priority?, swimlane? }], confirm: [Text…], ok }`. Was der Vertrag der Bahn
-  `columnId` und der Vertrag der Bahn quer (`swimlaneId`; ohne Angabe die der Karte) von dieser Karte verlangen, ohne etwas zu ändern. Regeln der Bahn quer tragen `swimlane` (ihren Namen). `needed` ist `false`, wenn kein Vertrag gilt oder die
+- `checkMove(id, columnId, { swimlaneId })` → `{ needed, column, swimlane, auto: [{ rule, ok, n?, priority?, column?, swimlane? }], confirm: [Text…], steps: [{ column, auto, confirm }], ok }`. Was der Vertrag der Bahn
+  `columnId` (vorwärts auch die Verträge der übersprungenen Bahnen, je eine Station in `steps`; in eine Ausstiegsspalte nur ihr eigener) und der Vertrag der Bahn quer (`swimlaneId`; ohne Angabe die der Karte) von dieser Karte verlangen, ohne etwas zu ändern. Regeln der Bahn quer tragen `swimlane` (ihren Namen). `needed` ist `false`, wenn kein Vertrag gilt oder die
   Karte schon dort liegt; `ok`, wenn alle geprüften Regeln erfüllt sind.
 
 - `splitCard(id, titles)` → `{ cards }`. Teilt eine Karte in `titles.length` Karten (2 bis 20, sonst `SPLIT_COUNT`): die erste bleibt die Karte (mit dem ersten Titel), die übrigen kommen direkt dahinter in dieselbe Spalte und Bahn, mit Beschreibung, Termin, Priorität, Farbe, Blockiert, Personen, Tags und Beginn. Eine Schätzung wird gleichmässig verteilt (der Rest der Minuten bei der ersten); erfasste Arbeit und Kommentare bleiben bei der ersten. Limiten gelten wie beim Anlegen (`WIP_LIMIT`, `SWIMLANE_WIP`, `PERSON_WIP`). `TITLE_REQUIRED`.
@@ -186,7 +186,7 @@ nennt `params.spalte` die Bahn quer. Für `createCard`, `deleteColumn`, `splitCo
 ### Struktur
 
 Die **Struktur** eines Boards sind seine Spalten ohne Karten:
-`{ format: 4, name, wipMode, columns: [{ name, wipLimit, isDone, isBacklog?, contract, subs: [{ name, wipLimit, contract }, { … }] }] }` (`subs`
+`{ format: 4, name, wipMode, columns: [{ name, wipLimit, isDone, isBacklog?, isExit?, contract, subs: [{ name, wipLimit, contract }, { … }] }] }` (`subs`
 leer oder zwei; `contract` wie bei `setContract` oder `null`; genau eine Spalte trägt `isBacklog: true`, in älteren Strukturen gilt die erste). Ihre Bahnen in der Reihenfolge von links nach rechts gibt `FollowUpRules.structureLeaves(structure)`
 (`[{ label, name, wipLimit, contract, column, sub }]`, `label` eines Unterstatus: «Spalte › Unterstatus»).
 
