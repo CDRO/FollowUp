@@ -73,6 +73,11 @@ Cockpit with back, pause and next above the status bar (D99).
 target, including skipped ones, confirmed per lane in one dialog; moving back only the target's. A column can be an exit
 («Ausstieg», for example «Abgebrochen») that asks only for its own contract (schema 8, D100).
 
+**v0.16.0** (2026-12-16): themes can move (`motion`: pan, ripple, elements, depth; `packages/ui/motion.js`), switched on or off
+under «Darstellung» per browser and off at first when the system asks for reduced motion; thirteen themes move with the values
+from the owner's review, Synthwave with a sports car from behind, the Tiefsee hills without a seam (D101). The theme switcher
+1.3.0 has all buttons at the bottom right, as in Cockpit (D102).
+
 ## Next packages (from the project description, in the proposed order)
 
 | Package | Content |
