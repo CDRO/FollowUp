@@ -434,29 +434,66 @@
     return svg(320, 150, art);
   }
 
-  // Wabe: das Gitter bleibt das ruhende Hintergrundbild; erreicht die Welle eine Wabe, zieht sich ein Abbild von ihr
-  // zusammen (um zoom), mit dickerem Strich, geht wieder auf ihre Grösse und verblasst dabei, bis es nicht mehr zu sehen ist
+  // Wabe: das Gitter bleibt das ruhende Hintergrundbild. Die Welle löst die Waben aus: radial Ring um Ring (alle Waben eines
+  // Rings um die Ursprungswabe zugleich), linear Reihe um Reihe (direction 'random': jede Welle in eine neue Richtung). Eine ausgelöste Wabe pulsiert pulse Sekunden lang: ein
+  // Abbild zieht sich zusammen (um zoom), wird bis peak deckend, der Strich dicker (um stroke px), und verblasst wieder.
   function honeycomb(p) {
-    const zoom = Number(p.zoom) || .15;
+    const zoom = Number.isFinite(Number(p.zoom)) ? Number(p.zoom) : .35;
+    const pulse = Math.max(.2, Number(p.pulse) || 1.5), peak = Math.min(1, Math.max(.05, Number(p.peak) || .5));
+    const stroke = Number.isFinite(Number(p.stroke)) ? Math.max(0, Number(p.stroke)) : 1;
+    const speed = Math.max(5, Number(p.speed) || 80), pause = Math.max(0, Number(p.pause) || 0);
     const pts = [[0, -32.5], [28, -16], [28, 16.5], [0, 32.5], [-28, 16.5], [-28, -16]];
+    // die Wabe (axial q, r) zu einem Punkt: Mitte der Zeile 0 bei y 32.5, gerade Zeilen um 28 nach rechts
+    const axial = (x, y) => { const r = (y - 32.5) / 49; return [(x - 28) / 56 - r / 2, r]; };
+    const round = ([q, r]) => {
+      let rq = Math.round(q), rr = Math.round(r); const rs = Math.round(-q - r);
+      const dq = Math.abs(rq - q), dr = Math.abs(rr - r), ds = Math.abs(rs + q + r);
+      if (dq > dr && dq > ds) rq = -rr - rs; else if (dr > ds) rr = -rq - rs;
+      return [rq, rr];
+    };
+    const rings = ([q, r], [q0, r0]) => (Math.abs(q - q0) + Math.abs(r - r0) + Math.abs(q - q0 + r - r0)) / 2;
+    const corners = (w, h) => [[0, 0], [w, 0], [0, h], [w, h]];
+    // linear mit direction 'random': jede Welle in eine eigene Richtung (in Schritten von 15°, wie zufällig, aber fest)
+    const randomAngle = k => { const x = Math.sin((k + 1) * 12.9898) * 43758.5453; return Math.floor((x - Math.floor(x)) * 24) * 15; };
+    const linear = (angle, w, h) => {
+      const a = angle * Math.PI / 180, c = Math.cos(a), sn = Math.sin(a);
+      const from = Math.min(...corners(w, h).map(([x, y]) => x * c + y * sn));
+      return (cx, cy) => (cx * c + cy * sn - from) / speed;
+    };
     return (ctx, w, h, t) => {
-      const a = wave(p, w, h, t);
+      // wann die Welle k eine Wabe auslöst (Sekunden ab Beginn ihrer Runde)
+      let timing, cycle;
+      if (p.shape === 'radial') {
+        const home = round(axial(...origin(p, w, h)));
+        const when = (cx, cy) => rings(round(axial(cx, cy)), home) * 56 / speed;
+        timing = () => when;
+        cycle = Math.max(...corners(w, h).map(([x, y]) => when(x, y))) + pulse + pause;
+      } else if (p.direction === 'random') {
+        timing = k => linear(randomAngle(k), w, h);
+        cycle = Math.hypot(w, h) / speed + pulse + pause;
+      } else {
+        const when = linear(Number(p.angle) || 0, w, h);
+        timing = () => when;
+        cycle = Math.max(...corners(w, h).map(([x, y]) => when(x, y))) + pulse + pause;
+      }
+      const k = Math.floor(t / cycle), now = t - k * cycle, current = timing(k), previous = timing(k - 1);
       ctx.strokeStyle = '#f5c542';
       ctx.lineJoin = 'round';
       for (let row = -1; row * 49 < h + 49; row++) {
         const cy = 32.5 + row * 49, off = row % 2 ? 0 : 28;
         for (let cx = off - 56; cx < w + 56; cx += 56) {
-          const q = a.progress(cx, cy);
-          if (q < 0) continue;
+          let q = (now - current(cx, cy)) / pulse;
+          if (q < 0 || q > 1) q = (now + cycle - previous(cx, cy)) / pulse;   // ein Puls der letzten Welle, der noch nachklingt
+          if (q < 0 || q > 1) continue;
           const rise = Math.min(1, q / .4);
-          const light = rise * rise * (1 - q) * (1 - q);           // leise auftauchen, dann langsam verblassen
-          if (light < .004) continue;
-          const s = 1 - zoom * Math.sin(Math.PI * q);
+          const light = rise * rise * (1 - q) * (1 - q) / .36;     // leise auftauchen, dann langsam verblassen; 1 am Höhepunkt
+          if (light < .01) continue;
+          const sc = 1 - zoom * Math.sin(Math.PI * q);
           ctx.beginPath();
-          pts.forEach(([x, y], k) => (k ? ctx.lineTo : ctx.moveTo).call(ctx, cx + x * s, cy + y * s));
+          pts.forEach(([x, y], k) => (k ? ctx.lineTo : ctx.moveTo).call(ctx, cx + x * sc, cy + y * sc));
           ctx.closePath();
-          ctx.globalAlpha = .55 * light / .36;
-          ctx.lineWidth = 1 + 2.2 * light / .36;
+          ctx.globalAlpha = peak * light;
+          ctx.lineWidth = 1 + stroke * light;
           ctx.stroke();
         }
       }
@@ -569,7 +606,7 @@
       const road = p.road === 'on';
       return { background: road ? join(v.before, v.after) : t.background, layers: [road ? { background: floorSvg('#ff6ac1', '.75', p) + v.place } : null, { background: carSvg(p) + ' no-repeat center bottom 3% / 300px 140px' }].filter(Boolean) };
     } }),
-    wabe: t => ({ kind: 'ripple', params: { shape: 'radial', origin: 'center', ox: 50, oy: 50, angle: 30, speed: 80, width: 180, pause: 6, zoom: .25 }, build: p => ({ background: t.background, layers: [{ draw: honeycomb(p), fps: 30 }] }) }),
+    wabe: t => ({ kind: 'ripple', params: { shape: 'linear', direction: 'random', origin: 'bottomright', ox: 50, oy: 50, angle: 60, speed: 100, pause: 6, pulse: 3, zoom: .35, peak: .2, stroke: 1.5 }, build: p => ({ background: t.background, layers: [{ draw: honeycomb(p), fps: 30 }] }) }),
     kupfer: t => ({ kind: 'ripple', params: { shape: 'radial', origin: 'topleft', ox: 50, oy: 50, angle: 45, speed: 90, width: 100, pause: 8, spread: 2 }, build: p => ({ background: split(t.background, weave('#e08a55', '.14')).after, layers: [{ draw: copperWeave(p), fps: 30 }] }) }),
     // Vorschläge
     unterwasser: t => ({ kind: 'pan', params: { speed: 14, angle: 270 }, build: p => {

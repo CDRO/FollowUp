@@ -160,7 +160,7 @@ eigener Animation sein (`<animate>`, `<animateTransform>`). Eine gezeichnete Ebe
 dem Start; wirft `draw`, hält die Ebene an. Für die Ebenen gelten dieselben Regeln wie für `background`: nichts aus dem Netz.
 
 Die mitgelieferten Themes mit Bewegung (D101): Terminal (zieht diagonal, wendet alle 30 Sekunden um 90°), Unterwasser, Cyberpunk,
-Galaxie, Mitternacht (der Hintergrund zieht), Wabe und Kupfer (eine Welle läuft durch das Muster), Tiefsee (die Röhrenwürmer
+Galaxie, Mitternacht (der Hintergrund zieht), Wabe (Wellen in wechselnder Richtung lösen die Waben aus, jede pulsiert kurz) und Kupfer (eine Welle läuft durch das Muster), Tiefsee (die Röhrenwürmer
 wiegen sich bündelweise, Rauch steigt aus den Schloten), Kosmos (der Mond umkreist den Planeten), Nordlicht (die Schleier ziehen),
 Meeresgrund (der Tang wiegt sich und schlängelt), Outrun (der Boden kommt auf einen zu) und Synthwave (dazu ein Sportwagen von
 hinten, der ab und zu holpert und über den eine Spiegelung fährt).
