@@ -1,7 +1,7 @@
-/* FollowUp v0.15.0 – eingebettete Board-Ansicht (docs/EMBED.md). Von tools/embed.cjs erzeugt, nicht von Hand ändern.
+/* FollowUp v0.16.0 – eingebettete Board-Ansicht (docs/EMBED.md). Von tools/embed.cjs erzeugt, nicht von Hand ändern.
    Enthält: FollowUp (MIT), den Kern NoNotes (Sprachen, Palette) und das Paket nonotes-editor 1.4.0 (MIT); Lizenzen in LICENSE,
    NOTICE und nonotes-editor-LICENSE.txt neben dieser Datei. */
-globalThis.FOLLOWUP_EMBED_VERSION = "v0.15.0";
+globalThis.FOLLOWUP_EMBED_VERSION = "v0.16.0";
 
 /* ---- vendor/nonotes/packages/core/i18n.js ---- */
 /* NoNotes – Sprachen.
