@@ -1538,6 +1538,23 @@ section('Erweiterung «Themes»: 52 geprüfte Themes; unlesbare und fremde Inhal
     assert.ok(css.startsWith(`:root[data-theme="${theme.scheme}"] {`) && css.includes('.board { background: '), `Theme ${theme.id}: Stylesheet`);
     assert.doesNotMatch(css, /https?:|@import|<|expression/i, `Theme ${theme.id}: nichts aus dem Netz`);
   }
+  // Bewegung (D101): nur die Themes aus der Durchsicht; jede baut sich, lädt nichts aus dem Netz, und ihre Zeichnung läuft
+  const moving = themes.filter(x => x.motion).map(x => [x.id, x.motion.kind]);
+  assert.deepEqual(moving.sort(), [['cyberpunk', 'pan'], ['galaxie', 'pan'], ['kosmos', 'elements'], ['kupfer', 'ripple'], ['meeresgrund', 'elements'], ['mitternacht', 'pan'], ['nordlicht', 'elements'], ['outrun', 'depth'], ['synthwave', 'elements'], ['terminal', 'pan'], ['tiefsee', 'elements'], ['unterwasser', 'pan'], ['wabe', 'ripple']]);
+  const ctx = new Proxy({}, { get: (o, k) => k in o ? o[k] : () => ({}), set: (o, k, v) => { o[k] = v; return true; } });
+  globalThis.Image = class { constructor() { this.complete = true; this.naturalWidth = 132; } };
+  try {
+    for (const theme of themes.filter(x => x.motion)) {
+      assert.equal(typeof theme.motion.build, 'function', `Theme ${theme.id}: build`);
+      for (const params of [theme.motion.params, Object.assign({}, theme.motion.params, { shape: 'linear', mode: 'fix', road: 'off', origin: 'custom', ox: 10, oy: 90 })]) {
+        const built = theme.motion.build(params);
+        assert.ok(built.layers.length >= 1, `Theme ${theme.id}: mindestens eine Ebene`);
+        assert.doesNotMatch(JSON.stringify(built), /https?:|@import|<script|javascript:/i, `Theme ${theme.id}: Bewegung lädt nichts aus dem Netz`);
+        for (const layer of built.layers) if (layer.draw) for (const t of [0, 3.3, 31, 95]) layer.draw(ctx, 900, 600, t);
+      }
+    }
+  } finally { delete globalThis.Image; }
+  assert.deepEqual(themes.find(x => x.id === 'terminal').motion.params, { speed: 10, angle: 45, mode: 'turn', turn: 30 }, 'Terminal: die Werte aus der Durchsicht');
   const ok = { id: 'probe', name: 'Probe', scheme: 'light', colors: { bg: '#ffffff', panel: '#ffffff', text: '#111111' } };
   assert.equal(C.validateTheme(ok), null);
   const bad = patch => C.validateTheme(Object.assign({}, ok, patch));

@@ -450,6 +450,8 @@
           : t('Themes kommen aus der Erweiterung «Themes»: «Ansicht ▾ › Erweiterungen…».'));
       for (const m of modes) m.querySelector('input').disabled = !!active;
     }
+    const moving = el('input', { type: 'checkbox', name: 'themeMotion', checked: global.FollowUpMotion.enabled() });
+    moving.addEventListener('change', () => global.FollowUpMotion.setEnabled(moving.checked));
     const themes = Theme.list();
     const plain = global.FollowUpColors.BASE[Theme.mode() === 'dark' ? 'dark' : 'light'];
     gallery.replaceChildren(tile('', t('Kein Theme'), Object.assign({ column: global.FollowUpColors.mix(plain.panel, plain.bg, 0.55) }, plain), '', null), ...themes.map(x => tile(x.id, x.label, x.resolved, x.background, x.scheme)));
@@ -461,7 +463,8 @@
       onSubmit: null,
       wide: true,
       body: [el('fieldset', { class: 'dialog-fieldset' }, el('legend', { text: t('Hell / Dunkel') }), el('div', { class: 'mode-row' }, modes)),
-        el('fieldset', { class: 'dialog-fieldset' }, el('legend', { text: t('Theme') }), gallery, hint)],
+        el('fieldset', { class: 'dialog-fieldset' }, el('legend', { text: t('Theme') }), gallery, hint,
+          UI.option(moving, t('Bewegung'), t('Manche Themes bewegen Teile ihres Hintergrunds, langsam und leise. Ohne Haken steht alles still; ist im System «Bewegung reduzieren» gesetzt, ist er zuerst aus.')))],
     });
   }
 

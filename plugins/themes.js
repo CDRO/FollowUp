@@ -26,12 +26,13 @@
   const R = n => Math.round(n);
 
   // ---------- Kosmos ----------
-  const planet = svg(360, 300, `<ellipse cx='180' cy='150' rx='168' ry='38' fill='none' stroke='#f3d2ff' stroke-opacity='.55' stroke-width='10' transform='rotate(-18 180 150)'/>
+  const planetBody = `<ellipse cx='180' cy='150' rx='168' ry='38' fill='none' stroke='#f3d2ff' stroke-opacity='.55' stroke-width='10' transform='rotate(-18 180 150)'/>
   <circle cx='180' cy='150' r='92' fill='#e58a5a'/><circle cx='160' cy='128' r='62' fill='#ffd6a8' fill-opacity='.55'/><circle cx='150' cy='116' r='34' fill='#ffe9cf' fill-opacity='.5'/>
   <path d='M180 58 A92 92 0 0 1 180 242 A120 92 0 0 0 180 58 Z' fill='#6b2f5e' fill-opacity='.6'/>
   <path d='M94 130 Q180 108 268 126 M90 158 Q180 140 271 152 M100 186 Q180 172 262 180' fill='none' stroke='#7a2f52' stroke-opacity='.4' stroke-width='7'/>
   <path d='M21 203 A168 38 -18 0 0 339 97' fill='none' stroke='#f3d2ff' stroke-opacity='.9' stroke-width='10'/>
-  <circle cx='318' cy='48' r='13' fill='#d9c7f5'/>`);
+  `;
+  const planet = svg(360, 300, planetBody + `<circle cx='318' cy='48' r='13' fill='#d9c7f5'/>`);
   const fewStars = svg(300, 300, `<g fill='#ffffff'><circle cx='40' cy='60' r='1.1' fill-opacity='.8'/><circle cx='210' cy='30' r='.8' fill-opacity='.6'/><circle cx='150' cy='190' r='1.3' fill-opacity='.7'/><circle cx='270' cy='240' r='.8' fill-opacity='.5'/><circle cx='96' cy='252' r='1' fill-opacity='.6'/><circle cx='18' cy='170' r='.7' fill-opacity='.5'/></g>`);
   const orbits = svg(1100, 760, `<g fill='none' stroke='#c9b8ff' stroke-opacity='.34' transform='rotate(-14 1000 700)'>
   <ellipse cx='1000' cy='700' rx='180' ry='70' stroke-width='1.5'/><ellipse cx='1000' cy='700' rx='340' ry='132' stroke-width='1.5'/><ellipse cx='1000' cy='700' rx='520' ry='202' stroke-width='1.5' stroke-dasharray='3 9'/><ellipse cx='1000' cy='700' rx='720' ry='280' stroke-width='1.5'/><ellipse cx='1000' cy='700' rx='940' ry='366' stroke-width='1.5' stroke-dasharray='14 10'/></g>
@@ -91,11 +92,15 @@
   const wire = svg(640, 200, `<g fill='none' stroke='#2de2e6' stroke-opacity='.8' stroke-width='1.5' stroke-linejoin='round'><path d='M0 200 L90 96 L150 150 L250 40 L340 140 L400 104 L500 30 L580 124 L640 200'/><path d='M90 96 L110 200 M150 150 L170 200 M250 40 L230 200 M250 40 L290 200 M340 140 L350 200 M400 104 L420 200 M500 30 L470 200 M500 30 L540 200 M580 124 L590 200 M90 96 L250 40 M150 150 L340 140 M250 40 L400 104 M400 104 L580 124 M340 140 L500 30'/></g>`);
 
   const snow = svg(260, 260, `<g fill='#cfe9ff'><circle cx='24' cy='40' r='1' fill-opacity='.5'/><circle cx='140' cy='22' r='.7' fill-opacity='.4'/><circle cx='210' cy='98' r='1.2' fill-opacity='.35'/><circle cx='78' cy='128' r='.8' fill-opacity='.45'/><circle cx='176' cy='190' r='1' fill-opacity='.4'/><circle cx='40' cy='222' r='.7' fill-opacity='.35'/><circle cx='120' cy='246' r='.9' fill-opacity='.3'/></g>`);
-  const vents = svg(680, 280, `<g fill='#ff7a2e'><ellipse cx='150' cy='96' rx='120' ry='70' fill-opacity='.07'/><ellipse cx='150' cy='104' rx='60' ry='34' fill-opacity='.16'/><ellipse cx='470' cy='130' rx='110' ry='60' fill-opacity='.07'/><ellipse cx='470' cy='138' rx='52' ry='28' fill-opacity='.15'/></g>
-  <g fill='#27323c' fill-opacity='.75'><ellipse cx='146' cy='60' rx='40' ry='22'/><ellipse cx='170' cy='26' rx='54' ry='24'/><ellipse cx='468' cy='96' rx='36' ry='20'/><ellipse cx='446' cy='62' rx='48' ry='22'/></g>
-  <path d='M0 280 V236 L60 228 L96 200 L118 130 L128 104 H170 L182 140 L204 204 L250 226 L330 234 L400 214 L428 170 L446 138 H492 L504 176 L536 218 L610 230 L680 236 V280 Z' fill='#0b1218' stroke='#27343f' stroke-width='2' stroke-linejoin='round'/>
+  const ventsGlow = `<g fill='#ff7a2e'><ellipse cx='150' cy='96' rx='120' ry='70' fill-opacity='.07'/><ellipse cx='150' cy='104' rx='60' ry='34' fill-opacity='.16'/><ellipse cx='470' cy='130' rx='110' ry='60' fill-opacity='.07'/><ellipse cx='470' cy='138' rx='52' ry='28' fill-opacity='.15'/></g>`;
+  const ventsSmoke = `<g fill='#27323c' fill-opacity='.75'><ellipse cx='146' cy='60' rx='40' ry='22'/><ellipse cx='170' cy='26' rx='54' ry='24'/><ellipse cx='468' cy='96' rx='36' ry='20'/><ellipse cx='446' cy='62' rx='48' ry='22'/></g>`;
+  // die Kante nur oben gezogen: an den Rändern der Kachel kein senkrechter Strich zwischen zwei Bergen
+  const ridge = 'M0 236 L60 228 L96 200 L118 130 L128 104 H170 L182 140 L204 204 L250 226 L330 234 L400 214 L428 170 L446 138 H492 L504 176 L536 218 L610 230 L680 236';
+  const ventsHills = `<path d='${ridge} V280 H0 Z' fill='#0b1218'/><path d='${ridge}' fill='none' stroke='#27343f' stroke-width='2' stroke-linejoin='round'/>
   <path d='M128 104 H170 M446 138 H492' stroke='#ff9a52' stroke-width='4' stroke-linecap='round'/>
-  <g stroke-linecap='round'><path d='M262 228 V200 M274 230 V194 M286 230 V204 M580 232 V206 M592 232 V198 M604 232 V210' stroke='#e9edf0' stroke-width='3'/><path d='M262 200 V192 M274 194 V184 M286 204 V196 M580 206 V198 M592 198 V188 M604 210 V202' stroke='#ff4d4d' stroke-width='4'/></g>`);
+  `;
+  const ventsBody = ventsGlow + ventsSmoke + ventsHills;
+  const vents = svg(680, 280, ventsBody + `<g stroke-linecap='round'><path d='M262 228 V200 M274 230 V194 M286 230 V204 M580 232 V206 M592 232 V198 M604 232 V210' stroke='#e9edf0' stroke-width='3'/><path d='M262 200 V192 M274 194 V184 M286 204 V196 M580 206 V198 M592 198 V188 M604 210 V202' stroke='#ff4d4d' stroke-width='4'/></g>`);
   // der Mond: Mondmeere und Krater weichgezeichnet (Filter im Bild selbst), dahinter sein Schein
   const moon = svg(760, 760, `<defs><filter id='soft' x='-20%' y='-20%' width='140%' height='140%'><feGaussianBlur stdDeviation='9'/></filter><filter id='glow' x='-30%' y='-30%' width='160%' height='160%'><feGaussianBlur stdDeviation='26'/></filter></defs>
 <circle cx='380' cy='380' r='330' fill='#c7d6ff' fill-opacity='.55' filter='url(#glow)'/>
@@ -270,11 +275,368 @@
       background: `${moon} no-repeat right -636px top 68% / auto 290%, radial-gradient(ellipse 120% 150% at 82% 8%, rgba(199,214,255,.3), rgba(199,214,255,.1) 55%, transparent 80%), ${stars('#ffffff')}, linear-gradient(180deg, #0a1120 0%, #162238 100%)` },
   ];
 
+  // ---------- Bewegung (FollowUpMotion, packages/ui/motion.js) ----------
+  // Je Theme: die Art (kind), die festgelegten Werte (params) und build(params) → { background: der ruhende Teil, layers }.
+  // Ohne Bewegung (ausgeschaltet, Drucken) gilt background des Themes, wie es oben steht.
+
+  /** Teilt einen Hintergrund an einem Bild: was davor liegt, die Lage des Bildes (z. B. « no-repeat right / 360px 300px») und
+   *  was danach kommt. Die Bilder sind kodiert, ihre Kommas auch: das nächste «, » nach dem Bild beendet seine Lage. */
+  function split(background, image) {
+    const at = background.indexOf(image);
+    const end = background.indexOf(', ', at + image.length);
+    return { before: background.slice(0, at).replace(/, $/, ''), place: background.slice(at + image.length, end < 0 ? undefined : end), after: end < 0 ? '' : background.slice(end + 2) };
+  }
+  const join = (...parts) => parts.filter(Boolean).join(', ');
+  const DIRECTIONS = { 0: [1, 0], 45: [1, 1], 90: [0, 1], 135: [-1, 1], 180: [-1, 0], 225: [-1, -1], 270: [0, -1], 315: [1, -1] };
+  /** Eine Kachel zieht in eine Richtung (Grad im Uhrzeigersinn ab «nach rechts»; 45 = nach rechts unten), speed in px/s. Sie
+   *  verschiebt sich um eine Kachel und beginnt von vorn: das sieht man nicht. */
+  function pan(image, tw, th, angle, speed, place) {
+    const [x, y] = DIRECTIONS[angle] || DIRECTIONS[45];
+    const dx = x * tw, dy = y * th;
+    return { background: image + (place || ''), extend: Math.max(tw, th), animation: { keyframes: [{ transform: 'translate(0px, 0px)' }, { transform: `translate(${dx}px, ${dy}px)` }], duration: Math.hypot(dx, dy) / Math.max(.5, Number(speed) || 1) } };
+  }
+  const f2 = n => Math.round(n * 100) / 100;
+  const spline = n => Array.from({ length: n }, () => '.45 0 .55 1').join(';');
+
+  /** Der Ursprung einer radialen Welle: eine Ecke, die Mitte oder frei (ox, oy in Prozent der Fläche). */
+  const ORIGINS = { center: [.5, .5], top: [.5, 0], topleft: [0, 0], topright: [1, 0], bottomleft: [0, 1], bottomright: [1, 1] };
+  function origin(p, w, h) {
+    const clamp = n => Math.min(100, Math.max(0, Number.isFinite(Number(n)) ? Number(n) : 50)) / 100;
+    const [fx, fy] = p.origin === 'custom' ? [clamp(p.ox), clamp(p.oy)] : ORIGINS[p.origin] || ORIGINS.center;
+    return [fx * w, fy * h];
+  }
+  /** Die Welle über eine Fläche: ergibt (x, y) → 0…1 (0: Ruhe, 1: mitten in der Welle). p: { shape: 'linear' | 'radial',
+   *  speed (px/s), width (px), pause (s zwischen zwei Wellen), angle (linear: Richtung in Grad), origin (radial: Ursprung, s. origin) }. */
+  function wave(p, w, h, t) {
+    const width = Math.max(20, Number(p.width) || 160);
+    const speed = Math.max(5, Number(p.speed) || 120);
+    let at, from, to;
+    if (p.shape === 'radial') {
+      const [ox, oy] = origin(p, w, h);
+      at = (x, y) => Math.hypot(x - ox, y - oy);
+      from = 0; to = Math.max(...[[0, 0], [w, 0], [0, h], [w, h]].map(([x, y]) => at(x, y)));
+    } else {
+      const r = (Number(p.angle) || 0) * Math.PI / 180;
+      const c = Math.cos(r), s = Math.sin(r);
+      at = (x, y) => x * c + y * s;
+      const corners = [[0, 0], [w, 0], [0, h], [w, h]].map(([x, y]) => at(x, y));
+      from = Math.min(...corners); to = Math.max(...corners);
+    }
+    const travel = to - from + width;
+    const cycle = travel / speed + Math.max(0, Number(p.pause) || 0);
+    const front = from - width / 2 + (t % cycle) * speed;
+    const level = (x, y) => { const d = at(x, y) - front; return Math.abs(d) < width / 2 ? (1 + Math.cos(2 * Math.PI * d / width)) / 2 : 0; };
+    level.progress = (x, y) => { const d = front - at(x, y); return Math.abs(d) < width / 2 ? d / width + .5 : -1; };
+    return level;
+  }
+  /** Zeichnet Linien in Stufen der Welle: jede Stufe ein Pfad (überlappende Kanten im selben Pfad werden nicht doppelt hell). */
+  function strokeLevels(ctx, color, alpha, lift, levels) {
+    levels.forEach((path, i) => {
+      if (!path.length) return;
+      ctx.beginPath();
+      for (const seg of path) { ctx.moveTo(seg[0], seg[1]); for (let k = 2; k < seg.length; k += 2) ctx.lineTo(seg[k], seg[k + 1]); if (seg.closed) ctx.closePath(); }
+      ctx.globalAlpha = Math.min(1, alpha + lift * i / (levels.length - 1));
+      ctx.strokeStyle = color;
+      ctx.stroke();
+    });
+    ctx.globalAlpha = 1;
+  }
+
+  // Tiefsee: Röhrenwürmer, gebogen, die sich langsam wiegen
+  function wormsSvg(p) {
+    const speed = Math.max(.2, Number(p.speed) || 1), bend = Number(p.bend) || 1;
+    // [x, Fuss, Höhe, Bündel]: die Würmer eines Bündels stehen in derselben Strömung und wiegen sich gemeinsam
+    const list = [[262, 230, 30, 0], [274, 231, 38, 0], [286, 231, 28, 0], [580, 232, 28, 1], [592, 232, 36, 1], [604, 232, 24, 1]];
+    const bundles = [{ period: 9.4, sign: 1, begin: 0 }, { period: 10.2, sign: -1, begin: 3.4 }];
+    const shape = (x, y0, hgt, b) => {
+      const ex = x + b, ey = y0 - hgt + Math.abs(b) * .18;
+      const c1 = [x + b * .05, y0 - hgt * .45], c2 = [x + b * .6, y0 - hgt * .82];
+      const len = Math.hypot(ex - c2[0], ey - c2[1]) || 1;
+      const tx = ex + (ex - c2[0]) / len * 9, ty = ey + (ey - c2[1]) / len * 9;
+      return [`M${x} ${y0} C${f2(c1[0])} ${f2(c1[1])} ${f2(c2[0])} ${f2(c2[1])} ${f2(ex)} ${f2(ey)}`, `M${f2(ex)} ${f2(ey)} L${f2(tx)} ${f2(ty)}`];
+    };
+    const body = list.map(([x, y0, hgt, n], i) => {
+      const { period, sign, begin } = bundles[n];
+      const k = hgt * .32 * bend * sign;
+      const a = shape(x, y0, hgt, k), b = shape(x, y0, hgt, -k * .55), c = shape(x, y0, hgt, k * .35);
+      const anim = n => `<animate attributeName='d' values='${a[n]};${b[n]};${c[n]};${a[n]}' keyTimes='0;.45;.75;1' calcMode='spline' keySplines='${spline(3)}' dur='${f2(period / speed)}s' begin='-${f2(begin + (i % 3) * .25)}s' repeatCount='indefinite'/>`;
+      return `<path d='${a[0]}' stroke='#e9edf0' stroke-width='3'>${anim(0)}</path><path d='${a[1]}' stroke='#ff4d4d' stroke-width='4.5'>${anim(1)}</path>`;
+    }).join('');
+    // Rauch: Schwaden steigen aus den beiden Schloten, werden grösser und verblassen
+    const smoke = [[149, 102, 0], [469, 136, 1]].map(([cx, cy, n]) => Array.from({ length: 4 }, (_, k) => {
+      const dur = f2(14 / speed), begin = f2(-(k * 3.5 + n * 1.7) / speed), drift = n ? -22 : 20;
+      return `<ellipse cx='${cx}' cy='${cy}' rx='12' ry='7' fill='#27323c' fill-opacity='0'><animate attributeName='cy' values='${cy};${cy - 95}' dur='${dur}s' begin='${begin}s' repeatCount='indefinite'/><animate attributeName='cx' values='${cx};${cx + drift * .4};${cx + drift}' dur='${dur}s' begin='${begin}s' repeatCount='indefinite'/><animate attributeName='rx' values='12;62' dur='${dur}s' begin='${begin}s' repeatCount='indefinite'/><animate attributeName='ry' values='7;27' dur='${dur}s' begin='${begin}s' repeatCount='indefinite'/><animate attributeName='fill-opacity' values='0;.75;.5;0;0' keyTimes='0;.15;.5;.8;1' dur='${dur}s' begin='${begin}s' repeatCount='indefinite'/></ellipse>`;
+    }).join('')).join('');
+    return svg(680, 280, `${smoke}<g fill='none' stroke-linecap='round'>${body}</g>`);
+  }
+
+  // Kosmos: der Mond umkreist den Planeten (hinter ihm kleiner, vor ihm grösser)
+  function planetSvg(p) {
+    const period = Math.max(6, Number(p.period) || 48);
+    const rx = 166, ry = 54;
+    const orbit = `M${180 + rx} 150 A${rx} ${ry} 0 1 1 ${180 - rx} 150 A${rx} ${ry} 0 1 1 ${180 + rx} 150`;
+    const moon = extra => `<circle r='11' fill='#d9c7f5'><animateMotion dur='${period}s' repeatCount='indefinite' path='${orbit}'/><animate attributeName='r' values='11;13;11;8.5;11' keyTimes='0;.25;.5;.75;1' dur='${period}s' repeatCount='indefinite'/>${extra || ''}</circle>`;
+    return svg(360, 300, `<g transform='rotate(-18 180 150)'>${moon()}</g>${planetBody}<g transform='rotate(-18 180 150)'>${moon(`<animate attributeName='visibility' values='visible;hidden' keyTimes='0;.5' calcMode='discrete' dur='${period}s' repeatCount='indefinite'/>`)}</g>`);
+  }
+
+  // Outrun, Synthwave: die Querlinien des Bodens kommen vom Horizont nach vorn (falsches 3D)
+  function floorSvg(color, opacity, p) {
+    const period = Math.max(.2, Number(p.period) || 1.2);
+    const n = 8;
+    const keys = Array.from({ length: 11 }, (_, k) => k / 10);
+    const ys = keys.map(u => f2(100 * u * u)).join(';');
+    const ops = keys.map(u => f2(Math.min(1, .1 + u * 1.6))).join(';');
+    const lines = Array.from({ length: n }, (_, i) => `<rect x='0' width='400' height='.7' fill='${color}' fill-opacity='${opacity}'><animate attributeName='y' values='${ys}' keyTimes='${keys.join(';')}' dur='${f2(period * n)}s' begin='-${f2(period * i)}s' repeatCount='indefinite'/><animate attributeName='opacity' values='${ops}' keyTimes='${keys.join(';')}' dur='${f2(period * n)}s' begin='-${f2(period * i)}s' repeatCount='indefinite'/></rect>`).join('');
+    return stretch(400, 100, `<g stroke='${color}' stroke-opacity='${opacity}' stroke-width='.7' fill='none'>${Array.from({ length: 25 }, (_, i) => `<path d='M200 0 L${-400 + i * 50} 100'/>`).join('')}</g>${lines}`);
+  }
+
+  // Synthwave: ein Keil-Sportwagen von hinten, eine Spiegelung fährt in Abständen über ihn, die Strasse ist holprig
+  function carSvg(p) {
+    const bump = Number.isFinite(Number(p.bump)) ? Number(p.bump) : 2;
+    const rate = Math.max(.2, Number(p.bumpRate) || 1);
+    const min = Math.max(2, Number(p.shineMin) || 15), max = Math.max(min, Number(p.shineMax) || 30), dur = Math.max(.3, Number(p.shine) || 1.5);
+    // Zeitpunkte der Spiegelung: wie zufällig zwischen min und max, aber fest (ein Zyklus von gut zwei Minuten)
+    let seed = 7, t = 3;
+    const rnd = () => { seed = (seed * 9301 + 49297) % 233280; return seed / 233280; };
+    const starts = [];
+    while (t < 130) { starts.push(t); t += dur + min + rnd() * (max - min); }
+    const cycle = t;
+    const xs = ['-120'], kt = ['0'];
+    for (const s0 of starts) { xs.push('-120', '380', '-120'); kt.push(f2(s0 / cycle), f2((s0 + dur) / cycle), f2((s0 + dur + .01) / cycle)); }
+    xs.push('-120'); kt.push('1');
+    // Holpern als Akzent: ein kurzer Stoss, dann eine Pause von pauseMin bis pauseMax Sekunden (wie zufällig, fest)
+    const jolt = [0, -1, .4, -.6, 0, -.9, .3, -.2, 0];
+    const joltDur = 1.1 / rate, pMin = Math.max(.5, Number(p.pauseMin) || 4), pMax = Math.max(pMin, Number(p.pauseMax) || 12);
+    const bumpAt = [];
+    let tb = 1;
+    while (tb < 120) { bumpAt.push(tb); tb += joltDur + pMin + rnd() * (pMax - pMin); }
+    const bumpCycle = tb, bv = ['0 0'], bk = ['0'];
+    for (const b0 of bumpAt) jolt.forEach((v, k) => { bv.push(`0 ${f2(v * bump)}`); bk.push(String(Math.round((b0 + joltDur * k / (jolt.length - 1)) / bumpCycle * 10000) / 10000)); });
+    bv.push('0 0'); bk.push('1');
+    const bodyPath = 'M10 118 L18 82 Q20 74 30 72 L290 72 Q300 74 302 82 L310 118 Q311 127 300 128 L20 128 Q9 127 10 118 Z';
+    const cabin = 'M80 72 L105 39 Q108 35 114 35 L206 35 Q212 35 215 39 L240 72 Z';
+    const louvres = [44, 51, 58, 65].map(y => { const k = (y - 37) / 35; return `M${f2(106 - 26 * k)} ${y} H${f2(214 + 26 * k)}`; }).join(' ');
+    const outline = `<path d='${bodyPath}'/><path d='${cabin}'/><path d='M24 22 H296 V30 H24 Z M20 15 V34 M300 15 V34'/><path d='M112 30 L120 39 M208 30 L200 39'/>`;
+    const art = `<defs><linearGradient id='shine' x1='0' x2='1'><stop offset='0' stop-color='#ffffff' stop-opacity='0'/><stop offset='.5' stop-color='#ffffff' stop-opacity='.75'/><stop offset='1' stop-color='#ffffff' stop-opacity='0'/></linearGradient>
+<filter id='glow' x='-20%' y='-40%' width='140%' height='180%'><feGaussianBlur stdDeviation='3'/></filter>
+<clipPath id='car'><path d='${bodyPath}'/><path d='${cabin}'/><path d='M24 22 H296 V30 H24 Z'/></clipPath></defs>
+<ellipse cx='160' cy='145' rx='156' ry='6' fill='#05020f' fill-opacity='.6'/>
+<g><animateTransform attributeName='transform' type='translate' values='${bv.join(';')}' keyTimes='${bk.join(';')}' dur='${f2(bumpCycle)}s' repeatCount='indefinite'/>
+<g fill='#0d0620' stroke='#2de2e6' stroke-width='2'><rect x='22' y='108' width='50' height='38' rx='6'/><rect x='248' y='108' width='50' height='38' rx='6'/></g>
+<g fill='#1a0b36'><path d='${bodyPath}'/><path d='${cabin}'/><path d='M24 22 H296 V30 H24 Z'/></g>
+<g fill='none' stroke='#ff4fd8' stroke-width='5' stroke-opacity='.55' filter='url(#glow)'>${outline}</g>
+<g fill='none' stroke='#ff7ac8' stroke-width='2' stroke-linejoin='round'>${outline}<path d='${louvres}' stroke='#ff7ac8' stroke-opacity='.6' stroke-width='1.5'/></g>
+<g fill='#ff2a6d' filter='url(#glow)' fill-opacity='.8'><rect x='26' y='84' width='82' height='14' rx='2'/><rect x='212' y='84' width='82' height='14' rx='2'/></g>
+<g fill='#ff2a6d' stroke='#ffd0e4' stroke-width='1'><rect x='26' y='84' width='82' height='14' rx='2'/><rect x='212' y='84' width='82' height='14' rx='2'/></g>
+<path d='M54 84 V98 M80 84 V98 M240 84 V98 M266 84 V98' stroke='#1a0b36' stroke-width='2'/>
+<g fill='none' stroke='#2de2e6' stroke-width='1.5'><rect x='122' y='84' width='76' height='14' rx='2'/><rect x='136' y='104' width='48' height='12' rx='1'/><circle cx='138' cy='122' r='3.5'/><circle cx='150' cy='122' r='3.5'/><circle cx='170' cy='122' r='3.5'/><circle cx='182' cy='122' r='3.5'/><path d='M60 128 L70 118 M260 128 L250 118'/></g>
+<g clip-path='url(#car)'><rect x='-120' y='0' width='70' height='150' fill='url(#shine)' transform='skewX(-24)'><animate attributeName='x' values='${xs.join(';')}' keyTimes='${kt.join(';')}' dur='${f2(cycle)}s' repeatCount='indefinite'/></rect></g></g>`;
+    return svg(320, 150, art);
+  }
+
+  // Wabe: das Gitter bleibt das ruhende Hintergrundbild. Die Welle löst die Waben aus: radial Ring um Ring (alle Waben eines
+  // Rings um die Ursprungswabe zugleich), linear Reihe um Reihe (direction 'random': jede Welle in eine neue Richtung). Eine ausgelöste Wabe pulsiert pulse Sekunden lang: ein
+  // Abbild zieht sich zusammen (um zoom), wird bis peak deckend, der Strich dicker (um stroke px), und verblasst wieder.
+  function honeycomb(p) {
+    const zoom = Number.isFinite(Number(p.zoom)) ? Number(p.zoom) : .35;
+    const pulse = Math.max(.2, Number(p.pulse) || 1.5), peak = Math.min(1, Math.max(.05, Number(p.peak) || .5));
+    const stroke = Number.isFinite(Number(p.stroke)) ? Math.max(0, Number(p.stroke)) : 1;
+    const speed = Math.max(5, Number(p.speed) || 80), pause = Math.max(0, Number(p.pause) || 0);
+    const pts = [[0, -32.5], [28, -16], [28, 16.5], [0, 32.5], [-28, 16.5], [-28, -16]];
+    // die Wabe (axial q, r) zu einem Punkt: Mitte der Zeile 0 bei y 32.5, gerade Zeilen um 28 nach rechts
+    const axial = (x, y) => { const r = (y - 32.5) / 49; return [(x - 28) / 56 - r / 2, r]; };
+    const round = ([q, r]) => {
+      let rq = Math.round(q), rr = Math.round(r); const rs = Math.round(-q - r);
+      const dq = Math.abs(rq - q), dr = Math.abs(rr - r), ds = Math.abs(rs + q + r);
+      if (dq > dr && dq > ds) rq = -rr - rs; else if (dr > ds) rr = -rq - rs;
+      return [rq, rr];
+    };
+    const rings = ([q, r], [q0, r0]) => (Math.abs(q - q0) + Math.abs(r - r0) + Math.abs(q - q0 + r - r0)) / 2;
+    const corners = (w, h) => [[0, 0], [w, 0], [0, h], [w, h]];
+    // linear mit direction 'random': jede Welle in eine eigene Richtung (in Schritten von 15°, wie zufällig, aber fest)
+    const randomAngle = k => { const x = Math.sin((k + 1) * 12.9898) * 43758.5453; return Math.floor((x - Math.floor(x)) * 24) * 15; };
+    const linear = (angle, w, h) => {
+      const a = angle * Math.PI / 180, c = Math.cos(a), sn = Math.sin(a);
+      const from = Math.min(...corners(w, h).map(([x, y]) => x * c + y * sn));
+      return (cx, cy) => (cx * c + cy * sn - from) / speed;
+    };
+    return (ctx, w, h, t) => {
+      // wann die Welle k eine Wabe auslöst (Sekunden ab Beginn ihrer Runde)
+      let timing, cycle;
+      if (p.shape === 'radial') {
+        const home = round(axial(...origin(p, w, h)));
+        const when = (cx, cy) => rings(round(axial(cx, cy)), home) * 56 / speed;
+        timing = () => when;
+        cycle = Math.max(...corners(w, h).map(([x, y]) => when(x, y))) + pulse + pause;
+      } else if (p.direction === 'random') {
+        timing = k => linear(randomAngle(k), w, h);
+        cycle = Math.hypot(w, h) / speed + pulse + pause;
+      } else {
+        const when = linear(Number(p.angle) || 0, w, h);
+        timing = () => when;
+        cycle = Math.max(...corners(w, h).map(([x, y]) => when(x, y))) + pulse + pause;
+      }
+      const k = Math.floor(t / cycle), now = t - k * cycle, current = timing(k), previous = timing(k - 1);
+      ctx.strokeStyle = '#f5c542';
+      ctx.lineJoin = 'round';
+      for (let row = -1; row * 49 < h + 49; row++) {
+        const cy = 32.5 + row * 49, off = row % 2 ? 0 : 28;
+        for (let cx = off - 56; cx < w + 56; cx += 56) {
+          let q = (now - current(cx, cy)) / pulse;
+          if (q < 0 || q > 1) q = (now + cycle - previous(cx, cy)) / pulse;   // ein Puls der letzten Welle, der noch nachklingt
+          if (q < 0 || q > 1) continue;
+          const rise = Math.min(1, q / .4);
+          const light = rise * rise * (1 - q) * (1 - q) / .36;     // leise auftauchen, dann langsam verblassen; 1 am Höhepunkt
+          if (light < .01) continue;
+          const sc = 1 - zoom * Math.sin(Math.PI * q);
+          ctx.beginPath();
+          pts.forEach(([x, y], k) => (k ? ctx.lineTo : ctx.moveTo).call(ctx, cx + x * sc, cy + y * sc));
+          ctx.closePath();
+          ctx.globalAlpha = peak * light;
+          ctx.lineWidth = 1 + stroke * light;
+          ctx.stroke();
+        }
+      }
+      ctx.globalAlpha = 1;
+    };
+  }
+
+  // Kupfer: die Teile des Geflechts gehen auseinander und wieder ineinander
+  function copperWeave(p) {
+    const spread = Number(p.spread) || 5;
+    const parts = [[0, 6, 12, 6, -1, -1], [12, 18, 24, 18, 1, 1], [6, 12, 6, 24, -1, 1], [18, 0, 18, 12, 1, -1]];
+    return (ctx, w, h, t) => {
+      const a = wave(p, w, h, t);
+      const levels = Array.from({ length: 6 }, () => []);
+      for (let y = 0; y < h; y += 24) for (let x = 0; x < w; x += 24) {
+        const v = a(x + 12, y + 12), d = spread * v * .7071;
+        const level = levels[Math.round(v * 5)];
+        for (const [x1, y1, x2, y2, sx, sy] of parts) level.push([x + x1 + sx * d, y + y1 + sy * d, x + x2 + sx * d, y + y2 + sy * d]);
+      }
+      ctx.lineWidth = 2;
+      ctx.lineCap = 'butt';
+      strokeLevels(ctx, '#e08a55', .14, .4, levels);
+    };
+  }
+
+  // Meeresgrund: der Tang wiegt sich und schlängelt (eine Welle läuft vom Fuss zur Spitze)
+  /** Glatter Pfad durch Punkte (Catmull-Rom als kubische Bézier-Stücke), immer gleich viele Befehle: so lässt er sich animieren. */
+  function smooth(pts) {
+    let d = `M${f2(pts[0][0])} ${f2(pts[0][1])}`;
+    for (let i = 0; i < pts.length - 1; i++) {
+      const p0 = pts[Math.max(0, i - 1)], p1 = pts[i], p2 = pts[i + 1], p3 = pts[Math.min(pts.length - 1, i + 2)];
+      d += ` C${f2(p1[0] + (p2[0] - p0[0]) / 6)} ${f2(p1[1] + (p2[1] - p0[1]) / 6)} ${f2(p2[0] - (p3[0] - p1[0]) / 6)} ${f2(p2[1] - (p3[1] - p1[1]) / 6)} ${f2(p2[0])} ${f2(p2[1])}`;
+    }
+    return d;
+  }
+  function kelpSvg(p) {
+    const speed = Math.max(.2, Number(p.speed) || 1), sway = Number(p.sway) || 3;
+    const wiggle = Number.isFinite(Number(p.wiggle)) ? Number(p.wiggle) : 8;
+    // [Fuss x, Spitze y, Breite, Farbe, Deckkraft, Biegung, Phase]
+    const strands = [[40, 40, 14, '#0f6b5c', .75, 22, 0], [96, 110, 10, '#12806b', .65, 18, 2.2], [190, 20, 16, '#0c5a50', .75, 24, 4.1], [250, 150, 9, '#15907a', .6, 14, 1.3], [320, 84, 12, '#0f6b5c', .7, 20, 3.2]];
+    // acht Kacheln nebeneinander und 40 px Luft oben: ein Hintergrundbild schneidet ab, was über seinen Rand hinausgeht
+    const F = 12, N = 9, COPIES = 8, TOP = 40;
+    const all = [];
+    for (let c = 0; c < COPIES; c++) strands.forEach(([x0, top, ...rest], i) => all.push([x0 + c * 360, top + TOP, ...rest, i]));
+    return svg(360 * COPIES, 300 + TOP, `<g fill='none' stroke-linecap='round'>${all.map(([x0, top, width, color, op, curl, phase, i]) => {
+      const B = 300 + TOP;
+      const frame = f => smooth(Array.from({ length: N + 1 }, (_, k) => {
+        const u = k / N, y = B - u * (B - top);
+        return [x0 + curl * Math.sin(u * Math.PI * 1.7 + phase) * Math.min(1, u * 3) + wiggle * u * Math.sin(2 * Math.PI * (u * 1.1 - f / F)), y];
+      }));
+      const frames = Array.from({ length: F + 1 }, (_, f) => frame(f % F)).join(';');
+      return `<g><animateTransform attributeName='transform' type='rotate' values='-${sway} ${x0} ${B};${sway} ${x0} ${B};-${sway} ${x0} ${B}' keyTimes='0;.5;1' calcMode='spline' keySplines='${spline(2)}' dur='${f2((7 + i * 1.3) / speed)}s' begin='-${f2(i * 2.1)}s' repeatCount='indefinite'/><path d='${frame(0)}' stroke='${color}' stroke-width='${width}' stroke-opacity='${op}'><animate attributeName='d' values='${frames}' dur='${f2((4.2 + i * .7) / speed)}s' begin='-${f2(i * 1.3)}s' repeatCount='indefinite'/></path></g>`;
+    }).join('')}</g>`);
+  }
+
+  // Terminal (Modus «wechselt»): der Hintergrund zieht diagonal; alle turn Sekunden wendet er um 90°. Dabei bremst nur die
+  // Achse, die ihre Richtung wechselt, und fährt in der neuen wieder an; die andere zieht gleichmässig weiter.
+  function turningPan(image, tile, p) {
+    const img = new Image();
+    img.src = image.slice(5, -2);
+    const v = Math.max(.5, Number(p.speed) || 10) / Math.SQRT2, T = Math.max(4, Number(p.turn) || 30), R = Math.min(3, T / 4);
+    const S = x => x * x * x - x * x * x * x / 2;                 // Weg beim Anfahren (Integral von smoothstep), S(1) = 1/2
+    // Weg einer Achse nach s Sekunden im Abschnitt: volle Fahrt, ausser sie fährt am Anfang an (rampIn) oder bremst am Ende (rampOut)
+    const run = (s, rampIn, rampOut) => {
+      let d = s;
+      if (rampIn) d -= s < R ? s - R * S(s / R) : R / 2;
+      if (rampOut && s > T - R) d -= s - (T - R / 2 - R * S((T - s) / R));
+      return d;
+    };
+    // nur die Diagonalen, jede Wende um 90° (nie dieselbe, nie die Gegenrichtung), fest gemischt
+    const steps = [0, 90, 180, 90, 0, 270, 180, 270];
+    const base = 45 + 90 * Math.round(((Number(p.angle) || 45) - 45) / 90);
+    const dir = k => { const a = (base + steps[k % steps.length]) * Math.PI / 180; return [Math.sign(Math.round(Math.cos(a) * 1e6)), Math.sign(Math.round(Math.sin(a) * 1e6))]; };
+    let pattern = null;
+    return (ctx, w, h, t) => {
+      if (!pattern) { if (!img.complete || !img.naturalWidth) return; pattern = ctx.createPattern(img, 'repeat'); }
+      const n = Math.floor(t / T);
+      const pos = [0, 0];
+      for (let k = 0; k <= n; k++) {
+        const c = dir(k), before = k ? dir(k - 1) : c, after = dir(k + 1), s = k < n ? T : t - n * T;
+        for (let i = 0; i < 2; i++) pos[i] = (pos[i] + c[i] * v * run(s, before[i] !== c[i], after[i] !== c[i])) % tile;
+      }
+      const [x, y] = pos;
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.fillStyle = pattern;
+      ctx.fillRect(-x - tile, -y - tile, w + 2 * tile, h + 2 * tile);
+      ctx.restore();
+    };
+  }
+
+  const promptsSquare = svg(132, 132, `<g fill='none' stroke='#4ade80' stroke-opacity='.16' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'><path d='M12 14 L22 23 L12 32 M28 32 H44'/><path d='M78 82 L88 91 L78 100 M94 100 H110'/></g>`);
+
+  const MOTION = {
+    tiefsee: t => ({ kind: 'elements', params: { speed: 1, bend: 1 }, build: p => {
+      const v = split(t.background, vents);
+      return { background: join(v.before, svg(680, 280, ventsGlow) + v.place, v.after), layers: [{ background: svg(680, 280, ventsHills) + v.place }, { background: wormsSvg(p) + v.place }] };
+    } }),
+    terminal: t => ({ kind: 'pan', params: { speed: 10, angle: 45, mode: 'turn', turn: 30 }, build: p => ({ background: split(t.background, prompts).after, layers: [p.mode === 'turn' ? { draw: turningPan(promptsSquare, 132, p), fps: 30 } : pan(promptsSquare, 132, 132, Number(p.angle), p.speed)] }) }),
+    kosmos: t => ({ kind: 'elements', params: { period: 120 }, build: p => {
+      const v = split(t.background, planet);
+      return { background: join(v.before, v.after), layers: [{ background: planetSvg(p) + v.place }] };
+    } }),
+    outrun: t => ({ kind: 'depth', params: { period: 10 }, build: p => {
+      const image = floor('#ff4fd8', '.8'), v = split(t.background, image);
+      return { background: join(v.before, v.after), layers: [{ background: floorSvg('#ff4fd8', '.8', p) + v.place }] };
+    } }),
+    synthwave: t => ({ kind: 'elements', params: { bump: 2, bumpRate: .7, pauseMin: 4, pauseMax: 12, shineMin: 15, shineMax: 30, shine: 1, road: 'on', period: 6 }, build: p => {
+      const image = floor('#ff6ac1', '.75'), v = split(t.background, image);
+      const road = p.road === 'on';
+      return { background: road ? join(v.before, v.after) : t.background, layers: [road ? { background: floorSvg('#ff6ac1', '.75', p) + v.place } : null, { background: carSvg(p) + ' no-repeat center bottom 3% / 300px 140px' }].filter(Boolean) };
+    } }),
+    wabe: t => ({ kind: 'ripple', params: { shape: 'linear', direction: 'random', origin: 'bottomright', ox: 50, oy: 50, angle: 60, speed: 100, pause: 6, pulse: 3, zoom: .35, peak: .2, stroke: 1.5 }, build: p => ({ background: t.background, layers: [{ draw: honeycomb(p), fps: 30 }] }) }),
+    kupfer: t => ({ kind: 'ripple', params: { shape: 'radial', origin: 'topleft', ox: 50, oy: 50, angle: 45, speed: 90, width: 100, pause: 8, spread: 2 }, build: p => ({ background: split(t.background, weave('#e08a55', '.14')).after, layers: [{ draw: copperWeave(p), fps: 30 }] }) }),
+    // Vorschläge
+    unterwasser: t => ({ kind: 'pan', params: { speed: 14, angle: 270 }, build: p => {
+      const v = split(t.background, bubbles);
+      return { background: v.after, layers: [pan(bubbles, 200, 260, Number(p.angle), p.speed), { background: v.before }] };
+    } }),
+    cyberpunk: t => ({ kind: 'pan', params: { speed: 70, angle: 90 }, build: p => {
+      const v = split(t.background, rain);
+      return { background: v.after, layers: [pan(rain, 110, 220, Number(p.angle), p.speed), { background: v.before }] };
+    } }),
+    galaxie: t => ({ kind: 'pan', params: { speed: 5, angle: 180 }, build: p => ({ background: split(t.background, stars('#ffffff')).after, layers: [pan(stars('#ffffff'), 220, 220, Number(p.angle), p.speed)] }) }),
+    mitternacht: t => ({ kind: 'pan', params: { speed: 4, angle: 180 }, build: p => ({ background: split(t.background, stars('#ffffff')).after, layers: [pan(stars('#ffffff'), 220, 220, Number(p.angle), p.speed)] }) }),
+    nordlicht: t => ({ kind: 'elements', params: { period: 30, drift: 5 }, build: p => {
+      const parts = t.background.split(/, (?=radial-gradient|linear-gradient)/);
+      const period = Math.max(3, Number(p.period) || 16), drift = Number(p.drift) || 4;
+      const veil = (bg, dur, delay, dir) => ({ background: bg, extend: 80, animation: { keyframes: [{ transform: `translateX(${-dir * drift}%) scaleY(1)` }, { transform: `translateX(${dir * drift}%) scaleY(1.18)` }], duration: dur, easing: 'ease-in-out', direction: 'alternate', delay } });
+      return { background: parts[parts.length - 1], layers: [veil(parts[0], period, 0, 1), veil(join(parts[1], parts[2]), period * 1.3, -period * .4, -1)] };
+    } }),
+    meeresgrund: t => ({ kind: 'elements', params: { speed: .7, sway: 3, wiggle: 5 }, build: p => {
+      const v = split(t.background, kelp);
+      return { background: join(v.before, v.after), layers: [{ background: kelpSvg(p) + ' repeat-x left bottom / 2880px 340px' }] };
+    } }),
+  };
+  for (const theme of THEMES) if (MOTION[theme.id]) theme.motion = MOTION[theme.id](theme);
+
   FollowUpPlugins.register({
     id: 'themes',
     name: 'Themes',
     names: { de: 'Themes', en: 'Themes' },
-    version: '1.3.0',
+    version: '1.4.0',
     api: 1,
     description: '52 Farbwelten mit Hintergrund für das Board. Auswahl unter Ansicht ▾ › Darstellung….',
     descriptions: { en: '52 colour worlds with a background for the board. Choose one under View ▾ › Appearance….' },

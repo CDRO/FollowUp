@@ -1,7 +1,7 @@
-/* FollowUp v0.15.0 – eingebettete Board-Ansicht (docs/EMBED.md). Von tools/embed.cjs erzeugt, nicht von Hand ändern.
+/* FollowUp v0.16.0 – eingebettete Board-Ansicht (docs/EMBED.md). Von tools/embed.cjs erzeugt, nicht von Hand ändern.
    Enthält: FollowUp (MIT), den Kern NoNotes (Sprachen, Palette) und das Paket nonotes-editor 1.4.0 (MIT); Lizenzen in LICENSE,
    NOTICE und nonotes-editor-LICENSE.txt neben dieser Datei. */
-globalThis.FOLLOWUP_EMBED_VERSION = "v0.15.0";
+globalThis.FOLLOWUP_EMBED_VERSION = "v0.16.0";
 
 /* ---- vendor/nonotes/packages/core/i18n.js ---- */
 /* NoNotes – Sprachen.
@@ -2254,6 +2254,8 @@ NoNotesI18n.extend('en', {
   "«{spalte}» ist kein Ausstieg mehr": "“{spalte}” is no longer an exit",
   "Verträge bis «{spalte}»": "Contracts up to “{spalte}”",
   "Ausstieg: hier gilt nur der Vertrag dieser Spalte": "Exit: only the contract of this column applies",
+  "Bewegung": "Motion",
+  "Manche Themes bewegen Teile ihres Hintergrunds, langsam und leise. Ohne Haken steht alles still; ist im System «Bewegung reduzieren» gesetzt, ist er zuerst aus.": "Some themes move parts of their background, slowly and quietly. Unticked, everything stands still; if the system asks for reduced motion, it starts unticked.",
 });
 
 /* ---- nonotes-editor/src/labels.js ---- */

@@ -73,6 +73,11 @@ Cockpit with back, pause and next above the status bar (D99).
 target, including skipped ones, confirmed per lane in one dialog; moving back only the target's. A column can be an exit
 («Ausstieg», for example «Abgebrochen») that asks only for its own contract (schema 8, D100).
 
+**v0.16.0** (2026-12-16): themes can move (`motion`: pan, ripple, elements, depth; `packages/ui/motion.js`), switched on or off
+under «Darstellung» per browser and off at first when the system asks for reduced motion; thirteen themes move with the values
+from the owner's review, Synthwave with a sports car from behind, the Tiefsee hills without a seam (D101). The theme switcher
+1.3.0 has all buttons at the bottom right, as in Cockpit (D102).
+
 ## Next packages (from the project description, in the proposed order)
 
 | Package | Content |
@@ -328,6 +333,14 @@ Answers and choices of v0.10.0:
   example «Cancelled»): moving into it asks only for its own contract; a sub-status follows its column; only people set it. The
   confirm dialog groups the items per lane («Verträge bis «Ziel»»). Creating: an agent is checked as if the card came from the
   first lane; a person still creates cards anywhere without a check (unchanged; confirmed by the owner as the deliberate exception).
+- **D101** (owner) Themes can move (`motion` with `kind` pan, ripple, elements or depth, `params`, `build`; `packages/ui/motion.js`).
+  Kind and speed are fixed by the theme from the owner's review (a page with Save/Discard per theme); users only switch motion
+  on or off under «Darstellung» (per browser, off at first when the system asks for reduced motion). Moving: Terminal, Tiefsee,
+  Kosmos, Outrun, Synthwave (with a wedge sports car from behind, generic, no specific model), Wabe, Kupfer, Unterwasser,
+  Cyberpunk, Galaxie, Mitternacht, Nordlicht, Meeresgrund; all others stay still. The Tiefsee hills lost the vertical seam at the
+  edge of the tile.
+- **D102** (owner) The theme switcher 1.3.0 follows Cockpit 1.3.2: all buttons at the bottom right above the status bar; the
+  message at the bottom left no longer moves.
 - **D91** Key figures are prepared, not built: the data is recorded from now on (`card.move` with column ids), the proposals and
   questions are in `docs/plan/metrics.md`.
 
