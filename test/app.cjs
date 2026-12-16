@@ -1536,7 +1536,7 @@ section('Darstellung und Erweiterungen: Hell, Dunkel, Themes, ausschaltbar', asy
   // die Erweiterung ausschalten: die Themes sind weg, das Board hat wieder die gewählte Fassung
   await menu(page, 'pluginsBtn');
   d = dialog(page);
-  assert.deepEqual(await d.locator('.plugin-name').allTextContents(), ['Theme-Wechsler 1.2.0', 'Themes 1.3.0']);
+  assert.deepEqual(await d.locator('.plugin-name').allTextContents(), ['Theme-Wechsler 1.3.0', 'Themes 1.4.0']);
   await d.locator('input[data-plugin="themes.js"]').uncheck();
   await page.waitForFunction(() => document.documentElement.dataset.themeId === '');
   now = await look();
@@ -2845,7 +2845,7 @@ section('Verschieben verweigert: Meldung unten links mit Balken, Maus darüber h
   await s.close();
 });
 
-section('Theme-Wechsler: Knöpfe über der Statusleiste, Name mit Balken, anhalten, von Hand wechseln', async () => {
+section('Theme-Wechsler: Knöpfe unten rechts über der Statusleiste, Name mit Balken, anhalten, von Hand wechseln', async () => {
   const s = await open({ init: () => {
     if (!localStorage.getItem('followup.plugins')) {
       localStorage.setItem('followup.plugins', JSON.stringify(['themes.js', 'theme-wechsler.js']));
@@ -2856,12 +2856,15 @@ section('Theme-Wechsler: Knöpfe über der Statusleiste, Name mit Balken, anhalt
   await page.clock.install();
   await page.reload();
   await ready(page);
-  const left = page.locator('.theme-rotation-controls.left');
   const right = page.locator('.theme-rotation-controls.right');
   await right.waitFor();
-  // über der Statusleiste, nicht darauf
+  // alles in einer Gruppe unten rechts (seit 1.3.0, wie in Cockpit), über der Statusleiste, nicht darauf
+  assert.equal(await page.locator('.theme-rotation-controls').count(), 1);
+  assert.deepEqual(await right.locator('[data-rotation]').evaluateAll(n => n.map(b => b.dataset.rotation)), ['prev', 'pause', 'next']);
   const bar = await page.locator('.statusbar').boundingBox();
-  for (const g of [left, right]) assert.ok((await g.boundingBox()).y + (await g.boundingBox()).height <= bar.y, 'über der Statusleiste');
+  const box = await right.boundingBox();
+  assert.ok(box.y + box.height <= bar.y, 'über der Statusleiste');
+  assert.ok(box.x + box.width > (page.viewportSize().width * .8), 'rechts');
   const themeId = () => page.evaluate(() => document.documentElement.dataset.themeId);
   const label = () => page.locator('.theme-rotation-name span').textContent();
   // von Hand: weiter und zurück; der Name folgt
@@ -2888,6 +2891,61 @@ section('Theme-Wechsler: Knöpfe über der Statusleiste, Name mit Balken, anhalt
   assert.equal(await page.locator('[data-rotation="pause"]').getAttribute('aria-pressed'), 'true');
   await page.clock.runFor(65000);
   assert.equal(await themeId(), held);
+  await s.close();
+});
+
+section('Bewegung: Themes mit Bewegung, Schalter «Bewegung», «Bewegung reduzieren» im System', async () => {
+  const s = await open({ init: () => {
+    if (!localStorage.getItem('followup.plugins')) localStorage.setItem('followup.plugins', JSON.stringify(['themes.js']));
+  } });
+  const { page } = s;
+  await page.reload();
+  await ready(page);
+  await page.waitForFunction(() => FollowUpTheme.list().length === 52);
+  const state = () => page.evaluate(() => {
+    const host = document.querySelector('.board-motion');
+    return { moving: document.getElementById('board').classList.contains('board-moving'), shown: !!host && !host.hidden, layers: host ? host.querySelectorAll('.board-motion-layer').length : 0 };
+  });
+  // ein Theme mit Bewegung: die Ebenen liegen hinter dem Board, das Board ist durchsichtig
+  await page.evaluate(() => FollowUpTheme.choose('tiefsee'));
+  await page.waitForFunction(() => document.getElementById('board').classList.contains('board-moving'));
+  assert.deepEqual(await state(), { moving: true, shown: true, layers: 2 });
+  const host = await page.locator('.board-motion').boundingBox(), board = await page.locator('#board').boundingBox();
+  assert.deepEqual([host.x, host.y, host.width, host.height].map(Math.round), [board.x, board.y, board.width, board.height].map(Math.round), 'genau hinter dem Board');
+  // ein Theme ohne Bewegung: nichts bewegt sich
+  await page.evaluate(() => FollowUpTheme.choose('sand'));
+  await page.waitForFunction(() => !document.getElementById('board').classList.contains('board-moving'));
+  assert.equal((await state()).shown, false);
+  // der Schalter unter «Darstellung»: aus ist aus, auch nach dem Neuladen
+  await page.evaluate(() => FollowUpTheme.choose('wabe'));
+  await page.waitForFunction(() => document.getElementById('board').classList.contains('board-moving'));
+  await menu(page, 'appearanceBtn');
+  let d = dialog(page);
+  const box = d.locator('input[name=themeMotion]');
+  assert.equal(await box.isChecked(), true, 'ohne Wunsch des Systems zuerst an');
+  await box.uncheck();
+  await page.waitForFunction(() => !document.getElementById('board').classList.contains('board-moving'));
+  assert.equal((await state()).shown, false);
+  await closeDialog(d);
+  await page.reload();
+  await ready(page);
+  await page.waitForFunction(() => document.documentElement.dataset.themeId === 'wabe');
+  assert.equal((await state()).moving, false);
+  // «Bewegung reduzieren» im System: ohne eigene Wahl zuerst aus; wer den Haken setzt, bekommt sie trotzdem
+  await page.evaluate(() => localStorage.removeItem('followup.theme.motion'));
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.reload();
+  await ready(page);
+  await page.waitForFunction(() => document.documentElement.dataset.themeId === 'wabe');
+  assert.equal((await state()).moving, false);
+  await menu(page, 'appearanceBtn');
+  d = dialog(page);
+  assert.equal(await d.locator('input[name=themeMotion]').isChecked(), false);
+  await d.locator('input[name=themeMotion]').check();
+  await page.waitForFunction(() => document.getElementById('board').classList.contains('board-moving'));
+  await closeDialog(d);
+  // ein fremdes Theme mit kaputter Bewegung wird abgelehnt
+  assert.ok(await page.evaluate(() => !!FollowUpMotion.validate({ kind: 'tanz', build: () => ({}) }) && !!FollowUpMotion.validate({ kind: 'pan' }) && FollowUpMotion.validate(null) === null));
   await s.close();
 });
 

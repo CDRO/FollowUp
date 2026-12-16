@@ -1128,6 +1128,15 @@
 .fu-embed .tag-error {display: block; color: var(--danger); font-size: 13px;}
 .fu-embed .tag-error:empty {display: none;}
 .fu-embed .board {isolation: isolate;}
+.fu-embed .board-motion {position: fixed; z-index: 0; overflow: hidden; pointer-events: none;}
+.fu-embed .board-motion[hidden] {display: none;}
+.fu-embed .board-motion-layer {position: absolute; inset: 0; pointer-events: none;}
+@media screen {
+.fu-embed .board.board-moving {position: relative; z-index: 1; background: transparent !important;}
+}
+@media print {
+.fu-embed .board-motion {display: none;}
+}
 .fu-embed .rotation-themes {display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 4px 12px; max-height: min(40vh, 320px); overflow-y: auto; margin-top: 8px;}
 .fu-embed .plugin-option .plugin-needs {color: var(--muted);}
 .fu-embed .plugin-row {display: flex; align-items: flex-start; gap: 10px;}
@@ -1203,7 +1212,6 @@
 .fu-embed .card-key-value {font-size: 13px;}
 .fu-embed .prefix-input {text-transform: uppercase;}
 .fu-embed .toasts {position: fixed; left: 14px; bottom: calc(var(--statusbar-h, 0px) + 14px); z-index: 50; display: flex; flex-direction: column; gap: 8px; width: min(380px, calc(100vw - 28px)); pointer-events: none;}
-:where(.fu-embed:has(.theme-rotation-controls.left)) .toasts {bottom: calc(var(--statusbar-h, 0px) + 66px);}
 .fu-embed .toast {position: relative; overflow: hidden; display: flex; align-items: flex-start; gap: 8px; padding: 10px 8px 12px 14px; background: var(--panel); color: var(--text); border: 1px solid var(--border); border-left: 4px solid var(--accent); border-radius: 8px; box-shadow: var(--shadow); pointer-events: auto; font-size: 13px; line-height: 1.4;}
 .fu-embed .toast-error {border-left-color: var(--danger);}
 .fu-embed .toast-body {flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; overflow-wrap: anywhere;}

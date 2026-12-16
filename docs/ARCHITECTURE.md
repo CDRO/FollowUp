@@ -132,6 +132,10 @@ Grundfarben, Hauptfarbe des Boards (`meta.accent`, aus der Palette des Kerns `No
 nur Kennungen (`data-color` an Spalten und Bahnen, `data-card-color` an Karten und Kürzeln); `board.css` benutzt die Variablen
 `--c-accent`, `--c-ink`, `--c-tint` und `--card-fill`. Die Schrift einer farbigen Karte bleibt `--text`, blasse Angaben sind
 dunkler gemischt. Fassung, Theme und eingeschaltete Erweiterungen gelten je Browser (`localStorage`), nicht je Board.
+Bewegt ein Theme seinen Hintergrund (`motion`), legt `packages/ui/motion.js` (`FollowUpMotion`) eine feste Ebene `.board-motion`
+genau hinter das Board und macht das Board durchsichtig (`board-moving`); Ebenen aus CSS laufen mit der Web Animations API,
+gezeichnete auf einem Canvas. Der Schalter «Bewegung» gilt je Browser (`followup.theme.motion`), ohne Wahl folgt er
+`prefers-reduced-motion`; beim Drucken ist die Ebene weg.
 
 **Erweiterungen** (`docs/PLUGINS.md`): `packages/core/plugins.js` (Kopie des Kerns) lädt Skripte aus `plugins/`; `app.js` gibt
 jeder einen kleinen Kontext (Themes, Ereignisse, `getBoard`, `notify`). Die 52 Themes sind die Erweiterung `plugins/themes.js`;

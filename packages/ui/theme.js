@@ -48,6 +48,7 @@
     }
     // Reihenfolge: Grundfarben, Hauptfarbe des Boards, Theme (ein Theme darf auch die Hauptfarbe setzen)
     style.textContent = C.baseCss(global.NoNotesPalette) + C.accentCss(accent, global.NoNotesPalette) + (theme ? C.themeCss(theme) : '');
+    if (global.FollowUpMotion) global.FollowUpMotion.apply(theme);
     for (const fn of listeners) fn();
   }
 
@@ -82,7 +83,8 @@
     const board = document.querySelector('.board');
     let layer = null;
     if (board) {
-      const cs = global.getComputedStyle(board);
+      // bewegt sich das Theme, liegt der ruhende Hintergrund auf der Ebene dahinter
+      const cs = global.getComputedStyle(board.classList.contains('board-moving') && board.previousElementSibling && board.previousElementSibling.classList.contains('board-motion') ? board.previousElementSibling : board);
       const box = board.getBoundingClientRect();
       layer = document.createElement('div');
       layer.className = 'theme-fade-layer';
@@ -103,9 +105,9 @@
   function add(owner, list) {
     const rejected = [];
     for (const theme of Array.isArray(list) ? list : [list]) {
-      const error = C.validateTheme(theme);
+      const error = C.validateTheme(theme) || (global.FollowUpMotion ? global.FollowUpMotion.validate(theme.motion) : null);
       if (error) { rejected.push({ id: theme && theme.id, error }); continue; }
-      themes.set(theme.id, { owner, theme: { id: theme.id, name: theme.name.trim(), names: theme.names || null, scheme: theme.scheme, colors: Object.assign({}, theme.colors), background: theme.background || '' } });
+      themes.set(theme.id, { owner, theme: { id: theme.id, name: theme.name.trim(), names: theme.names || null, scheme: theme.scheme, colors: Object.assign({}, theme.colors), background: theme.background || '', motion: theme.motion || null } });
     }
     apply();
     return rejected;

@@ -2254,6 +2254,8 @@ NoNotesI18n.extend('en', {
   "«{spalte}» ist kein Ausstieg mehr": "“{spalte}” is no longer an exit",
   "Verträge bis «{spalte}»": "Contracts up to “{spalte}”",
   "Ausstieg: hier gilt nur der Vertrag dieser Spalte": "Exit: only the contract of this column applies",
+  "Bewegung": "Motion",
+  "Manche Themes bewegen Teile ihres Hintergrunds, langsam und leise. Ohne Haken steht alles still; ist im System «Bewegung reduzieren» gesetzt, ist er zuerst aus.": "Some themes move parts of their background, slowly and quietly. Unticked, everything stands still; if the system asks for reduced motion, it starts unticked.",
 });
 
 /* ---- nonotes-editor/src/labels.js ---- */

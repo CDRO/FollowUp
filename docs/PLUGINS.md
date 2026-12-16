@@ -89,10 +89,10 @@ unter **Ansicht ▾ › Erweiterungen…** («Themes» kommt mit), dann «Einste
 Reihenfolge (der Reihe nach oder zufällig) und welche Themes mitmachen (Schnellwahl: alle, nur helle, nur dunkle). Solange ein
 Dialog offen ist, wartet der Wechsel. Die Einstellungen gelten für diesen Browser.
 
-Seit 1.2.0 (übernommen aus Cockpit) stehen Knöpfe über der Statusleiste: links «vorheriges Theme», rechts der Name des Themes
-mit einem Balken, der bis zum nächsten Wechsel schmaler wird, «anhalten/fortsetzen» und «nächstes Theme». Von Hand gewechselt
+Seit 1.3.0 (wie in Cockpit) stehen alle Knöpfe unten rechts über der Statusleiste: der Name des Themes mit einem Balken, der
+bis zum nächsten Wechsel schmaler wird, «vorheriges Theme», «anhalten/fortsetzen» und «nächstes Theme». Von Hand gewechselt
 beginnt das Intervall neu. Angehalten (auch nach dem Neuladen) oder bei offenem Dialog steht der Balken und läuft danach mit
-der Restzeit weiter. Die Meldung unten links rückt über den linken Knopf.
+der Restzeit weiter.
 
 ## Themes
 
@@ -129,6 +129,41 @@ Rosenquarz, Raster, Kork, Wiese, Solar, Pfirsich, Lagune, Zeitung, Notizblock, K
 Terrakotta, Retro-Desktop; dunkel Mitternacht, Wald, Aubergine, Ozean, Vulkan, Kosmos, Sonnensystem, Graphit, Terminal, Blaupause,
 Nordlicht, Kaffee, Wabe, Computer (grün auf schwarz), Cyberpunk, Synthwave, Outrun, Bernstein-Monitor, Vampir, Unterwasser,
 Meeresgrund, Tiefsee, Kupfer, Polarnacht, Neon, Galaxie, Schiefer, Mondschein.
+
+### Bewegung
+
+Ein Theme kann Teile seines Hintergrunds bewegen (`packages/ui/motion.js`, `FollowUpMotion`). Wer es nicht will, nimmt unter
+**Ansicht ▾ › Darstellung…** den Haken «Bewegung» weg (gilt für diesen Browser); ist im System «Bewegung reduzieren» gesetzt,
+ist der Haken zuerst aus. Beim Drucken steht alles still. Tempo und Art legt das Theme fest, nicht wer es benutzt.
+
+```js
+{
+  id: 'kork', /* … wie oben … */
+  motion: {
+    kind: 'pan',                         // 'pan' (Hintergrund zieht), 'ripple' (Welle), 'elements' (einzelne Teile), 'depth' (falsches 3D)
+    params: { speed: 10, angle: 45 },    // die Werte, die das Theme festlegt; build bekommt sie
+    build: p => ({
+      background: '…',                   // der ruhende Teil, solange die Bewegung läuft (ohne: background des Themes)
+      layers: [
+        { background: 'url("data:image/svg+xml,…")', extend: 132,   // eine Ebene aus CSS, extend: so viel grösser als das Board
+          animation: { keyframes: [{ transform: 'translate(0, 0)' }, { transform: 'translate(132px, 132px)' }], duration: 13 } },
+        { draw: (ctx, w, h, seconds) => { /* Canvas 2D */ }, fps: 30 },   // eine gezeichnete Ebene
+      ],
+    }),
+  },
+}
+```
+
+Die Ebenen liegen hinter dem Board, die erste zuunterst; das Board selbst ist dann durchsichtig. Eine CSS-Ebene läuft mit der Web
+Animations API endlos (`duration` in Sekunden, wahlweise `easing`, `direction`, `delay`); ihr Hintergrund darf auch ein SVG mit
+eigener Animation sein (`<animate>`, `<animateTransform>`). Eine gezeichnete Ebene bekommt Canvas, Breite, Höhe und Sekunden seit
+dem Start; wirft `draw`, hält die Ebene an. Für die Ebenen gelten dieselben Regeln wie für `background`: nichts aus dem Netz.
+
+Die mitgelieferten Themes mit Bewegung (D101): Terminal (zieht diagonal, wendet alle 30 Sekunden um 90°), Unterwasser, Cyberpunk,
+Galaxie, Mitternacht (der Hintergrund zieht), Wabe und Kupfer (eine Welle läuft durch das Muster), Tiefsee (die Röhrenwürmer
+wiegen sich bündelweise, Rauch steigt aus den Schloten), Kosmos (der Mond umkreist den Planeten), Nordlicht (die Schleier ziehen),
+Meeresgrund (der Tang wiegt sich und schlängelt), Outrun (der Boden kommt auf einen zu) und Synthwave (dazu ein Sportwagen von
+hinten, der ab und zu holpert und über den eine Spiegelung fährt).
 
 Ein Hintergrund kann mehr als ein Muster sein: `plugins/themes.js` zeigt ein Bild, das nicht kachelt (ein Planet, `no-repeat` mit
 Position und Grösse), eines am unteren Rand (`repeat-x`, eine Bergkette), eine nahtlose Kachel (Marmor: Wellen, die über die

@@ -3,8 +3,8 @@
    Einstellungen unter Ansicht ▾ › Erweiterungen… › «Einstellungen…»: Intervall, Reihenfolge, welche Themes mitmachen.
    Sie gelten für diesen Browser.
 
-   Über der Statusleiste (seit 1.2.0, übernommen aus Cockpit): links «vorheriges Theme», rechts der Name des Themes mit einem
-   Balken für die verbleibende Zeit, «anhalten/fortsetzen» und «nächstes Theme». Angehalten bleibt der Wechsel auch nach dem
+   Über der Statusleiste unten rechts (seit 1.3.0, wie in Cockpit): der Name des Themes mit einem Balken für die verbleibende
+   Zeit, «vorheriges Theme», «anhalten/fortsetzen» und «nächstes Theme». Angehalten bleibt der Wechsel auch nach dem
    Neuladen; die Pfeile wechseln weiterhin von Hand. Der Balken steht, solange angehalten oder ein Dialog offen ist, und läuft
    danach mit der Restzeit weiter.
 
@@ -128,7 +128,7 @@
 
   const ICONS = { prev: 'M15 5l-7 7 7 7', next: 'M9 5l7 7-7 7', pause: 'M8 5v14M16 5v14', resume: 'M8 5l11 7-11 7z' };
   const CSS = `.theme-rotation-controls{position:fixed;bottom:calc(var(--statusbar-h,0px) + 14px);z-index:40;display:flex;gap:8px}
-.theme-rotation-controls.left{left:14px}.theme-rotation-controls.right{right:14px}
+.theme-rotation-controls.right{right:14px}
 .theme-rotation-controls button{display:inline-flex;align-items:center;justify-content:center;width:38px;height:38px;padding:0;border-radius:50%;
   border:1px solid var(--border);background:var(--panel);color:var(--text);
   box-shadow:0 2px 8px rgba(0,0,0,.18);opacity:.82;cursor:pointer}
@@ -194,9 +194,9 @@
     const group = (side, ...buttons) => { const d = document.createElement('div'); d.className = 'theme-rotation-controls ' + side; d.append(...buttons); return d; };
     const style = document.createElement('style');
     style.textContent = CSS;
-    nodes = [style, group('left', button('prev', T.prev, manual(true))), group('right', pill, pause, button('next', T.next, manual(false)))];
+    nodes = [style, group('right', pill, button('prev', T.prev, manual(true)), pause, button('next', T.next, manual(false)))];
     document.head.append(style);
-    document.body.append(nodes[1], nodes[2]);
+    document.body.append(nodes[1]);
     sync();
   }
   function hideControls() {
@@ -254,11 +254,11 @@
     id: 'theme-rotation',
     name: 'Theme-Wechsler',
     names: { de: 'Theme-Wechsler', en: 'Theme rotation' },
-    version: '1.2.0',
+    version: '1.3.0',
     api: 1,
     requires: ['themes'],
-    description: 'Wechselt in einem Intervall zwischen Themes. Unten am Bildschirm: Pfeile zum Wechseln von Hand, der Name des Themes mit der verbleibenden Zeit und ein Knopf zum Anhalten. Braucht die Erweiterung «Themes».',
-    descriptions: { en: 'Switches between themes at an interval. At the bottom of the screen: arrows to switch by hand, the name of the theme with the time left and a button to pause. Needs the extension “Themes”.' },
+    description: 'Wechselt in einem Intervall zwischen Themes. Unten rechts am Bildschirm: der Name des Themes mit der verbleibenden Zeit, Pfeile zum Wechseln von Hand und ein Knopf zum Anhalten. Braucht die Erweiterung «Themes».',
+    descriptions: { en: 'Switches between themes at an interval. At the bottom right of the screen: the name of the theme with the time left, arrows to switch by hand and a button to pause. Needs the extension “Themes”.' },
     activate(context) {
       ctx = context;
       ctx.settings(openSettings);
