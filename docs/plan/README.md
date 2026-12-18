@@ -78,6 +78,10 @@ under «Darstellung» per browser and off at first when the system asks for redu
 from the owner's review, Synthwave with a sports car from behind, the Tiefsee hills without a seam (D101). The theme switcher
 1.3.0 has all buttons at the bottom right, as in Cockpit (D102).
 
+**v0.17.0** (2026-12-18): «Darstellung › Bewegung anpassen…» lets users adjust each moving theme's values per browser, with a
+live preview and «Standard»; the reviewed values are the defaults (D103). Graphit moves with Kupfer's wave (each wave in a random
+direction), Sonnensystem with all planets on their orbits and a comet that passes the sun every 120–600 s.
+
 ## Next packages (from the project description, in the proposed order)
 
 | Package | Content |
