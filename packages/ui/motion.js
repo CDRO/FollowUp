@@ -4,7 +4,8 @@
      motion: {
        kind: 'pan' | 'ripple' | 'elements' | 'depth',   // Hintergrund zieht, Welle, einzelne Elemente, falsches 3D
        params: { speed: 1, … },                           // was das Theme festlegt (Tempo, Richtung, Art der Welle …)
-       controls: [{ key, label, type: 'range' | 'select', min, max, step, options: [[Wert, Text]…] }],  // für die Werkstatt
+       controls: [{ key, label, labels: { en }, type: 'range' | 'select', min, max, step, unit,
+                    options: [[Wert, Text, { en }]…] }],          // was Benutzer selbst einstellen dürfen («Bewegung anpassen…»)
        build(params) → { background, layers: [Ebene…] },
      }
    build gibt den ruhenden Teil des Hintergrunds (background; ohne Angabe der des Themes) und die Ebenen darüber:
@@ -16,7 +17,8 @@
    Bewegte SVG-Bilder (SMIL im Bild) gehen als background einer Ebene; so zeichnet der Browser nur diese Ebene neu.
 
    Ob sich etwas bewegt, gilt je Browser (localStorage followup.theme.motion); ohne Wahl gilt «an», ausser im System ist
-   «Bewegung reduzieren» gesetzt. Beim Drucken und ohne Bewegung zeigt das Board den ruhenden Hintergrund des Themes. */
+   «Bewegung reduzieren» gesetzt. Eigene Werte je Theme (followup.theme.motion.params: { Theme: { Schlüssel: Wert } })
+   überschreiben die des Themes, aber nur für Schlüssel aus controls und nur gültige Werte. Beim Drucken und ohne Bewegung zeigt das Board den ruhenden Hintergrund des Themes. */
 (function (global) {
   'use strict';
 
@@ -24,6 +26,9 @@
   const KEY = 'followup.theme.motion';
   const read = () => { try { return global.localStorage.getItem(KEY); } catch (e) { return null; } };
   const write = value => { try { if (value == null) global.localStorage.removeItem(KEY); else global.localStorage.setItem(KEY, value); } catch (e) { /* gilt dann für die Sitzung */ } };
+  const PARAMS_KEY = 'followup.theme.motion.params';
+  const readParams = () => { try { const v = JSON.parse(global.localStorage.getItem(PARAMS_KEY) || '{}'); return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; } catch (e) { return {}; } };
+  const writeParams = all => { try { if (Object.keys(all).length) global.localStorage.setItem(PARAMS_KEY, JSON.stringify(all)); else global.localStorage.removeItem(PARAMS_KEY); } catch (e) { /* gilt dann für die Sitzung */ } };
   const calm = () => !!(global.matchMedia && global.matchMedia('(prefers-reduced-motion: reduce)').matches);
 
   /** Bewegt sich etwas? Die eigene Wahl, sonst «an» (ausser das System will reduzierte Bewegung). */
@@ -37,7 +42,44 @@
     if (!KINDS.includes(motion.kind)) return `motion.kind must be one of ${KINDS.join(', ')}`;
     if (typeof motion.build !== 'function') return 'motion.build must be a function';
     if (motion.params != null && typeof motion.params !== 'object') return 'motion.params must be an object';
+    if (motion.controls != null) {
+      if (!Array.isArray(motion.controls)) return 'motion.controls must be an array';
+      for (const c of motion.controls) {
+        if (!c || typeof c.key !== 'string' || typeof c.label !== 'string' || !c.label.trim()) return 'every control needs a key and a label';
+        if (c.type === 'range') { if (!(Number(c.min) < Number(c.max)) || !(Number(c.step) > 0)) return `control ${c.key}: min < max and step > 0`; }
+        else if (c.type === 'select') { if (!Array.isArray(c.options) || !c.options.length || c.options.some(x => !Array.isArray(x) || x.length < 2)) return `control ${c.key}: options [[value, label]…]`; }
+        else return `control ${c.key}: type must be range or select`;
+      }
+    }
     return null;
+  }
+
+  /** Ein Wert für einen Regler, wenn er gilt (im Bereich, eine der Möglichkeiten); sonst undefined. */
+  function clean(control, value) {
+    if (control.type === 'range') { const n = Number(value); return Number.isFinite(n) ? Math.min(Number(control.max), Math.max(Number(control.min), n)) : undefined; }
+    const hit = control.options.find(o => String(o[0]) === String(value));
+    return hit ? hit[0] : undefined;
+  }
+  /** Die eigenen Werte eines Themes in diesem Browser (nur gültige, nur Schlüssel aus controls). */
+  function userParams(theme) {
+    const own = (theme && theme.motion && readParams()[theme.id]) || {};
+    const out = {};
+    for (const c of (theme && theme.motion && theme.motion.controls) || []) { const v = clean(c, own[c.key]); if (v !== undefined) out[c.key] = v; }
+    return out;
+  }
+  /** Die Werte, mit denen sich das Theme bewegt: die des Themes, darüber die eigenen. */
+  function paramsOf(theme) { return Object.assign({}, theme && theme.motion ? theme.motion.params : {}, userParams(theme)); }
+  /** Speichert eigene Werte für ein Theme (nur, was vom Standard abweicht); null oder {} nimmt sie weg. */
+  function setUserParams(theme, params) {
+    const all = readParams();
+    const own = {};
+    for (const c of (theme.motion && theme.motion.controls) || []) {
+      const v = params ? clean(c, params[c.key]) : undefined;
+      if (v !== undefined && String(v) !== String(theme.motion.params[c.key])) own[c.key] = v;
+    }
+    if (Object.keys(own).length) all[theme.id] = own; else delete all[theme.id];
+    writeParams(all);
+    if (current && current.theme.id === theme.id) apply(current.theme, { force: current.force });
   }
 
   let host = null;
@@ -109,10 +151,11 @@
   }
 
   /** Zeigt die Bewegung des Themes hinter dem Board (oder nimmt sie weg). options.board: das Board-Element (Vorgabe #board),
-   *  options.params: Werte, die die des Themes überschreiben (die Werkstatt), options.force: auch wenn ausgeschaltet. */
+   *  options.params: Werte für diesen Aufruf über den gespeicherten (die Vorschau beim Anpassen), options.force: auch wenn
+   *  ausgeschaltet. */
   function apply(theme, options) {
     const o = options || {};
-    current = theme && theme.motion ? { theme, params: Object.assign({}, theme.motion.params, o.params), force: !!o.force } : null;
+    current = theme && theme.motion ? { theme, params: Object.assign(paramsOf(theme), o.params), preview: o.params || null, force: !!o.force } : null;
     board = o.board || board || document.getElementById('board');
     stopLayers();
     const on = current && board && (current.force || enabled());
@@ -138,7 +181,7 @@
     return true;
   }
 
-  function refresh() { if (current) apply(current.theme, { params: current.params, force: current.force }); else apply(null); }
+  function refresh() { if (current) apply(current.theme, { params: current.preview, force: current.force }); else apply(null); }
 
-  global.FollowUpMotion = { KINDS, enabled, setEnabled, validate, apply, refresh };
+  global.FollowUpMotion = { KINDS, enabled, setEnabled, validate, apply, refresh, paramsOf, userParams, setUserParams };
 })(window);

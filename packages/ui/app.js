@@ -449,9 +449,22 @@
         : (Theme.list().length ? t('Ein Theme setzt die Farben und den Hintergrund des Boards. Die Farben der Karten, Spalten und Bahnen bleiben.')
           : t('Themes kommen aus der Erweiterung «Themes»: «Ansicht ▾ › Erweiterungen…».'));
       for (const m of modes) m.querySelector('input').disabled = !!active;
+      drawMotion();
     }
     const moving = el('input', { type: 'checkbox', name: 'themeMotion', checked: global.FollowUpMotion.enabled() });
-    moving.addEventListener('change', () => global.FollowUpMotion.setEnabled(moving.checked));
+    moving.addEventListener('change', () => { global.FollowUpMotion.setEnabled(moving.checked); drawMotion(); });
+    const tune = el('button', { type: 'button', class: 'motion-tune', text: t('Bewegung anpassen…'), on: { click: () => {
+      // «Darstellung» geht zu, damit die Vorschau auf dem Board zu sehen ist
+      const theme = Theme.active();
+      if (!theme || !theme.motion) return;
+      const open = tune.closest('dialog');
+      if (open) open.close();
+      motionDialog(theme);
+    } } });
+    function drawMotion() {
+      const theme = Theme.active();
+      tune.disabled = !(theme && theme.motion && (theme.motion.controls || []).length && moving.checked);
+    }
     const themes = Theme.list();
     const plain = global.FollowUpColors.BASE[Theme.mode() === 'dark' ? 'dark' : 'light'];
     gallery.replaceChildren(tile('', t('Kein Theme'), Object.assign({ column: global.FollowUpColors.mix(plain.panel, plain.bg, 0.55) }, plain), '', null), ...themes.map(x => tile(x.id, x.label, x.resolved, x.background, x.scheme)));
@@ -464,8 +477,51 @@
       wide: true,
       body: [el('fieldset', { class: 'dialog-fieldset' }, el('legend', { text: t('Hell / Dunkel') }), el('div', { class: 'mode-row' }, modes)),
         el('fieldset', { class: 'dialog-fieldset' }, el('legend', { text: t('Theme') }), gallery, hint,
-          UI.option(moving, t('Bewegung'), t('Manche Themes bewegen Teile ihres Hintergrunds, langsam und leise. Ohne Haken steht alles still; ist im System «Bewegung reduzieren» gesetzt, ist er zuerst aus.')))],
+          UI.option(moving, t('Bewegung'), t('Manche Themes bewegen Teile ihres Hintergrunds, langsam und leise. Ohne Haken steht alles still; ist im System «Bewegung reduzieren» gesetzt, ist er zuerst aus.')),
+          el('div', { class: 'motion-tune-row' }, tune))],
     });
+  }
+
+  /** Die Bewegung eines Themes selbst einstellen: die Regler des Themes, die Vorschau gleich auf dem Board, «Standard». Gilt
+   *  für dieses Theme in diesem Browser (FollowUpMotion.setUserParams). */
+  async function motionDialog(theme) {
+    const Motion = global.FollowUpMotion;
+    const lang = global.NoNotesI18n.language().toLowerCase();
+    const local = (de, other) => (other && (other[lang] || other[lang.split('-')[0]])) || de;
+    const defaults = Object.assign({}, theme.motion.params);
+    let draft = Motion.paramsOf(theme);
+    const preview = () => Motion.apply(theme, { params: draft });
+    const show = (c, v) => {
+      const n = Number(v);
+      const digits = Number(c.step) < .1 ? 2 : Number(c.step) < 1 ? 1 : 0;
+      return (digits ? n.toFixed(digits) : String(Math.round(n))) + (c.unit || '');
+    };
+    const fields = el('div', { class: 'motion-controls' });
+    function draw() {
+      fields.replaceChildren(...theme.motion.controls.map((c, i) => {
+        const id = 'motionCtl' + i;
+        const label = local(c.label, c.labels);
+        if (c.type === 'select') {
+          const select = el('select', { id, name: c.key }, c.options.map(([v, de, other]) => el('option', { value: String(v), text: local(de, other), selected: String(v) === String(draft[c.key]) })));
+          select.addEventListener('change', () => { const o = c.options.find(x => String(x[0]) === select.value); draft = Object.assign({}, draft, { [c.key]: o ? o[0] : select.value }); preview(); });
+          return el('div', { class: 'motion-control' }, el('label', { for: id, text: label }), select);
+        }
+        const out = el('output', { for: id, text: show(c, draft[c.key]) });
+        const slider = el('input', { type: 'range', id, name: c.key, min: String(c.min), max: String(c.max), step: String(c.step), value: String(draft[c.key]) });
+        slider.addEventListener('input', () => { draft = Object.assign({}, draft, { [c.key]: Number(slider.value) }); out.textContent = show(c, slider.value); preview(); });
+        return el('div', { class: 'motion-control' }, el('label', { for: id }, el('span', { text: label }), out), slider);
+      }));
+    }
+    draw();
+    const saved = await UI.dialog({
+      title: t('Bewegung von «{name}»', { name: (Theme.list().find(x => x.id === theme.id) || theme).label || theme.name }),
+      lead: t('Gilt für dieses Theme in diesem Browser. Was du verschiebst, siehst du gleich auf dem Board.'),
+      className: 'motion-dialog',
+      body: fields,
+      extra: [{ label: t('Standard'), run: () => { draft = Object.assign({}, defaults); draw(); preview(); } }],
+      onSubmit: () => { Motion.setUserParams(theme, draft); return true; },
+    });
+    if (!saved) Motion.apply(theme);
   }
 
   // ---------- Menü, Tasten, Sprache ----------

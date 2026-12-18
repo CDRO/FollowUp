@@ -78,6 +78,10 @@ under «Darstellung» per browser and off at first when the system asks for redu
 from the owner's review, Synthwave with a sports car from behind, the Tiefsee hills without a seam (D101). The theme switcher
 1.3.0 has all buttons at the bottom right, as in Cockpit (D102).
 
+**v0.17.0** (2026-12-18): «Darstellung › Bewegung anpassen…» lets users adjust each moving theme's values per browser, with a
+live preview and «Standard»; the reviewed values are the defaults (D103). Graphit moves with Kupfer's wave (each wave in a random
+direction), Sonnensystem with all planets on their orbits and a comet that passes the sun every 120–600 s.
+
 ## Next packages (from the project description, in the proposed order)
 
 | Package | Content |
@@ -341,6 +345,12 @@ Answers and choices of v0.10.0:
   edge of the tile.
 - **D102** (owner) The theme switcher 1.3.0 follows Cockpit 1.3.2: all buttons at the bottom right above the status bar; the
   message at the bottom left no longer moves.
+- **D103** (owner) The values from the review are each theme's default; users adjust them per theme under «Darstellung ›
+  Bewegung anpassen…» (all of the theme's controls, a live preview on the board, «Standard» resets; per browser, only what
+  differs from the default is stored). Graphit gets Kupfer's wave (default: each wave in a random direction, also selectable for
+  Kupfer), Sonnensystem all planets on their orbits (outer ones slower) and a comet: as if at random every 120–600 s it comes in
+  from the top left, turns visibly beside the sun (80 px from its centre, outside its glow) and leaves at the bottom; no orbit is
+  drawn, its tail always points away from the sun.
 - **D91** Key figures are prepared, not built: the data is recorded from now on (`card.move` with column ids), the proposals and
   questions are in `docs/plan/metrics.md`.
 

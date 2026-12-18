@@ -135,7 +135,8 @@ dunkler gemischt. Fassung, Theme und eingeschaltete Erweiterungen gelten je Brow
 Bewegt ein Theme seinen Hintergrund (`motion`), legt `packages/ui/motion.js` (`FollowUpMotion`) eine feste Ebene `.board-motion`
 genau hinter das Board und macht das Board durchsichtig (`board-moving`); Ebenen aus CSS laufen mit der Web Animations API,
 gezeichnete auf einem Canvas. Der Schalter «Bewegung» gilt je Browser (`followup.theme.motion`), ohne Wahl folgt er
-`prefers-reduced-motion`; beim Drucken ist die Ebene weg.
+`prefers-reduced-motion`; beim Drucken ist die Ebene weg. Die Werte eines Themes sind sein Standard; eigene Werte aus
+«Bewegung anpassen…» (`followup.theme.motion.params`, nur Schlüssel aus `controls`) liegen darüber.
 
 **Erweiterungen** (`docs/PLUGINS.md`): `packages/core/plugins.js` (Kopie des Kerns) lädt Skripte aus `plugins/`; `app.js` gibt
 jeder einen kleinen Kontext (Themes, Ereignisse, `getBoard`, `notify`). Die 52 Themes sind die Erweiterung `plugins/themes.js`;
