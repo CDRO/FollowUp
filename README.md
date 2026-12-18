@@ -33,7 +33,8 @@ und ohne Bündler, SQLite über sql.js, der NoNotes-Kern als Git-Submodul.
 - **Darstellung und Themes:** Hell, Dunkel oder wie das System; 52 Themes mit Hintergrund für das Board. Die Themes sind eine
   **Erweiterung**, die sich ausschalten lässt; eigene Erweiterungen und Themes beschreibt [docs/PLUGINS.md](docs/PLUGINS.md). Die Erweiterung
   «Theme-Wechsler» wechselt in einem Intervall zwischen Themes und blendet weich über; Knöpfe unten rechts über der Statusleiste wechseln von Hand, halten an und zeigen den Namen des Themes mit der verbleibenden Zeit.
-  Dreizehn Themes bewegen Teile ihres Hintergrunds langsam (der Haken «Bewegung» unter «Darstellung» schaltet es aus).
+  Fünfzehn Themes bewegen Teile ihres Hintergrunds langsam; «Bewegung anpassen…» unter «Darstellung» stellt Tempo und Art je Theme
+  selbst ein, der Haken «Bewegung» schaltet alles aus.
 - **Ideensammlung, Kommentare, Arbeit:** eine Spalte ist der Backlog; jede Karte hält fest, wann sie daraus gezogen und wann sie
   abgeschlossen wurde. Begonnene Karten lassen sich kommentieren; je Board einschaltbar sind Zeiterfassung («Arbeit
   protokollieren», auch `/protocol 1h 30m` im Kommentar wie bei GitLab) und Zeitschätzungen. Eine Karte lässt sich in 2 oder N

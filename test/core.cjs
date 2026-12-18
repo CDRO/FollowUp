@@ -1540,12 +1540,20 @@ section('Erweiterung «Themes»: 52 geprüfte Themes; unlesbare und fremde Inhal
   }
   // Bewegung (D101): nur die Themes aus der Durchsicht; jede baut sich, lädt nichts aus dem Netz, und ihre Zeichnung läuft
   const moving = themes.filter(x => x.motion).map(x => [x.id, x.motion.kind]);
-  assert.deepEqual(moving.sort(), [['cyberpunk', 'pan'], ['galaxie', 'pan'], ['kosmos', 'elements'], ['kupfer', 'ripple'], ['meeresgrund', 'elements'], ['mitternacht', 'pan'], ['nordlicht', 'elements'], ['outrun', 'depth'], ['synthwave', 'elements'], ['terminal', 'pan'], ['tiefsee', 'elements'], ['unterwasser', 'pan'], ['wabe', 'ripple']]);
+  assert.deepEqual(moving.sort(), [['cyberpunk', 'pan'], ['galaxie', 'pan'], ['graphit', 'ripple'], ['kosmos', 'elements'], ['kupfer', 'ripple'], ['meeresgrund', 'elements'], ['mitternacht', 'pan'], ['nordlicht', 'elements'], ['outrun', 'depth'], ['sonnensystem', 'elements'], ['synthwave', 'elements'], ['terminal', 'pan'], ['tiefsee', 'elements'], ['unterwasser', 'pan'], ['wabe', 'ripple']]);
   const ctx = new Proxy({}, { get: (o, k) => k in o ? o[k] : () => ({}), set: (o, k, v) => { o[k] = v; return true; } });
   globalThis.Image = class { constructor() { this.complete = true; this.naturalWidth = 132; } };
   try {
     for (const theme of themes.filter(x => x.motion)) {
       assert.equal(typeof theme.motion.build, 'function', `Theme ${theme.id}: build`);
+      // jeder Wert hat seinen Regler und jeder Regler seinen Wert; der Standard liegt im Bereich des Reglers (D103)
+      assert.deepEqual(theme.motion.controls.map(c => c.key).sort(), Object.keys(theme.motion.params).sort(), `Theme ${theme.id}: Regler`);
+      for (const c of theme.motion.controls) {
+        assert.ok(c.label && c.labels && c.labels.en, `Theme ${theme.id}: ${c.key} mit englischem Text`);
+        const v = theme.motion.params[c.key];
+        if (c.type === 'range') assert.ok(v >= c.min && v <= c.max, `Theme ${theme.id}: ${c.key} = ${v} im Bereich`);
+        else assert.ok(c.options.some(o => o[0] === v && o[2] && o[2].en), `Theme ${theme.id}: ${c.key} = ${v} ist eine Möglichkeit`);
+      }
       for (const params of [theme.motion.params, Object.assign({}, theme.motion.params, { shape: 'linear', mode: 'fix', road: 'off', origin: 'custom', ox: 10, oy: 90 })]) {
         const built = theme.motion.build(params);
         assert.ok(built.layers.length >= 1, `Theme ${theme.id}: mindestens eine Ebene`);

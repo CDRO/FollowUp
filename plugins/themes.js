@@ -34,9 +34,14 @@
   `;
   const planet = svg(360, 300, planetBody + `<circle cx='318' cy='48' r='13' fill='#d9c7f5'/>`);
   const fewStars = svg(300, 300, `<g fill='#ffffff'><circle cx='40' cy='60' r='1.1' fill-opacity='.8'/><circle cx='210' cy='30' r='.8' fill-opacity='.6'/><circle cx='150' cy='190' r='1.3' fill-opacity='.7'/><circle cx='270' cy='240' r='.8' fill-opacity='.5'/><circle cx='96' cy='252' r='1' fill-opacity='.6'/><circle cx='18' cy='170' r='.7' fill-opacity='.5'/></g>`);
-  const orbits = svg(1100, 760, `<g fill='none' stroke='#c9b8ff' stroke-opacity='.34' transform='rotate(-14 1000 700)'>
-  <ellipse cx='1000' cy='700' rx='180' ry='70' stroke-width='1.5'/><ellipse cx='1000' cy='700' rx='340' ry='132' stroke-width='1.5'/><ellipse cx='1000' cy='700' rx='520' ry='202' stroke-width='1.5' stroke-dasharray='3 9'/><ellipse cx='1000' cy='700' rx='720' ry='280' stroke-width='1.5'/><ellipse cx='1000' cy='700' rx='940' ry='366' stroke-width='1.5' stroke-dasharray='14 10'/></g>
-  <g transform='rotate(-14 1000 700)'><circle cx='1000' cy='700' r='46' fill='#ffcf7a'/><circle cx='1000' cy='700' r='70' fill='#ffcf7a' fill-opacity='.18'/><circle cx='820' cy='700' r='9' fill='#8ec5ff'/><circle cx='1000' cy='568' r='13' fill='#ff9ec4'/><circle cx='560' cy='600' r='17' fill='#b79bff'/><circle cx='330' cy='780' r='11' fill='#7fe0c8'/><circle cx='1000' cy='334' r='8' fill='#ffffff' fill-opacity='.8'/></g>`);
+  const orbitRings = `<g fill='none' stroke='#c9b8ff' stroke-opacity='.34' transform='rotate(-14 1000 700)'>
+  <ellipse cx='1000' cy='700' rx='180' ry='70' stroke-width='1.5'/><ellipse cx='1000' cy='700' rx='340' ry='132' stroke-width='1.5'/><ellipse cx='1000' cy='700' rx='520' ry='202' stroke-width='1.5' stroke-dasharray='3 9'/><ellipse cx='1000' cy='700' rx='720' ry='280' stroke-width='1.5'/><ellipse cx='1000' cy='700' rx='940' ry='366' stroke-width='1.5' stroke-dasharray='14 10'/></g>`;
+  const sunBody = `<circle cx='1000' cy='700' r='46' fill='#ffcf7a'/><circle cx='1000' cy='700' r='70' fill='#ffcf7a' fill-opacity='.18'/>`;
+  // [Halbachse x, Halbachse y, Radius, Farbe, Deckkraft, x, y]: die Planeten auf ihren Bahnen (ohne Bewegung an dieser Stelle)
+  const PLANETS = [[180, 70, 9, '#8ec5ff', 1, 820, 700], [340, 132, 13, '#ff9ec4', 1, 1000, 568], [520, 202, 17, '#b79bff', 1, 560, 600], [720, 280, 11, '#7fe0c8', 1, 330, 780], [940, 366, 8, '#ffffff', '.8', 1000, 334]];
+  const planetsStill = PLANETS.map(([, , r, color, op, x, y]) => `<circle cx='${x}' cy='${y}' r='${r}' fill='${color}'${op !== 1 ? ` fill-opacity='${op}'` : ''}/>`).join('');
+  const orbits = svg(1100, 760, `${orbitRings}
+  <g transform='rotate(-14 1000 700)'>${sunBody}${planetsStill}</g>`);
 
   // ---------- Polarnacht ----------
   const mountains = svg(720, 230, `<path d='M0 230 V150 L70 96 L120 132 L210 44 L290 126 L350 92 L430 150 L520 60 L600 128 L660 100 L720 150 V230 Z' fill='#4c566a'/>
@@ -307,10 +312,18 @@
   }
   /** Die Welle über eine Fläche: ergibt (x, y) → 0…1 (0: Ruhe, 1: mitten in der Welle). p: { shape: 'linear' | 'radial',
    *  speed (px/s), width (px), pause (s zwischen zwei Wellen), angle (linear: Richtung in Grad), origin (radial: Ursprung, s. origin) }. */
+  /** Die Richtung der Welle k bei direction 'random': in Schritten von 15°, wie zufällig, aber fest. */
+  const randomAngle = k => { const x = Math.sin((k + 1) * 12.9898) * 43758.5453; return Math.floor((x - Math.floor(x)) * 24) * 15; };
   function wave(p, w, h, t) {
     const width = Math.max(20, Number(p.width) || 160);
     const speed = Math.max(5, Number(p.speed) || 120);
+    const pause = Math.max(0, Number(p.pause) || 0);
     let at, from, to;
+    if (p.shape !== 'radial' && p.direction === 'random') {
+      // jede Welle in eine eigene Richtung; jede Runde gleich lang (die Diagonale), damit sich die Welle k berechnen lässt
+      const cycle = (Math.hypot(w, h) + width) / speed + pause, k = Math.floor(t / cycle);
+      return wave(Object.assign({}, p, { direction: 'fix', angle: randomAngle(k), pause: 1e9 }), w, h, t - k * cycle);   // läuft einmal durch
+    }
     if (p.shape === 'radial') {
       const [ox, oy] = origin(p, w, h);
       at = (x, y) => Math.hypot(x - ox, y - oy);
@@ -323,7 +336,7 @@
       from = Math.min(...corners); to = Math.max(...corners);
     }
     const travel = to - from + width;
-    const cycle = travel / speed + Math.max(0, Number(p.pause) || 0);
+    const cycle = travel / speed + pause;
     const front = from - width / 2 + (t % cycle) * speed;
     const level = (x, y) => { const d = at(x, y) - front; return Math.abs(d) < width / 2 ? (1 + Math.cos(2 * Math.PI * d / width)) / 2 : 0; };
     level.progress = (x, y) => { const d = front - at(x, y); return Math.abs(d) < width / 2 ? d / width + .5 : -1; };
@@ -377,6 +390,72 @@
     const orbit = `M${180 + rx} 150 A${rx} ${ry} 0 1 1 ${180 - rx} 150 A${rx} ${ry} 0 1 1 ${180 + rx} 150`;
     const moon = extra => `<circle r='11' fill='#d9c7f5'><animateMotion dur='${period}s' repeatCount='indefinite' path='${orbit}'/><animate attributeName='r' values='11;13;11;8.5;11' keyTimes='0;.25;.5;.75;1' dur='${period}s' repeatCount='indefinite'/>${extra || ''}</circle>`;
     return svg(360, 300, `<g transform='rotate(-18 180 150)'>${moon()}</g>${planetBody}<g transform='rotate(-18 180 150)'>${moon(`<animate attributeName='visibility' values='visible;hidden' keyTimes='0;.5' calcMode='discrete' dur='${period}s' repeatCount='indefinite'/>`)}</g>`);
+  }
+
+  // Sonnensystem: alle Planeten kreisen um die Sonne; period ist die Umlaufzeit des innersten, die äusseren brauchen länger
+  // (ratio 'kepler': wie im Sonnensystem, mit der Halbachse hoch 1.5; 'calm': nur mit der Halbachse)
+  function solarSvg(p) {
+    const period = Math.max(5, Number(p.period) || 40), power = p.ratio === 'calm' ? 1 : 1.5;
+    const planets = PLANETS.map(([rx, ry, r, color, op, x, y]) => {
+      const dur = f2(period * Math.pow(rx / PLANETS[0][0], power));
+      // dort beginnen, wo der Planet ohne Bewegung steht: Anteil des Winkels auf der Bahn (im Uhrzeigersinn ab rechts)
+      const angle = Math.atan2((y - 700) / ry, (x - 1000) / rx);
+      const share = ((angle / (2 * Math.PI)) + 1) % 1;
+      const path = `M${1000 + rx} 700 A${rx} ${ry} 0 1 1 ${1000 - rx} 700 A${rx} ${ry} 0 1 1 ${1000 + rx} 700`;
+      return `<circle r='${r}' fill='${color}'${op !== 1 ? ` fill-opacity='${op}'` : ''}><animateMotion dur='${dur}s' begin='-${f2(share * dur)}s' repeatCount='indefinite' path='${path}'/></circle>`;
+    }).join('');
+    return svg(1100, 760, `${orbitRings}<g transform='rotate(-14 1000 700)'>${sunBody}${planets}</g>`);
+  }
+
+  // Sonnensystem: ein Komet kommt wie zufällig alle cometMin bis cometMax Sekunden von oben links, läuft auf einer
+  // langgezogenen Ellipse einmal um die Sonne (sie steht in einem Brennpunkt) und zieht wieder hinaus; die Bahn ist nicht
+  // gezeichnet. Der Schweif zeigt von der Sonne weg und wird nahe bei ihr länger. cometDur: Sekunden für einen Vorbeiflug.
+  function comet(p) {
+    const min = Math.max(10, Number(p.cometMin) || 120), max = Math.max(min, Number(p.cometMax) || 600);
+    const dur = Math.max(5, Number(p.cometDur) || 40);
+    let seed = 11;
+    const rnd = () => { seed = (seed * 9301 + 49297) % 233280; return seed / 233280; };
+    const starts = [Number.isFinite(Number(p.cometFirst)) && p.cometFirst !== '' ? Number(p.cometFirst) : min + rnd() * (max - min)];   // cometFirst: nur zum Prüfen
+    return (ctx, w, h, t) => {
+      while (starts[starts.length - 1] + dur < t) starts.push(starts[starts.length - 1] + dur + min + rnd() * (max - min));
+      const s0 = starts.find(x => t >= x && t <= x + dur);
+      if (s0 == null) return;
+      // die Sonne: das Bild steht rechts unten (1100 × 760), die Sonne bei (1000, 700) darin
+      const sx = w - 100, sy = h - 60;
+      const reach = Math.hypot(sx, sy) * 1.06;                 // so weit draussen beginnt und endet der Vorbeiflug
+      // am nächsten Punkt bleibt er 80 px vom Mittelpunkt der Sonne (ihr Schein reicht 70 px): er fliegt um sie herum, nicht durch sie
+      const far = reach * 1.2, near = 80, a = (far + near) / 2, e = (far - near) / (far + near), b = a * Math.sqrt(1 - e * e);
+      const cosE0 = Math.max(-1, Math.min(1, (1 - reach / a) / e)), E0 = Math.acos(cosE0), M0 = E0 - e * Math.sin(E0);
+      // die Zeit läuft gleichmässig in der mittleren Anomalie: nahe der Sonne schnell, draussen langsam (wie bei Kepler)
+      const M = -M0 + 2 * M0 * (t - s0) / dur;
+      let lo = -Math.PI, hi = Math.PI;                         // E − e·sin E = M: steigt stetig, also halbieren
+      for (let i = 0; i < 40; i++) { const mid = (lo + hi) / 2; if (mid - e * Math.sin(mid) < M) lo = mid; else hi = mid; }
+      const E = (lo + hi) / 2;
+      const px = a * (Math.cos(E) - e), py = b * Math.sin(E);
+      // die lange Achse liegt nahe der Diagonale, um 22° geneigt: von oben links im Bogen zur Sonne, rechts von ihr sichtbar die Wende, unten hinaus
+      const phi = Math.atan2(-sy, -sx) - Math.PI - 22 * Math.PI / 180, c = Math.cos(phi), sn = Math.sin(phi);
+      const x = sx + px * c - py * sn, y = sy + px * sn + py * c;
+      const r = Math.hypot(x - sx, y - sy), ux = (x - sx) / r, uy = (y - sy) / r;
+      const tail = 70 + Math.min(190, 19000 / Math.max(60, r));   // der Schweif zeigt immer von der Sonne weg, schon weit draussen sichtbar, nahe der Sonne länger
+      const fade = Math.min(1, (t - s0) / 3, (s0 + dur - t) / 3);
+      ctx.save();
+      ctx.globalAlpha = fade;
+      const g = ctx.createLinearGradient(x, y, x + ux * tail, y + uy * tail);
+      g.addColorStop(0, 'rgba(220, 238, 255, .7)');
+      g.addColorStop(1, 'rgba(220, 238, 255, 0)');
+      ctx.strokeStyle = g;
+      ctx.lineCap = 'round';
+      ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + ux * tail, y + uy * tail); ctx.stroke();
+      ctx.lineWidth = 1.2;
+      ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + (ux * .96 - uy * .28) * tail * .7, y + (uy * .96 + ux * .28) * tail * .7); ctx.stroke();
+      const glow = ctx.createRadialGradient(x, y, 0, x, y, 9);
+      glow.addColorStop(0, 'rgba(255, 255, 255, .95)');
+      glow.addColorStop(1, 'rgba(200, 230, 255, 0)');
+      ctx.fillStyle = glow;
+      ctx.beginPath(); ctx.arc(x, y, 9, 0, 2 * Math.PI); ctx.fill();
+      ctx.restore();
+    };
   }
 
   // Outrun, Synthwave: die Querlinien des Bodens kommen vom Horizont nach vorn (falsches 3D)
@@ -454,7 +533,6 @@
     const rings = ([q, r], [q0, r0]) => (Math.abs(q - q0) + Math.abs(r - r0) + Math.abs(q - q0 + r - r0)) / 2;
     const corners = (w, h) => [[0, 0], [w, 0], [0, h], [w, h]];
     // linear mit direction 'random': jede Welle in eine eigene Richtung (in Schritten von 15°, wie zufällig, aber fest)
-    const randomAngle = k => { const x = Math.sin((k + 1) * 12.9898) * 43758.5453; return Math.floor((x - Math.floor(x)) * 24) * 15; };
     const linear = (angle, w, h) => {
       const a = angle * Math.PI / 180, c = Math.cos(a), sn = Math.sin(a);
       const from = Math.min(...corners(w, h).map(([x, y]) => x * c + y * sn));
@@ -502,7 +580,7 @@
   }
 
   // Kupfer: die Teile des Geflechts gehen auseinander und wieder ineinander
-  function copperWeave(p) {
+  function copperWeave(p, color = '#e08a55', alpha = .14, lift = .4) {
     const spread = Number(p.spread) || 5;
     const parts = [[0, 6, 12, 6, -1, -1], [12, 18, 24, 18, 1, 1], [6, 12, 6, 24, -1, 1], [18, 0, 18, 12, 1, -1]];
     return (ctx, w, h, t) => {
@@ -515,7 +593,7 @@
       }
       ctx.lineWidth = 2;
       ctx.lineCap = 'butt';
-      strokeLevels(ctx, '#e08a55', .14, .4, levels);
+      strokeLevels(ctx, color, alpha, lift, levels);
     };
   }
 
@@ -607,7 +685,12 @@
       return { background: road ? join(v.before, v.after) : t.background, layers: [road ? { background: floorSvg('#ff6ac1', '.75', p) + v.place } : null, { background: carSvg(p) + ' no-repeat center bottom 3% / 300px 140px' }].filter(Boolean) };
     } }),
     wabe: t => ({ kind: 'ripple', params: { shape: 'linear', direction: 'random', origin: 'bottomright', ox: 50, oy: 50, angle: 60, speed: 100, pause: 6, pulse: 3, zoom: .35, peak: .2, stroke: 1.5 }, build: p => ({ background: t.background, layers: [{ draw: honeycomb(p), fps: 30 }] }) }),
-    kupfer: t => ({ kind: 'ripple', params: { shape: 'radial', origin: 'topleft', ox: 50, oy: 50, angle: 45, speed: 90, width: 100, pause: 8, spread: 2 }, build: p => ({ background: split(t.background, weave('#e08a55', '.14')).after, layers: [{ draw: copperWeave(p), fps: 30 }] }) }),
+    kupfer: t => ({ kind: 'ripple', params: { shape: 'radial', direction: 'fix', origin: 'topleft', ox: 50, oy: 50, angle: 45, speed: 90, width: 100, pause: 8, spread: 2 }, build: p => ({ background: split(t.background, weave('#e08a55', '.14')).after, layers: [{ draw: copperWeave(p), fps: 30 }] }) }),
+    graphit: t => ({ kind: 'ripple', params: { shape: 'linear', direction: 'random', origin: 'topleft', ox: 50, oy: 50, angle: 45, speed: 90, width: 100, pause: 8, spread: 2 }, build: p => ({ background: split(t.background, weave('#ffffff', '.06')).after, layers: [{ draw: copperWeave(p, '#ffffff', .06, .26), fps: 30 }] }) }),
+    sonnensystem: t => ({ kind: 'elements', params: { period: 40, ratio: 'kepler', comet: 'on', cometMin: 120, cometMax: 600, cometDur: 40 }, build: p => {
+      const v = split(t.background, orbits);
+      return { background: join(v.before, v.after), layers: [{ background: solarSvg(p) + v.place }, p.comet === 'off' ? null : { draw: comet(p), fps: 30 }].filter(Boolean) };
+    } }),
     // Vorschläge
     unterwasser: t => ({ kind: 'pan', params: { speed: 14, angle: 270 }, build: p => {
       const v = split(t.background, bubbles);
@@ -630,7 +713,47 @@
       return { background: join(v.before, v.after), layers: [{ background: kelpSvg(p) + ' repeat-x left bottom / 2880px 340px' }] };
     } }),
   };
-  for (const theme of THEMES) if (MOTION[theme.id]) theme.motion = MOTION[theme.id](theme);
+
+  // Was Benutzer selbst einstellen dürfen («Ansicht ▾ › Darstellung… › Bewegung anpassen…»); der Standard steht in params oben
+  const range = (key, label, en, min, max, step, unit) => ({ key, type: 'range', label, labels: { en }, min, max, step, unit: unit || '' });
+  const choice = (key, label, en, options) => ({ key, type: 'select', label, labels: { en }, options: options.map(([v, de, e]) => [v, de, { en: e }]) });
+  const speedPx = max => range('speed', 'Tempo', 'Speed', 1, max, 1, ' px/s');
+  const direction = choice('angle', 'Richtung', 'Direction', [[0, '→ nach rechts', '→ right'], [45, '↘ nach rechts unten', '↘ down right'], [90, '↓ nach unten', '↓ down'], [135, '↙ nach links unten', '↙ down left'], [180, '← nach links', '← left'], [225, '↖ nach links oben', '↖ up left'], [270, '↑ nach oben', '↑ up'], [315, '↗ nach rechts oben', '↗ up right']]);
+  const origins = [['center', 'Mitte', 'centre'], ['top', 'oben Mitte', 'top centre'], ['topleft', 'oben links', 'top left'], ['topright', 'oben rechts', 'top right'], ['bottomleft', 'unten links', 'bottom left'], ['bottomright', 'unten rechts', 'bottom right'], ['custom', 'frei (X und Y)', 'free (X and Y)']];
+  const rippleControls = extra => [
+    choice('shape', 'Art der Welle', 'Kind of wave', [['linear', 'linear', 'linear'], ['radial', 'radial', 'radial']]),
+    choice('origin', 'Ursprung (radial)', 'Origin (radial)', origins),
+    range('ox', 'Ursprung frei: X', 'Free origin: X', 0, 100, 1, ' %'), range('oy', 'Ursprung frei: Y', 'Free origin: Y', 0, 100, 1, ' %'),
+    choice('direction', 'Richtung (linear)', 'Direction (linear)', [['fix', 'fest', 'fixed'], ['random', 'jede Welle zufällig', 'each wave at random']]),
+    range('angle', 'Feste Richtung (linear)', 'Fixed direction (linear)', 0, 345, 15, '°'),
+    range('speed', 'Tempo der Welle', 'Speed of the wave', 20, 400, 5, ' px/s'),
+    ...extra];
+  const CONTROLS = {
+    tiefsee: [range('speed', 'Tempo', 'Speed', .3, 3, .1, '×'), range('bend', 'Biegung', 'Bend', .3, 2, .1, '×')],
+    terminal: [speedPx(60), direction, choice('mode', 'Modus', 'Mode', [['fix', 'feste Richtung', 'fixed direction'], ['turn', 'Richtung wechselt', 'direction changes']]), range('turn', 'Richtung wechselt alle', 'Direction changes every', 10, 120, 5, ' s')],
+    kosmos: [range('period', 'Umlaufzeit des Mondes', 'Orbit of the moon', 10, 300, 5, ' s')],
+    sonnensystem: [range('period', 'Umlaufzeit des innersten Planeten', 'Orbit of the innermost planet', 10, 300, 5, ' s'), choice('ratio', 'Die äusseren Planeten', 'The outer planets', [['kepler', 'viel langsamer (wie im Sonnensystem)', 'much slower (as in the solar system)'], ['calm', 'etwas langsamer', 'a little slower']]), choice('comet', 'Komet', 'Comet', [['on', 'ja', 'yes'], ['off', 'nein', 'no']]), range('cometMin', 'Komet frühestens alle', 'Comet at the earliest every', 30, 600, 10, ' s'), range('cometMax', 'Komet spätestens alle', 'Comet at the latest every', 60, 1200, 10, ' s'), range('cometDur', 'Komet: Dauer des Vorbeiflugs', 'Comet: length of its pass', 10, 120, 1, ' s')],
+    outrun: [range('period', 'Zeit je Querlinie', 'Time per line', .4, 20, .1, ' s')],
+    synthwave: [range('bump', 'Holpern: Höhe', 'Bumps: height', 0, 5, .5, ' px'), range('bumpRate', 'Holpern: Tempo des Stosses', 'Bumps: speed of a jolt', .3, 3, .1, '×'), range('pauseMin', 'Holpern: Pause frühestens', 'Bumps: pause at least', .5, 30, .5, ' s'), range('pauseMax', 'Holpern: Pause spätestens', 'Bumps: pause at most', .5, 60, .5, ' s'), range('shineMin', 'Spiegelung frühestens nach', 'Reflection at the earliest after', 5, 60, 1, ' s'), range('shineMax', 'Spiegelung spätestens nach', 'Reflection at the latest after', 5, 90, 1, ' s'), range('shine', 'Dauer der Spiegelung', 'Length of the reflection', .5, 4, .1, ' s'), choice('road', 'Boden zieht mit', 'Floor moves too', [['on', 'ja', 'yes'], ['off', 'nein', 'no']]), range('period', 'Boden: Zeit je Querlinie', 'Floor: time per line', .4, 10, .1, ' s')],
+    wabe: [
+      choice('shape', 'Art der Welle', 'Kind of wave', [['linear', 'linear', 'linear'], ['radial', 'radial (Ring um Ring)', 'radial (ring by ring)']]),
+      choice('origin', 'Ursprung (radial)', 'Origin (radial)', origins),
+      range('ox', 'Ursprung frei: X', 'Free origin: X', 0, 100, 1, ' %'), range('oy', 'Ursprung frei: Y', 'Free origin: Y', 0, 100, 1, ' %'),
+      choice('direction', 'Richtung (linear)', 'Direction (linear)', [['fix', 'fest', 'fixed'], ['random', 'jede Welle zufällig', 'each wave at random']]),
+      range('angle', 'Feste Richtung (linear)', 'Fixed direction (linear)', 0, 345, 15, '°'),
+      range('speed', 'Tempo der Welle', 'Speed of the wave', 20, 400, 5, ' px/s'),
+      range('pause', 'Pause zwischen zwei Wellen', 'Pause between two waves', 0, 30, 1, ' s'),
+      range('pulse', 'Dauer eines Pulses', 'Length of a pulse', .3, 6, .1, ' s'),
+      range('zoom', 'Puls: wie weit er sich zusammenzieht', 'Pulse: how far it shrinks', 0, .6, .01),
+      range('peak', 'Puls: Deckkraft am Höhepunkt', 'Pulse: opacity at its peak', .1, 1, .05),
+      range('stroke', 'Puls: Strich dicker um', 'Pulse: line thicker by', 0, 4, .25, ' px')],
+    kupfer: rippleControls([range('width', 'Breite der Welle', 'Width of the wave', 60, 500, 10, ' px'), range('pause', 'Pause zwischen zwei Wellen', 'Pause between two waves', 0, 30, 1, ' s'), range('spread', 'Teile gehen auseinander um', 'Parts move apart by', 1, 12, .5, ' px')]),
+    unterwasser: [speedPx(60), direction], cyberpunk: [speedPx(200), direction], galaxie: [speedPx(40), direction], mitternacht: [speedPx(40), direction],
+    nordlicht: [range('period', 'Dauer einer Bewegung', 'Length of one sweep', 4, 60, 1, ' s'), range('drift', 'Ausschlag', 'Reach', 0, 10, .5, ' %')],
+    meeresgrund: [range('speed', 'Tempo', 'Speed', .3, 3, .1, '×'), range('sway', 'Wiegen', 'Sway', .5, 8, .5, '°'), range('wiggle', 'Schlängeln', 'Wiggle', 0, 20, 1, ' px')],
+  };
+  CONTROLS.graphit = CONTROLS.kupfer;
+  for (const theme of THEMES) if (MOTION[theme.id]) theme.motion = Object.assign(MOTION[theme.id](theme), { controls: CONTROLS[theme.id] || [] });
 
   FollowUpPlugins.register({
     id: 'themes',

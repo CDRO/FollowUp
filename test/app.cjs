@@ -2944,8 +2944,34 @@ section('Bewegung: Themes mit Bewegung, Schalter «Bewegung», «Bewegung reduzi
   await d.locator('input[name=themeMotion]').check();
   await page.waitForFunction(() => document.getElementById('board').classList.contains('board-moving'));
   await closeDialog(d);
+  // eigene Werte je Theme: «Bewegung anpassen…» zeigt die Regler des Themes; gespeichert wird nur, was vom Standard abweicht
+  await menu(page, 'appearanceBtn');
+  d = dialog(page);
+  await d.locator('.motion-tune').click();
+  const tune = page.locator('dialog.motion-dialog[open]');
+  await tune.waitFor();
+  assert.equal(await page.locator('dialog[open]').count(), 1, '«Darstellung» ist zu: das Board ist die Vorschau');
+  assert.match(await tune.locator('h2').textContent(), /Bewegung von «Wabe»/);
+  assert.ok(await tune.locator('.motion-control').count() >= 10, 'alle Regler der Wabe');
+  await tune.locator('input[name=pulse]').fill('5');
+  await tune.locator('select[name=shape]').selectOption('radial');
+  await tune.locator('button[type=submit]').click();
+  await tune.waitFor({ state: 'detached' }).catch(() => tune.waitFor({ state: 'hidden' }));
+  assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('followup.theme.motion.params'))), { wabe: { shape: 'radial', pulse: 5 } });
+  assert.deepEqual(await page.evaluate(() => { const p = FollowUpMotion.paramsOf(FollowUpTheme.active()); return [p.pulse, p.shape, p.speed]; }), [5, 'radial', 100]);
+  // «Standard» nimmt die eigenen Werte wieder weg; ungültige Werte im Speicher gelten nicht
+  await menu(page, 'appearanceBtn');
+  d = dialog(page);
+  await d.locator('.motion-tune').click();
+  await tune.waitFor();
+  await tune.locator('button', { hasText: 'Standard' }).click();
+  assert.equal(await tune.locator('input[name=pulse]').inputValue(), '3');
+  await tune.locator('button[type=submit]').click();
+  await page.waitForFunction(() => localStorage.getItem('followup.theme.motion.params') === null);
+  assert.deepEqual(await page.evaluate(() => { localStorage.setItem('followup.theme.motion.params', JSON.stringify({ wabe: { pulse: 99, shape: 'spirale', nichts: 1 } })); return FollowUpMotion.userParams(FollowUpTheme.active()); }), { pulse: 6 });
+  await page.evaluate(() => localStorage.removeItem('followup.theme.motion.params'));
   // ein fremdes Theme mit kaputter Bewegung wird abgelehnt
-  assert.ok(await page.evaluate(() => !!FollowUpMotion.validate({ kind: 'tanz', build: () => ({}) }) && !!FollowUpMotion.validate({ kind: 'pan' }) && FollowUpMotion.validate(null) === null));
+  assert.ok(await page.evaluate(() => !!FollowUpMotion.validate({ kind: 'tanz', build: () => ({}) }) && !!FollowUpMotion.validate({ kind: 'pan' }) && !!FollowUpMotion.validate({ kind: 'pan', build: () => ({}), controls: [{ key: 'speed', label: 'Tempo', type: 'range', min: 5, max: 1, step: 1 }] }) && FollowUpMotion.validate(null) === null));
   await s.close();
 });
 

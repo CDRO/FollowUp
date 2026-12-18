@@ -2256,6 +2256,10 @@ NoNotesI18n.extend('en', {
   "Ausstieg: hier gilt nur der Vertrag dieser Spalte": "Exit: only the contract of this column applies",
   "Bewegung": "Motion",
   "Manche Themes bewegen Teile ihres Hintergrunds, langsam und leise. Ohne Haken steht alles still; ist im System «Bewegung reduzieren» gesetzt, ist er zuerst aus.": "Some themes move parts of their background, slowly and quietly. Unticked, everything stands still; if the system asks for reduced motion, it starts unticked.",
+  "Bewegung anpassen…": "Adjust motion…",
+  "Bewegung von «{name}»": "Motion of «{name}»",
+  "Gilt für dieses Theme in diesem Browser. Was du verschiebst, siehst du gleich auf dem Board.": "Applies to this theme in this browser. Whatever you change shows right away on the board.",
+  "Standard": "Default",
 });
 
 /* ---- nonotes-editor/src/labels.js ---- */

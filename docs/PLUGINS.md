@@ -134,14 +134,19 @@ Meeresgrund, Tiefsee, Kupfer, Polarnacht, Neon, Galaxie, Schiefer, Mondschein.
 
 Ein Theme kann Teile seines Hintergrunds bewegen (`packages/ui/motion.js`, `FollowUpMotion`). Wer es nicht will, nimmt unter
 **Ansicht ▾ › Darstellung…** den Haken «Bewegung» weg (gilt für diesen Browser); ist im System «Bewegung reduzieren» gesetzt,
-ist der Haken zuerst aus. Beim Drucken steht alles still. Tempo und Art legt das Theme fest, nicht wer es benutzt.
+ist der Haken zuerst aus. Beim Drucken steht alles still. Tempo und Art legt das Theme als Standard fest; mit
+**Bewegung anpassen…** stellt man sie für ein Theme selbst ein (gilt in diesem Browser, «Standard» nimmt es zurück).
 
 ```js
 {
   id: 'kork', /* … wie oben … */
   motion: {
     kind: 'pan',                         // 'pan' (Hintergrund zieht), 'ripple' (Welle), 'elements' (einzelne Teile), 'depth' (falsches 3D)
-    params: { speed: 10, angle: 45 },    // die Werte, die das Theme festlegt; build bekommt sie
+    params: { speed: 10, angle: 45 },    // der Standard; build bekommt diese Werte, überschrieben von den eigenen
+    controls: [                          // was man unter «Bewegung anpassen…» einstellen kann (ein Schlüssel aus params je Regler)
+      { key: 'speed', type: 'range', label: 'Tempo', labels: { en: 'Speed' }, min: 1, max: 60, step: 1, unit: ' px/s' },
+      { key: 'angle', type: 'select', label: 'Richtung', labels: { en: 'Direction' }, options: [[0, '→ nach rechts', { en: '→ right' }], [45, '↘ nach rechts unten', { en: '↘ down right' }]] },
+    ],
     build: p => ({
       background: '…',                   // der ruhende Teil, solange die Bewegung läuft (ohne: background des Themes)
       layers: [
@@ -158,9 +163,12 @@ Die Ebenen liegen hinter dem Board, die erste zuunterst; das Board selbst ist da
 Animations API endlos (`duration` in Sekunden, wahlweise `easing`, `direction`, `delay`); ihr Hintergrund darf auch ein SVG mit
 eigener Animation sein (`<animate>`, `<animateTransform>`). Eine gezeichnete Ebene bekommt Canvas, Breite, Höhe und Sekunden seit
 dem Start; wirft `draw`, hält die Ebene an. Für die Ebenen gelten dieselben Regeln wie für `background`: nichts aus dem Netz.
+Eigene Werte stehen je Browser in `followup.theme.motion.params`; es gelten nur Schlüssel aus `controls` und nur gültige Werte
+(im Bereich, eine der Möglichkeiten), gespeichert wird nur, was vom Standard abweicht.
 
 Die mitgelieferten Themes mit Bewegung (D101): Terminal (zieht diagonal, wendet alle 30 Sekunden um 90°), Unterwasser, Cyberpunk,
-Galaxie, Mitternacht (der Hintergrund zieht), Wabe (Wellen in wechselnder Richtung lösen die Waben aus, jede pulsiert kurz) und Kupfer (eine Welle läuft durch das Muster), Tiefsee (die Röhrenwürmer
+Galaxie, Mitternacht (der Hintergrund zieht), Graphit (die Welle von Kupfer, jede Welle in zufälliger Richtung), Sonnensystem (alle Planeten kreisen, die äusseren
+langsamer; wie zufällig alle 120–600 Sekunden fliegt ein Komet von oben links um die Sonne, der Schweif zeigt von ihr weg), Wabe (Wellen in wechselnder Richtung lösen die Waben aus, jede pulsiert kurz) und Kupfer (eine Welle läuft durch das Muster), Tiefsee (die Röhrenwürmer
 wiegen sich bündelweise, Rauch steigt aus den Schloten), Kosmos (der Mond umkreist den Planeten), Nordlicht (die Schleier ziehen),
 Meeresgrund (der Tang wiegt sich und schlängelt), Outrun (der Boden kommt auf einen zu) und Synthwave (dazu ein Sportwagen von
 hinten, der ab und zu holpert und über den eine Spiegelung fährt).

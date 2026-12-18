@@ -341,6 +341,12 @@ Answers and choices of v0.10.0:
   edge of the tile.
 - **D102** (owner) The theme switcher 1.3.0 follows Cockpit 1.3.2: all buttons at the bottom right above the status bar; the
   message at the bottom left no longer moves.
+- **D103** (owner) The values from the review are each theme's default; users adjust them per theme under «Darstellung ›
+  Bewegung anpassen…» (all of the theme's controls, a live preview on the board, «Standard» resets; per browser, only what
+  differs from the default is stored). Graphit gets Kupfer's wave (default: each wave in a random direction, also selectable for
+  Kupfer), Sonnensystem all planets on their orbits (outer ones slower) and a comet: as if at random every 120–600 s it comes in
+  from the top left, turns visibly beside the sun (80 px from its centre, outside its glow) and leaves at the bottom; no orbit is
+  drawn, its tail always points away from the sun.
 - **D91** Key figures are prepared, not built: the data is recorded from now on (`card.move` with column ids), the proposals and
   questions are in `docs/plan/metrics.md`.
 

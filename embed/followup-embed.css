@@ -1107,6 +1107,14 @@
 .fu-embed .theme-preview-col {flex: 1; display: flex; flex-direction: column; gap: 4px; padding: 4px; border-radius: 4px; background: var(--col-bg);}
 .fu-embed .theme-preview-card {height: 11px; border-radius: 3px; background: var(--panel); border: 1px solid var(--border);}
 .fu-embed .theme-preview-accent {background: var(--accent);}
+.fu-embed .motion-tune-row {margin-top: 8px;}
+.fu-embed dialog.motion-dialog {margin: auto 24px auto auto; width: min(420px, calc(100vw - 32px));}
+.fu-embed dialog.motion-dialog::backdrop {background: transparent;}
+.fu-embed .motion-controls {display: grid; gap: 12px; max-height: min(60vh, 560px); overflow-y: auto; padding: 2px;}
+.fu-embed .motion-control {display: flex; flex-direction: column; gap: 4px; font-size: 14px;}
+.fu-embed .motion-control label {display: flex; justify-content: space-between; gap: 12px;}
+.fu-embed .motion-control output {font-variant-numeric: tabular-nums; color: var(--muted);}
+.fu-embed .motion-control input[type="range"], .fu-embed .motion-control select {width: 100%;}
 .fu-embed .theme-tile:has(input:checked) .theme-preview {outline: 2px solid var(--accent); outline-offset: 2px;}
 .fu-embed .theme-tile:has(input:focus-visible) .theme-preview {outline: 3px solid var(--accent); outline-offset: 2px;}
 .fu-embed .theme-tile:has(input:checked) .theme-name {font-weight: 600;}
