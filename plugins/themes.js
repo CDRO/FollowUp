@@ -1,4 +1,4 @@
-/* FollowUp – Erweiterung «Themes»: 52 Farbwelten für das Board, je mit einem Hintergrund hinter den Spalten.
+/* FollowUp – Erweiterung «Themes»: 53 Farbwelten für das Board, je mit einem Hintergrund hinter den Spalten.
    Ein- und ausschalten unter Ansicht ▾ › Erweiterungen…; die Auswahl steht unter Ansicht ▾ › Darstellung….
 
    Ein Theme setzt die Farben der Seite (colors) und den Hintergrund des Boards (background). Es hat eine feste Fassung
@@ -230,12 +230,17 @@
       background: `${tile(64, 64, "<path d='M0 0 H64 V64 H0 Z M32 0 V64 M0 32 H64' fill='none' stroke='#9c3d1b' stroke-opacity='.28' stroke-width='2'/>")}, linear-gradient(180deg, #f3d6c3, #e5b79c)` },
     { id: 'retro-desktop', name: 'Retro-Desktop', names: { en: 'Retro desktop' }, scheme: 'light',
       colors: { bg: '#3fa9a3', panel: '#ffffff', text: '#101010', accent: '#000a80', column: '#d4d0c8', border: '#808080' },
-      background: `${dots('#000000', '.12', 4)}, linear-gradient(#45ada7, #3a9f99)` },
+      background: `${dots('#000000', '.12', 4)}, linear-gradient(#45ada7, #3a9f99)`,
+      crash: { min: 150, max: 86400 } },   // wie zufällig ein blauer Bildschirm wie 1992, weg nur mit Neuladen (packages/ui/crash.js)
 
     // ---------- v0.7.0: 24 weitere, dunkel ----------
     { id: 'computer', name: 'Computer', names: { en: 'Computer' }, scheme: 'dark',
       colors: { bg: '#020a04', panel: '#0d2a15', text: '#d2ffdd', muted: '#86d69b', accent: '#39ff6a', 'accent-contrast': '#00210a', 'accent-ink': '#5cff86', column: '#07190c', border: '#237f3c', hover: '#123a1d', active: '#174a25', warn: '#e6ff5c', danger: '#ffb347' },
       background: `${scan}, radial-gradient(1100px 700px at 50% 45%, rgba(57,255,106,.14), transparent 70%), linear-gradient(#031006, #010502)` },
+    // v0.18.0: hinter dem Board gehen Terminal-Fenster auf, Code scrollt durch, dann schliessen sie wieder
+    { id: 'hacker', name: 'Hacker', names: { en: 'Hacker' }, scheme: 'dark',
+      colors: { bg: '#000000', panel: '#06120a', text: '#c6ffd6', muted: '#7fcf98', accent: '#20ff70', 'accent-contrast': '#001a08', 'accent-ink': '#4dff8f', column: '#030b06', border: '#1b5e33', hover: '#0b2414', active: '#0f2f1a', warn: '#e8ff4d', danger: '#ff6b6b' },
+      background: `${tile(40, 40, "<path d='M40 0 H0 V40' fill='none' stroke='#20ff70' stroke-opacity='.07'/>")}, radial-gradient(1000px 640px at 50% 40%, rgba(32,255,112,.07), transparent 70%), linear-gradient(#010402, #000000)` },
     { id: 'cyberpunk', name: 'Cyberpunk', names: { en: 'Cyberpunk' }, scheme: 'dark',
       colors: { bg: '#060912', panel: '#141b2e', text: '#eef4ff', accent: '#00f0ff', 'accent-contrast': '#00222a', 'accent-ink': '#ff6be6', column: '#0c1222', border: '#2a3655' },
       background: `${skyline} repeat-x left bottom / 520px 190px, ${rain}, radial-gradient(1000px 300px at 50% 100%, rgba(255,43,214,.3), transparent 70%), linear-gradient(180deg, #05070f 0%, #0b1226 100%)` },
@@ -663,6 +668,82 @@
     };
   }
 
+  // Hacker: Terminal-Fenster gehen wie zufällig auf, darin scrollt Code durch, dann schliessen sie (gezeichnet, ein Canvas)
+  const HACK = [
+    '$ ssh -i ~/.keys/id_ed25519 root@10.0.13.37', 'Last login: Fri Dec 18 03:14:15 from 192.168.0.42', '# cd /var/lib/followup && ls -la',
+    'drwx------  4 root root 4096 lanes/', '-rw-------  1 root root 8192 board.sqlite', '# ./decrypt --key 0xDEADBEEF board.sqlite',
+    '[*] loading modules ........ ok', '[*] bypassing firewall ...... ok', '[+] handshake accepted (TLS 1.3, AES-256-GCM)',
+    'for (let i = 0; i < lanes.length; i++) {', '  const wip = lanes[i].cards.filter(c => !c.done);', '  if (wip.length > limit) throw new Error("WIP");', '}',
+    'mov eax, [ebp+8]', 'xor ecx, ecx', 'cmp eax, 0x7FFFFFFF', 'jne 0x0040F00D', 'call _kanban_pull',
+    'SELECT id, title FROM cards WHERE lane = ?;', '0000: 53 51 4C 69 74 65 20 66 6F 72 6D 61 74 20 33 00', '0010: 10 00 02 02 00 40 20 20 00 00 01 3A 00 00 00 2E',
+    '$ nmap -sS -p 1-65535 backlog.local', 'PORT     STATE SERVICE', '22/tcp   open  ssh', '443/tcp  open  https', '8443/tcp open  kanban',
+    'def pull(card):', '    return card.move(to="In Arbeit")', '[!] trace detected – rerouting via 7 proxies', '[*] proxy 1/7 ... 7/7 ok',
+    'git log --oneline | head', 'f00dcafe pull: limit respected', 'c0ffee42 lanes: split column', '[+] access granted', '$ exit',
+  ];
+  function hackerWindows(p) {
+    // Gruppen wie neue Fenster am Bildschirm: jedes um eine Titelzeile nach rechts und unten versetzt, eines nach dem andern
+    const most = Math.max(1, Math.round(Number(p.groups) || 2));
+    const fewest = Math.max(1, Math.round(Number(p.windowsMin) || 3)), most2 = Math.max(fewest, Math.round(Number(p.windowsMax) || 6));   // Fenster je Gruppe: zufällig dazwischen
+    const stagger = Math.max(.05, Number(p.stagger) || .5), every = Math.max(.5, Number(p.every) || 6);
+    const life = Math.max(1, Number(p.life) || 8), speed = Math.max(.5, Number(p.speed) || 6);
+    const order = ['forward', 'backward'].includes(p.close) ? p.close : 'random';
+    const bar = 18, lineH = 15;
+    let seed = 1337;
+    const rnd = () => { seed = (seed * 9301 + 49297) % 233280; return seed / 233280; };
+    const groups = [];
+    let next = .5;
+    const titles = ['root@followup: ~', 'bash — 80×24', 'ssh root@10.0.13.37', 'decrypt.sh', 'tail -f /var/log/kanban.log', 'nmap', 'gdb ./followup', 'python3 exploit.py'];
+    const ends = g => g.closeAt + (g.wins.length - 1) * stagger + .2;
+    return (ctx, w, h, t) => {
+      while (next <= t) {
+        if (groups.filter(g => ends(g) > next).length < most) {
+          const size = fewest + Math.floor(rnd() * (most2 - fewest + 1));
+          const ww = 280 + rnd() * 200, hh = 160 + rnd() * 120, span = (size - 1) * bar;
+          const backward = order === 'backward' || (order === 'random' && rnd() < .5);
+          groups.push({ start: next, closeAt: next + (size - 1) * stagger + life, backward, ww, hh,
+            x: rnd() * Math.max(1, w - ww - span), y: rnd() * Math.max(1, h - hh - span),
+            wins: Array.from({ length: size }, () => ({ from: Math.floor(rnd() * HACK.length), title: titles[Math.floor(rnd() * titles.length)] })) });
+        }
+        next += every * (.5 + rnd());
+      }
+      for (let i = groups.length - 1; i >= 0; i--) if (ends(groups[i]) < t) groups.splice(i, 1);
+      ctx.font = '12px ui-monospace, Menlo, Consolas, monospace';
+      ctx.textBaseline = 'top';
+      for (const g of groups) g.wins.forEach((win, i) => {
+        const open = g.start + i * stagger, close = g.closeAt + (g.backward ? g.wins.length - 1 - i : i) * stagger;
+        if (t < open || t > close + .2) return;
+        const k = Math.min(1, (t - open) / .2, (close + .2 - t) / .2);
+        const x = g.x + i * bar, y = g.y + i * bar, ww = g.ww, hh = g.hh;
+        const s = .94 + .06 * k, cx = x + ww / 2, cy = y + hh / 2;
+        ctx.save();
+        ctx.globalAlpha = k;
+        ctx.translate(cx, cy); ctx.scale(s, s); ctx.translate(-cx, -cy);
+        ctx.fillStyle = 'rgba(0, 14, 6, .9)';
+        ctx.fillRect(x, y, ww, hh);
+        ctx.strokeStyle = 'rgba(32, 255, 112, .55)';
+        ctx.lineWidth = 1;
+        ctx.strokeRect(x + .5, y + .5, ww - 1, hh - 1);
+        ctx.fillStyle = 'rgba(32, 255, 112, .22)';
+        ctx.fillRect(x, y, ww, bar);
+        ctx.fillStyle = 'rgba(198, 255, 214, .85)';
+        ctx.fillText(win.title, x + 8, y + 3);
+        ctx.fillText('×', x + ww - 14, y + 3);
+        // der Code scrollt von unten nach oben durch, sobald das Fenster offen ist
+        const top = y + bar + 4, rows = Math.floor((hh - bar - 8) / lineH), shown = (Math.min(t, close) - open) * speed;
+        ctx.beginPath(); ctx.rect(x + 1, top, ww - 2, hh - bar - 6); ctx.clip();
+        const n = Math.floor(shown), frac = shown - n;
+        ctx.fillStyle = 'rgba(77, 255, 143, .82)';
+        for (let r = 0; r <= rows; r++) {
+          const idx = n - rows + r;
+          if (idx >= 0) ctx.fillText(HACK[(win.from + idx) % HACK.length], x + 8, top + (r - frac) * lineH + 2);
+        }
+        const last = HACK[(win.from + n) % HACK.length];   // der Cursor blinkt hinter der untersten Zeile
+        if (Math.floor(t * 2) % 2) ctx.fillRect(x + 10 + ctx.measureText(last).width, top + (rows - frac) * lineH + 2, 7, 12);
+        ctx.restore();
+      });
+    };
+  }
+
   const promptsSquare = svg(132, 132, `<g fill='none' stroke='#4ade80' stroke-opacity='.16' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'><path d='M12 14 L22 23 L12 32 M28 32 H44'/><path d='M78 82 L88 91 L78 100 M94 100 H110'/></g>`);
 
   const MOTION = {
@@ -670,6 +751,7 @@
       const v = split(t.background, vents);
       return { background: join(v.before, svg(680, 280, ventsGlow) + v.place, v.after), layers: [{ background: svg(680, 280, ventsHills) + v.place }, { background: wormsSvg(p) + v.place }] };
     } }),
+    hacker: t => ({ kind: 'elements', params: { groups: 6, windowsMin: 3, windowsMax: 11, stagger: .3, every: 20, life: 4, close: 'random', speed: 30 }, build: p => ({ layers: [{ draw: hackerWindows(p), fps: 30 }] }) }),
     terminal: t => ({ kind: 'pan', params: { speed: 10, angle: 45, mode: 'turn', turn: 30 }, build: p => ({ background: split(t.background, prompts).after, layers: [p.mode === 'turn' ? { draw: turningPan(promptsSquare, 132, p), fps: 30 } : pan(promptsSquare, 132, 132, Number(p.angle), p.speed)] }) }),
     kosmos: t => ({ kind: 'elements', params: { period: 120 }, build: p => {
       const v = split(t.background, planet);
@@ -730,6 +812,7 @@
     ...extra];
   const CONTROLS = {
     tiefsee: [range('speed', 'Tempo', 'Speed', .3, 3, .1, '×'), range('bend', 'Biegung', 'Bend', .3, 2, .1, '×')],
+    hacker: [range('groups', 'Gruppen gleichzeitig', 'Groups at once', 1, 6, 1, ''), range('windowsMin', 'Fenster je Gruppe: mindestens', 'Windows per group: at least', 1, 10, 1, ''), range('windowsMax', 'Fenster je Gruppe: höchstens', 'Windows per group: at most', 1, 12, 1, ''), range('stagger', 'Nächstes Fenster nach', 'Next window after', .1, 3, .1, ' s'), range('every', 'Eine neue Gruppe etwa alle', 'A new group about every', 1, 30, .5, ' s'), range('life', 'Eine Gruppe bleibt offen', 'A group stays open', 2, 30, 1, ' s'), choice('close', 'Schliessen', 'Closing', [['random', 'je Gruppe zufällig', 'random per group'], ['forward', 'vom ersten zum letzten Fenster', 'first window to last'], ['backward', 'vom letzten zum ersten Fenster', 'last window to first']]), range('speed', 'Code scrollt (Zeilen pro Sekunde)', 'Code scrolls (lines per second)', 1, 30, 1, '')],
     terminal: [speedPx(60), direction, choice('mode', 'Modus', 'Mode', [['fix', 'feste Richtung', 'fixed direction'], ['turn', 'Richtung wechselt', 'direction changes']]), range('turn', 'Richtung wechselt alle', 'Direction changes every', 10, 120, 5, ' s')],
     kosmos: [range('period', 'Umlaufzeit des Mondes', 'Orbit of the moon', 10, 300, 5, ' s')],
     sonnensystem: [range('period', 'Umlaufzeit des innersten Planeten', 'Orbit of the innermost planet', 10, 300, 5, ' s'), choice('ratio', 'Die äusseren Planeten', 'The outer planets', [['kepler', 'viel langsamer (wie im Sonnensystem)', 'much slower (as in the solar system)'], ['calm', 'etwas langsamer', 'a little slower']]), choice('comet', 'Komet', 'Comet', [['on', 'ja', 'yes'], ['off', 'nein', 'no']]), range('cometMin', 'Komet frühestens alle', 'Comet at the earliest every', 30, 600, 10, ' s'), range('cometMax', 'Komet spätestens alle', 'Comet at the latest every', 60, 1200, 10, ' s'), range('cometDur', 'Komet: Dauer des Vorbeiflugs', 'Comet: length of its pass', 10, 120, 1, ' s')],
@@ -759,10 +842,10 @@
     id: 'themes',
     name: 'Themes',
     names: { de: 'Themes', en: 'Themes' },
-    version: '1.4.0',
+    version: '1.5.0',
     api: 1,
-    description: '52 Farbwelten mit Hintergrund für das Board. Auswahl unter Ansicht ▾ › Darstellung….',
-    descriptions: { en: '52 colour worlds with a background for the board. Choose one under View ▾ › Appearance….' },
+    description: '53 Farbwelten mit Hintergrund für das Board. Auswahl unter Ansicht ▾ › Darstellung….',
+    descriptions: { en: '53 colour worlds with a background for the board. Choose one under View ▾ › Appearance….' },
     activate(ctx) { ctx.themes.add(THEMES); },
     deactivate() { /* die Seite nimmt die Themes dieser Erweiterung selbst wieder weg */ },
   });

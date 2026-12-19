@@ -7,7 +7,7 @@ Gerät. Kein Server, keine Installation, nichts verlässt das Gerät.
 Technisch steht FollowUp auf derselben Grundlage wie SteeringBoard und NoNotes: reines HTML, CSS und JavaScript ohne Framework
 und ohne Bündler, SQLite über sql.js, der NoNotes-Kern als Git-Submodul.
 
-## Stand: v0.17.0
+## Stand: v0.18.0
 
 - **Board, Spalten, Karten:** Spalten anlegen, benennen, ordnen (Menü oder ziehen), löschen; Karten im Feld unten in der Spalte
   anlegen (Titel, Enter), öffnen, beschreiben, mit der Maus ziehen oder mit `Alt` + Pfeilen verschieben.
@@ -30,11 +30,12 @@ und ohne Bündler, SQLite über sql.js, der NoNotes-Kern als Git-Submodul.
   sich als Ganzes ausschalten und wieder einschalten.
 - **Farben:** Hauptfarbe des Boards (die acht Farben von NoNotes), Farbe je Spalte und Bahn, sechzehn Kartenfarben – von Hand
   oder nach Bahn, Priorität, Person. Die Schrift behält ihre Farbe; der Kontrast jeder Farbe ist geprüft.
-- **Darstellung und Themes:** Hell, Dunkel oder wie das System; 52 Themes mit Hintergrund für das Board. Die Themes sind eine
+- **Darstellung und Themes:** Hell, Dunkel oder wie das System; 53 Themes mit Hintergrund für das Board. Die Themes sind eine
   **Erweiterung**, die sich ausschalten lässt; eigene Erweiterungen und Themes beschreibt [docs/PLUGINS.md](docs/PLUGINS.md). Die Erweiterung
   «Theme-Wechsler» wechselt in einem Intervall zwischen Themes und blendet weich über; Knöpfe unten rechts über der Statusleiste wechseln von Hand, halten an und zeigen den Namen des Themes mit der verbleibenden Zeit.
-  Fünfzehn Themes bewegen Teile ihres Hintergrunds langsam; «Bewegung anpassen…» unter «Darstellung» stellt Tempo und Art je Theme
-  selbst ein, der Haken «Bewegung» schaltet alles aus.
+  Sechzehn Themes bewegen Teile ihres Hintergrunds langsam; «Bewegung anpassen…» unter «Darstellung» stellt Tempo und Art je Theme
+  selbst ein, der Haken «Bewegung» schaltet alles aus. Retro-Desktop stürzt irgendwann zum Spass ab (ein blauer Bildschirm wie 1992,
+  nie über offenem Text); Neuladen der Seite hilft.
 - **Ideensammlung, Kommentare, Arbeit:** eine Spalte ist der Backlog; jede Karte hält fest, wann sie daraus gezogen und wann sie
   abgeschlossen wurde. Begonnene Karten lassen sich kommentieren; je Board einschaltbar sind Zeiterfassung («Arbeit
   protokollieren», auch `/protocol 1h 30m` im Kommentar wie bei GitLab) und Zeitschätzungen. Eine Karte lässt sich in 2 oder N

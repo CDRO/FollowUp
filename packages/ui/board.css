@@ -440,6 +440,25 @@ dialog.motion-dialog::backdrop { background: transparent; }
 .board-motion { position: fixed; z-index: 0; overflow: hidden; pointer-events: none; }
 .board-motion[hidden] { display: none; }
 .board-motion-layer { position: absolute; inset: 0; pointer-events: none; }
+
+/* Retro-Desktop: der blaue Bildschirm (packages/ui/crash.js), Farben wie 1992; weg nur mit Neuladen */
+.crash-screen {
+  --crash-bg: #0000aa; --crash-text: #ffffff; --crash-title-bg: #aaaaaa; --crash-title-text: #0000aa;
+  position: fixed; inset: 0; z-index: 2147483647; display: grid; place-items: center; padding: 24px;
+  background: var(--crash-bg); color: var(--crash-text); outline: none; cursor: default; user-select: none;
+  font: 700 18px/1.55 ui-monospace, 'Courier New', Courier, monospace; overflow: auto;
+}
+.crash-box { max-width: 72ch; }
+.crash-box p { margin: 0 0 1.2em; }
+.crash-dump { margin: 0 0 1.2em; font: inherit; font-size: 15px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
+.crash-memory { font-variant-numeric: tabular-nums; }
+.crash-title { text-align: center; }
+.crash-title span { background: var(--crash-title-bg); color: var(--crash-title-text); padding: 0 .6ch; }
+.crash-end { text-align: center; margin-top: 2em; }
+.crash-cursor { animation: crash-blink 1s steps(1) infinite; }
+@keyframes crash-blink { 50% { visibility: hidden; } }
+@media (prefers-reduced-motion: reduce) { .crash-cursor { animation: none; } }
+@media print { .crash-screen { display: none; } }
 @media screen { .board.board-moving { position: relative; z-index: 1; background: transparent !important; } }
 @media print { .board-motion { display: none; } }
 .rotation-themes { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 4px 12px; max-height: min(40vh, 320px); overflow-y: auto; margin-top: 8px; }

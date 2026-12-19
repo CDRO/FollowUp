@@ -49,6 +49,7 @@
     // Reihenfolge: Grundfarben, Hauptfarbe des Boards, Theme (ein Theme darf auch die Hauptfarbe setzen)
     style.textContent = C.baseCss(global.NoNotesPalette) + C.accentCss(accent, global.NoNotesPalette) + (theme ? C.themeCss(theme) : '');
     if (global.FollowUpMotion) global.FollowUpMotion.apply(theme);
+    if (global.FollowUpCrash) global.FollowUpCrash.apply(theme);
     for (const fn of listeners) fn();
   }
 
@@ -105,9 +106,9 @@
   function add(owner, list) {
     const rejected = [];
     for (const theme of Array.isArray(list) ? list : [list]) {
-      const error = C.validateTheme(theme) || (global.FollowUpMotion ? global.FollowUpMotion.validate(theme.motion) : null);
+      const error = C.validateTheme(theme) || (global.FollowUpMotion ? global.FollowUpMotion.validate(theme.motion) : null) || (global.FollowUpCrash ? global.FollowUpCrash.validate(theme.crash) : null);
       if (error) { rejected.push({ id: theme && theme.id, error }); continue; }
-      themes.set(theme.id, { owner, theme: { id: theme.id, name: theme.name.trim(), names: theme.names || null, scheme: theme.scheme, colors: Object.assign({}, theme.colors), background: theme.background || '', motion: theme.motion || null } });
+      themes.set(theme.id, { owner, theme: { id: theme.id, name: theme.name.trim(), names: theme.names || null, scheme: theme.scheme, colors: Object.assign({}, theme.colors), background: theme.background || '', motion: theme.motion || null, crash: theme.crash || null } });
     }
     apply();
     return rejected;

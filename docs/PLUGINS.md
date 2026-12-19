@@ -1,7 +1,7 @@
 # Erweiterungen (Plugins) und Themes
 
 Eine **Erweiterung** ist eine Skriptdatei im Ordner `plugins/` neben der App. FollowUp bringt zwei mit: `plugins/themes.js`,
-52 Themes für das Board, und `plugins/theme-wechsler.js`, der in einem Intervall zwischen Themes wechselt (braucht «Themes»). Erweiterungen schaltet man unter **Ansicht ▾ › Erweiterungen…** ein und aus; die Wahl merkt sich der
+53 Themes für das Board, und `plugins/theme-wechsler.js`, der in einem Intervall zwischen Themes wechselt (braucht «Themes»). Erweiterungen schaltet man unter **Ansicht ▾ › Erweiterungen…** ein und aus; die Wahl merkt sich der
 Browser (`localStorage`, Schlüssel `followup.plugins`), sie gehört nicht zum Board. Ohne eigene Wahl ist `themes.js` eingeschaltet.
 
 > Eine Erweiterung läuft mit allen Rechten der Seite: Sie kann das Board lesen und ändern. Die Board-Datei liefert nie
@@ -124,9 +124,9 @@ ctx.themes.add([{
 - Ein Theme setzt die Hauptfarbe, wenn es `accent` nennt; sonst gilt die des Boards.
 - Wer ein Theme wählt, wählt seine Fassung: «Hell / Dunkel» gilt wieder ohne Theme.
 
-Die 52 mitgelieferten Themes (`plugins/themes.js`): hell Papier, Sand, Nebel, Morgenrot, Minze, Lavendel, Himmel, Zitrone,
+Die 53 mitgelieferten Themes (`plugins/themes.js`): hell Papier, Sand, Nebel, Morgenrot, Minze, Lavendel, Himmel, Zitrone,
 Rosenquarz, Raster, Kork, Wiese, Solar, Pfirsich, Lagune, Zeitung, Notizblock, Kirschblüte, Gletscher, Herbst, Bonbon, Marmor,
-Terrakotta, Retro-Desktop; dunkel Mitternacht, Wald, Aubergine, Ozean, Vulkan, Kosmos, Sonnensystem, Graphit, Terminal, Blaupause,
+Terrakotta, Retro-Desktop; dunkel Mitternacht, Wald, Aubergine, Ozean, Vulkan, Kosmos, Sonnensystem, Graphit, Hacker, Terminal, Blaupause,
 Nordlicht, Kaffee, Wabe, Computer (grün auf schwarz), Cyberpunk, Synthwave, Outrun, Bernstein-Monitor, Vampir, Unterwasser,
 Meeresgrund, Tiefsee, Kupfer, Polarnacht, Neon, Galaxie, Schiefer, Mondschein.
 
@@ -167,11 +167,18 @@ Eigene Werte stehen je Browser in `followup.theme.motion.params`; es gelten nur 
 (im Bereich, eine der Möglichkeiten), gespeichert wird nur, was vom Standard abweicht.
 
 Die mitgelieferten Themes mit Bewegung (D101): Terminal (zieht diagonal, wendet alle 30 Sekunden um 90°), Unterwasser, Cyberpunk,
-Galaxie, Mitternacht (der Hintergrund zieht), Graphit (die Welle von Kupfer, jede Welle in zufälliger Richtung), Sonnensystem (alle Planeten kreisen, die äusseren
+Galaxie, Mitternacht (der Hintergrund zieht), Graphit (die Welle von Kupfer, jede Welle in zufälliger Richtung), Hacker (Gruppen von Terminal-Fenstern gehen versetzt
+nacheinander auf, Code scrollt durch, dann schliessen sie vorwärts oder rückwärts), Sonnensystem (alle Planeten kreisen, die äusseren
 langsamer; wie zufällig alle 120–600 Sekunden fliegt ein Komet von oben links um die Sonne, der Schweif zeigt von ihr weg), Wabe (Wellen in wechselnder Richtung lösen die Waben aus, jede pulsiert kurz) und Kupfer (eine Welle läuft durch das Muster), Tiefsee (die Röhrenwürmer
 wiegen sich bündelweise, Rauch steigt aus den Schloten), Kosmos (der Mond umkreist den Planeten), Nordlicht (die Schleier ziehen),
 Meeresgrund (der Tang wiegt sich und schlängelt), Outrun (der Boden kommt auf einen zu) und Synthwave (dazu ein Sportwagen von
 hinten, der ab und zu holpert und über den eine Spiegelung fährt).
+
+Ein Theme kann einen Absturz als Spass tragen (D104): `crash: { min, max }` (Sekunden, 10 ≤ min ≤ max ≤ 604800). Wie zufällig
+dazwischen nach dem Wählen oder Laden deckt ein blauer Bildschirm wie 1992 die ganze Seite zu (`packages/ui/crash.js`); er wartet,
+solange ein Dialog offen ist, ein Feld den Fokus hat oder etwas gezogen wird, und geht nur mit Neuladen der Seite weg. Höchstens
+einmal pro Woche je Theme und Browser (`followup.theme.crash.last`). Er ist immer
+an, auch ohne «Bewegung»; wechselt das Theme vorher, fällt er aus. Mitgeliefert hat ihn nur Retro-Desktop (150 bis 86400 Sekunden).
 
 Ein Hintergrund kann mehr als ein Muster sein: `plugins/themes.js` zeigt ein Bild, das nicht kachelt (ein Planet, `no-repeat` mit
 Position und Grösse), eines am unteren Rand (`repeat-x`, eine Bergkette), eine nahtlose Kachel (Marmor: Wellen, die über die
