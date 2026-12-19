@@ -1504,7 +1504,7 @@ section('Darstellung und Erweiterungen: Hell, Dunkel, Themes, ausschaltbar', asy
   // Dunkel: gilt sofort und bleibt nach dem Neuladen
   await menu(page, 'appearanceBtn');
   let d = dialog(page);
-  assert.equal(await d.locator('.theme-tile').count(), 53, '«Kein Theme» und 52 Themes');
+  assert.equal(await d.locator('.theme-tile').count(), 54, '«Kein Theme» und 53 Themes');
   for (const id of ['computer', 'cyberpunk']) assert.equal(await d.locator(`.theme-tile[data-theme-id=${id}]`).count(), 1);
   await d.locator('input[name=themeMode][value=dark]').check();
   assert.deepEqual(await look(), { theme: 'dark', id: '', bg: rgb('#101216'), board: 'none', text: rgb('#e7e9ee') });
@@ -1536,7 +1536,7 @@ section('Darstellung und Erweiterungen: Hell, Dunkel, Themes, ausschaltbar', asy
   // die Erweiterung ausschalten: die Themes sind weg, das Board hat wieder die gewählte Fassung
   await menu(page, 'pluginsBtn');
   d = dialog(page);
-  assert.deepEqual(await d.locator('.plugin-name').allTextContents(), ['Theme-Wechsler 1.3.0', 'Themes 1.4.0']);
+  assert.deepEqual(await d.locator('.plugin-name').allTextContents(), ['Theme-Wechsler 1.3.0', 'Themes 1.5.0']);
   await d.locator('input[data-plugin="themes.js"]').uncheck();
   await page.waitForFunction(() => document.documentElement.dataset.themeId === '');
   now = await look();
@@ -1555,7 +1555,7 @@ section('Darstellung und Erweiterungen: Hell, Dunkel, Themes, ausschaltbar', asy
   await menu(page, 'pluginsBtn');
   d = dialog(page);
   await d.locator('input[data-plugin="themes.js"]').check();
-  await page.waitForFunction(() => FollowUpTheme.list().length === 52);
+  await page.waitForFunction(() => FollowUpTheme.list().length === 53);
   // eine Datei, die es nicht gibt, meldet sich als Fehler und stört nichts
   await d.locator('input[type=text]').fill('gibt-es-nicht.js');
   await d.locator('button', { hasText: 'Laden' }).click();
@@ -1584,7 +1584,7 @@ section('Theme-Wechsler: braucht «Themes», wechselt im Intervall, Einstellunge
   await box(d, 'themes.js').uncheck();
   await page.waitForFunction(() => FollowUpTheme.list().length === 0);
   await box(d, 'theme-wechsler.js').check();
-  await page.waitForFunction(() => FollowUpTheme.list().length === 52 && document.querySelector('button[data-settings="theme-rotation"]'));
+  await page.waitForFunction(() => FollowUpTheme.list().length === 53 && document.querySelector('button[data-settings="theme-rotation"]'));
   assert.equal(await box(d, 'themes.js').isChecked(), true, '«Themes» ist mit eingeschaltet');
   assert.deepEqual(await stored(), ['themes.js', 'theme-wechsler.js'], 'erst was gebraucht wird');
   // solange ein Dialog offen ist, wartet der Wechsel
@@ -1604,7 +1604,7 @@ section('Theme-Wechsler: braucht «Themes», wechselt im Intervall, Einstellunge
   d = dialog(page);
   await d.locator('button[data-settings="theme-rotation"]').click();
   const e = page.locator('dialog[open].rotation-dialog');
-  assert.equal(await e.locator('input[name=rotationTheme]').count(), 52);
+  assert.equal(await e.locator('input[name=rotationTheme]').count(), 53);
   assert.equal(await e.locator('input[name=rotationTheme]:checked').count(), 2);
   await e.locator('button', { hasText: 'Keine' }).click();
   await e.locator('button[type=submit]').click();
@@ -2901,7 +2901,7 @@ section('Bewegung: Themes mit Bewegung, Schalter «Bewegung», «Bewegung reduzi
   const { page } = s;
   await page.reload();
   await ready(page);
-  await page.waitForFunction(() => FollowUpTheme.list().length === 52);
+  await page.waitForFunction(() => FollowUpTheme.list().length === 53);
   const state = () => page.evaluate(() => {
     const host = document.querySelector('.board-motion');
     return { moving: document.getElementById('board').classList.contains('board-moving'), shown: !!host && !host.hidden, layers: host ? host.querySelectorAll('.board-motion-layer').length : 0 };
@@ -2972,6 +2972,52 @@ section('Bewegung: Themes mit Bewegung, Schalter «Bewegung», «Bewegung reduzi
   await page.evaluate(() => localStorage.removeItem('followup.theme.motion.params'));
   // ein fremdes Theme mit kaputter Bewegung wird abgelehnt
   assert.ok(await page.evaluate(() => !!FollowUpMotion.validate({ kind: 'tanz', build: () => ({}) }) && !!FollowUpMotion.validate({ kind: 'pan' }) && !!FollowUpMotion.validate({ kind: 'pan', build: () => ({}), controls: [{ key: 'speed', label: 'Tempo', type: 'range', min: 5, max: 1, step: 1 }] }) && FollowUpMotion.validate(null) === null));
+  await s.close();
+});
+
+section('Absturz: Retro-Desktop zeigt wie zufällig einen blauen Bildschirm, der erst beim Neuladen geht, nie über offenem Text', async () => {
+  const s = await open({ init: () => {
+    if (!localStorage.getItem('followup.plugins')) localStorage.setItem('followup.plugins', JSON.stringify(['themes.js']));
+  } });
+  const { page } = s;
+  await page.reload();
+  await ready(page);
+  await page.waitForFunction(() => FollowUpTheme.list().length === 53);
+  // das Theme hat 150 bis 86400 s; gewählt läuft eine Uhr, ein anderes Theme hält sie an
+  await page.evaluate(() => FollowUpTheme.choose('retro-desktop'));
+  assert.deepEqual(await page.evaluate(() => [FollowUpCrash.pending(), FollowUpCrash.shown()]), [true, false]);
+  await page.evaluate(() => FollowUpTheme.choose('sand'));
+  assert.equal(await page.evaluate(() => FollowUpCrash.pending()), false);
+  // ein offener Dialog hält ihn auf: erst wenn er zu ist, kommt der Bildschirm
+  await page.evaluate(() => FollowUpTheme.choose('retro-desktop'));
+  await menu(page, 'appearanceBtn');
+  await dialog(page).waitFor();
+  await page.evaluate(() => FollowUpCrash.due());
+  await page.waitForTimeout(300);
+  assert.equal(await page.locator('.crash-screen').count(), 0);
+  await page.keyboard.press('Escape');
+  await page.locator('.crash-screen').waitFor({ timeout: 5000 });
+  const text = await page.locator('.crash-screen').innerText();
+  assert.match(text, /Nur Neuladen der Seite entfernt diese Meldung/);
+  assert.match(text, /Speicherabbild wird geschrieben: \d+ %/);
+  // nichts geht mehr: Tasten bleiben hängen, das Board ist träge, ein anderes Theme nimmt ihn nicht weg
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Control+k');
+  assert.equal(await page.locator('dialog[open]').count(), 0);
+  assert.equal(await page.evaluate(() => document.getElementById('board').closest('[inert]') !== null), true);
+  await page.evaluate(() => FollowUpTheme.choose('sand'));
+  assert.equal(await page.locator('.crash-screen').count(), 1);
+  // erst das Neuladen nimmt ihn weg; danach frühestens eine Woche später wieder (je Theme und Browser)
+  const last = await page.evaluate(() => JSON.parse(localStorage.getItem('followup.theme.crash.last'))['retro-desktop']);
+  assert.ok(Math.abs(last - Date.now()) < 60000);
+  await page.reload();
+  await ready(page);
+  assert.equal(await page.locator('.crash-screen').count(), 0);
+  await page.evaluate(() => FollowUpTheme.choose('retro-desktop'));
+  await page.waitForFunction(() => FollowUpCrash.pending());
+  assert.ok(await page.evaluate(last => FollowUpCrash.dueAt() >= last + 7 * 24 * 3600 * 1000, last));
+  // ein fremdes Theme mit unmöglichen Zeiten wird abgelehnt
+  assert.ok(await page.evaluate(() => !!FollowUpCrash.validate({ min: 5, max: 10 }) && !!FollowUpCrash.validate({ min: 100, max: 50 }) && !!FollowUpCrash.validate('bald') && FollowUpCrash.validate(null) === null && FollowUpCrash.validate({ min: 150, max: 86400 }) === null));
   await s.close();
 });
 

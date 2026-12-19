@@ -1510,7 +1510,7 @@ section('Farben: jede Kartenfarbe bleibt lesbar, in beiden Fassungen', () => {
   assert.ok(C.accentCss('teal', globalThis.NoNotesPalette).includes('--accent: #0f766e;'));
 });
 
-section('Erweiterung «Themes»: 52 geprüfte Themes; unlesbare und fremde Inhalte werden abgelehnt', () => {
+section('Erweiterung «Themes»: 53 geprüfte Themes; unlesbare und fremde Inhalte werden abgelehnt', () => {
   let def = null;
   const themes = [];
   globalThis.FollowUpPlugins = { API: 1, register: d => { def = d; } };
@@ -1520,7 +1520,7 @@ section('Erweiterung «Themes»: 52 geprüfte Themes; unlesbare und fremde Inhal
   } finally { delete globalThis.FollowUpPlugins; }
   assert.deepEqual([def.id, def.api, typeof def.activate], ['themes', 1, 'function']);
   def.activate({ themes: { add: list => { themes.push(...list); return []; } } });
-  assert.equal(themes.length, 52, `${themes.length} Themes`);
+  assert.equal(themes.length, 53, `${themes.length} Themes`);
   assert.deepEqual(['computer', 'cyberpunk', 'sonnensystem', 'unterwasser', 'meeresgrund', 'outrun'].map(id => (themes.find(x => x.id === id) || {}).scheme), ['dark', 'dark', 'dark', 'dark', 'dark', 'dark']);
   // ein Hintergrund bettet Bilder ein und verweist auch darin auf nichts (kein url(#…) im SVG: die Prüfung liesse es nicht zu)
   assert.ok(themes.find(x => x.id === 'marmor').background.includes('use'), 'Marmor: die Adern laufen über die Kanten weiter');
@@ -1538,9 +1538,14 @@ section('Erweiterung «Themes»: 52 geprüfte Themes; unlesbare und fremde Inhal
     assert.ok(css.startsWith(`:root[data-theme="${theme.scheme}"] {`) && css.includes('.board { background: '), `Theme ${theme.id}: Stylesheet`);
     assert.doesNotMatch(css, /https?:|@import|<|expression/i, `Theme ${theme.id}: nichts aus dem Netz`);
   }
+  // Absturz (D104): nur Retro-Desktop hat einen blauen Bildschirm; seine Farben sind Tokens in board.css und gut lesbar
+  assert.deepEqual(themes.filter(x => x.crash).map(x => [x.id, x.crash.min, x.crash.max]), [['retro-desktop', 150, 86400]]);
+  const crashCss = fs.readFileSync(path.join(ROOT, 'packages/ui/board.css'), 'utf8');
+  const token = name => (crashCss.match(new RegExp(`--crash-${name}:\\s*(#[0-9a-f]{6})`, 'i')) || [])[1];
+  assert.ok(C.contrast(token('text'), token('bg')) >= 4.5 && C.contrast(token('title-text'), token('title-bg')) >= 4.5, 'Absturz: Schrift auf dem blauen Bildschirm lesbar');
   // Bewegung (D101): nur die Themes aus der Durchsicht; jede baut sich, lädt nichts aus dem Netz, und ihre Zeichnung läuft
   const moving = themes.filter(x => x.motion).map(x => [x.id, x.motion.kind]);
-  assert.deepEqual(moving.sort(), [['cyberpunk', 'pan'], ['galaxie', 'pan'], ['graphit', 'ripple'], ['kosmos', 'elements'], ['kupfer', 'ripple'], ['meeresgrund', 'elements'], ['mitternacht', 'pan'], ['nordlicht', 'elements'], ['outrun', 'depth'], ['sonnensystem', 'elements'], ['synthwave', 'elements'], ['terminal', 'pan'], ['tiefsee', 'elements'], ['unterwasser', 'pan'], ['wabe', 'ripple']]);
+  assert.deepEqual(moving.sort(), [['cyberpunk', 'pan'], ['galaxie', 'pan'], ['graphit', 'ripple'], ['hacker', 'elements'], ['kosmos', 'elements'], ['kupfer', 'ripple'], ['meeresgrund', 'elements'], ['mitternacht', 'pan'], ['nordlicht', 'elements'], ['outrun', 'depth'], ['sonnensystem', 'elements'], ['synthwave', 'elements'], ['terminal', 'pan'], ['tiefsee', 'elements'], ['unterwasser', 'pan'], ['wabe', 'ripple']]);
   const ctx = new Proxy({}, { get: (o, k) => k in o ? o[k] : () => ({}), set: (o, k, v) => { o[k] = v; return true; } });
   globalThis.Image = class { constructor() { this.complete = true; this.naturalWidth = 132; } };
   try {

@@ -82,6 +82,10 @@ from the owner's review, Synthwave with a sports car from behind, the Tiefsee hi
 live preview and «Standard»; the reviewed values are the defaults (D103). Graphit moves with Kupfer's wave (each wave in a random
 direction), Sonnensystem with all planets on their orbits and a comet that passes the sun every 120–600 s.
 
+**v0.18.0** (2026-12-19): a new dark theme «Hacker» (53 themes, «Themes» 1.5.0): behind the board groups of terminal windows open
+one after another, code scrolls through them, then they close (D105). Retro-Desktop crashes for fun at most once a week with a
+blue screen in the style of 1992 that only a reload removes, never over open text (`crash`, `packages/ui/crash.js`, D104).
+
 ## Next packages (from the project description, in the proposed order)
 
 | Package | Content |
@@ -351,6 +355,18 @@ Answers and choices of v0.10.0:
   Kupfer), Sonnensystem all planets on their orbits (outer ones slower) and a comet: as if at random every 120–600 s it comes in
   from the top left, turns visibly beside the sun (80 px from its centre, outside its glow) and leaves at the bottom; no orbit is
   drawn, its tail always points away from the sun.
+- **D104** (owner) Retro-Desktop gets a blue screen in the style of 1992: as if at random 150–86400 s after the theme is chosen
+  (or the page loaded) it covers the whole page and only a reload removes it; it says so itself. Always on (no switch, not tied to
+  «Bewegung»); it waits while a dialog is open, a field has the focus or something is dragged, so no unsaved text is lost. At most
+  once a week per theme and browser (`followup.theme.crash.last`). Bold, with technical gibberish (registers, stack, modules, a
+  memory dump counting up) between the fatal message and «Dein Board bleibt erhalten» at the bottom. Generic
+  as `crash: { min, max }` on a theme (`packages/ui/crash.js`), colours as tokens in `board.css`.
+- **D105** (owner) A new dark theme «Hacker» (53 themes, plugin «Themes» 1.5.0): behind the board terminal windows open as if at
+  random in groups like new windows on a desktop (each one title bar further right and down, shortly after the previous one), code
+  scrolls through each once it is open (ssh, assembler, hex, nmap …); groups may overlap; a group closes from the first window to the
+  last or the other way round. Adjustable: groups at once, windows per group (as if at random between at least and at most), the delay between windows, how often a group comes,
+  how long it stays open, the closing order, lines per second. Defaults from the review: 6 groups, 3–11 windows, 0.3 s apart, a
+  group about every 20 s, open 4 s, 30 lines per second, closing order random per group.
 - **D91** Key figures are prepared, not built: the data is recorded from now on (`card.move` with column ids), the proposals and
   questions are in `docs/plan/metrics.md`.
 

@@ -805,4 +805,11 @@ NoNotesI18n.extend('en', {
   "Bewegung von «{name}»": "Motion of «{name}»",
   "Gilt für dieses Theme in diesem Browser. Was du verschiebst, siehst du gleich auf dem Board.": "Applies to this theme in this browser. Whatever you change shows right away on the board.",
   "Standard": "Default",
+  "Lade die Seite neu, um weiterzuarbeiten": "Reload the page to continue",
+  "Ein schwerer Ausnahmefehler 0E ist bei 0028:C0FFEE42 in FOLLOWUP.EXE aufgetreten. Das Board wurde sofort angehalten, um weiteren Schaden zu verhindern.": "A fatal exception 0E has occurred at 0028:C0FFEE42 in FOLLOWUP.EXE. The board has been halted at once to prevent further damage.",
+  "Der Zustand aller Spalten und Karten konnte nicht mehr überprüft werden. Wiederholt sich diese Meldung, wende dich an deinen Systemverwalter.": "The state of all columns and cards could no longer be verified. If this message appears again, contact your system administrator.",
+  "Stapel:": "Stack:",
+  "Physisches Speicherabbild wird geschrieben: {n} %": "Writing physical memory dump: {n} %",
+  "*  Nur Neuladen der Seite entfernt diese Meldung (F5 oder Strg+R, auf dem Mac Cmd+R). Jede andere Taste bleibt wirkungslos.": "*  Only reloading the page removes this message (F5 or Ctrl+R, Cmd+R on a Mac). Any other key has no effect.",
+  "*  Dein Board bleibt erhalten: Was gespeichert ist, ist auch nach dem Neuladen da.": "*  Your board is safe: whatever is saved is still there after the reload.",
 });
